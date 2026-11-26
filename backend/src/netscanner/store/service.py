@@ -20,7 +20,15 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from netscanner.core.config import Settings
-from netscanner.store import configuration, evaluation, identity, observations, reading, runs
+from netscanner.store import (
+    configuration,
+    evaluation,
+    identity,
+    observations,
+    polling,
+    reading,
+    runs,
+)
 from netscanner.store.identity import Chassis, Resolution
 from netscanner.store.models import devices
 from netscanner.store.observations import OBSERVATION_LOCK, StoreResult
@@ -52,7 +60,9 @@ class Store:
 
     # --- Runs and queries ---------------------------------------------------
 
-    async def create_run(self, kind: RunKind, parameters: RunParameters | dict) -> int:
+    async def create_run(
+        self, kind: RunKind, parameters: RunParameters | runs.PollingParameters | dict
+    ) -> int:
         async with self.engine.begin() as conn:
             return await runs.create_run(conn, kind, parameters, self.clock())
 
@@ -60,10 +70,10 @@ class Store:
         async with self.engine.begin() as conn:
             await runs.start_run(conn, run_id, self.clock())
 
-    async def claim_pending_run(self) -> int | None:
-        """Start the oldest pending discovery run, skipping runs locked by others."""
+    async def claim_pending_run(self, kinds: tuple[str, ...] = ("discovery",)) -> int | None:
+        """Start the oldest pending run of ``kinds``, skipping runs locked by others."""
         async with self.engine.begin() as conn:
-            return await runs.claim_pending_run(conn, self.clock())
+            return await runs.claim_pending_run(conn, self.clock(), kinds)
 
     async def finish_run(
         self,
@@ -75,7 +85,7 @@ class Store:
     ) -> None:
         """Close a run; build its evaluation snapshot if it requested one (design D11)."""
         async with self.engine.connect() as conn:
-            wants_snapshot = (await runs.run_parameters(conn, run_id)).snapshot
+            wants_snapshot = await runs.wants_snapshot(conn, run_id)
         if not wants_snapshot:
             async with self.engine.begin() as conn:
                 await runs.close_run(conn, run_id, status, self.clock(), error_category, summary)
@@ -235,6 +245,30 @@ class Store:
     async def count_queries(self, run_id: int) -> int:
         async with self.engine.connect() as conn:
             return await runs.count_queries(conn, run_id)
+
+    # --- Interface polling (add-interface-polling) ----------------------------
+
+    async def polling_targets(self) -> list[runs.PolledDevice]:
+        async with self.engine.connect() as conn:
+            return await polling.polling_targets(conn)
+
+    async def polling_scope(self) -> dict[str, Any]:
+        async with self.engine.connect() as conn:
+            return await polling.current_scope(conn)
+
+    async def polling_parameters(self, run_id: int) -> runs.PollingParameters:
+        async with self.engine.connect() as conn:
+            return await runs.polling_parameters(conn, run_id)
+
+    async def store_samples(
+        self, query_id: int, run_id: int, device_id: int, rows: list[dict[str, Any]]
+    ) -> StoreResult:
+        async with self.engine.begin() as conn:
+            return await polling.store_samples(conn, query_id, run_id, device_id, rows)
+
+    async def set_counter_width(self, selection_id: int, width: int) -> bool:
+        async with self.engine.begin() as conn:
+            return await polling.set_counter_width(conn, selection_id, width)
 
     # --- Settings -----------------------------------------------------------
 

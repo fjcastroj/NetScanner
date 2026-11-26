@@ -103,21 +103,80 @@ class RunParameters(BaseModel):
     limits: RunLimits | None = None
 
 
-def parse_parameters(value: RunParameters | dict) -> RunParameters:
-    if isinstance(value, RunParameters):
+class PolledInterface(BaseModel):
+    """One selected interface as the inventory held it when the cycle was created
+    (add-interface-polling D5, D6): its selection, its width and its speed."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    interface_id: int = Field(gt=0)
+    selection_id: int = Field(gt=0)
+    if_index: int = Field(ge=1, le=2147483647)
+    # The selection's width when the cycle was created; None: try 64-bit first (D3).
+    counter_width: Literal[32, 64] | None = None
+    speed_bps: int | None = Field(default=None, ge=0)
+    if_type: int | None = None
+    speed_query_id: int | None = Field(default=None, gt=0)
+    if_name: str | None = Field(default=None, max_length=1024)
+    if_descr: str | None = Field(default=None, max_length=1024)
+
+
+class PolledDevice(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    device_id: int = Field(gt=0)
+    # Its latest management address, or None when it has none (D6).
+    target_address: IPvAnyAddress | None = None
+    interfaces: list[PolledInterface] = Field(default_factory=list, max_length=1000)
+
+
+class PollingLimits(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_datagrams: int = Field(ge=1)
+    max_varbinds: int = Field(ge=9, le=60)
+
+
+class PollingParameters(BaseModel):
+    """Parameters of a polling cycle, frozen when it is created (D6).
+
+    Like ``RunParameters``, no field holds a secret: the credential is its
+    identifier, and unknown fields are rejected.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    allowed_ranges: list[IPvAnyNetwork] = Field(default_factory=list, max_length=1024)
+    exclusions: list[IPvAnyNetwork] = Field(default_factory=list, max_length=1024)
+    credential_id: int | None = Field(default=None, gt=0)
+    limits: PollingLimits | None = None
+    devices: list[PolledDevice] = Field(default_factory=list, max_length=1000)
+
+    def interface_ids(self) -> list[int]:
+        return [i.interface_id for d in self.devices for i in d.interfaces]
+
+
+def parse_parameters(
+    value: RunParameters | PollingParameters | dict, kind: str = "discovery"
+) -> RunParameters | PollingParameters:
+    model = PollingParameters if kind == "polling" else RunParameters
+    if isinstance(value, model):
         return value
     try:
-        return RunParameters.model_validate(value)
+        return model.model_validate(value)
     except ValidationError as exc:
         raise StoreError(f"invalid run parameters: {safe_validation_message(exc)}") from None
 
 
 async def create_run(
-    conn: AsyncConnection, kind: RunKind, parameters: RunParameters | dict, now: datetime
+    conn: AsyncConnection,
+    kind: RunKind,
+    parameters: RunParameters | PollingParameters | dict,
+    now: datetime,
 ) -> int:
     if kind not in ("discovery", "rediscovery", "polling"):
         raise StoreError(f"unknown run kind: {kind!r}")
-    params = parse_parameters(parameters)
+    params = parse_parameters(parameters, kind)
     return await conn.scalar(
         insert(collection_runs)
         .values(
@@ -207,6 +266,35 @@ async def run_parameters(conn: AsyncConnection, run_id: int) -> RunParameters:
     if value is None:
         raise StoreError(f"unknown run {run_id}")
     return RunParameters.model_validate(value)
+
+
+async def polling_parameters(conn: AsyncConnection, run_id: int) -> PollingParameters:
+    row = (
+        await conn.execute(
+            select(collection_runs.c.kind, collection_runs.c.parameters).where(
+                collection_runs.c.id == run_id
+            )
+        )
+    ).first()
+    if row is None or row.kind != "polling":
+        raise StoreError(f"run {run_id} is not a polling run")
+    return PollingParameters.model_validate(row.parameters)
+
+
+async def wants_snapshot(conn: AsyncConnection, run_id: int) -> bool:
+    """Whether a run asked for an evaluation snapshot; polling runs never do."""
+    row = (
+        await conn.execute(
+            select(collection_runs.c.kind, collection_runs.c.parameters).where(
+                collection_runs.c.id == run_id
+            )
+        )
+    ).first()
+    if row is None:
+        raise StoreError(f"unknown run {run_id}")
+    if row.kind == "polling":
+        return False
+    return RunParameters.model_validate(row.parameters).snapshot
 
 
 # --- Queries ----------------------------------------------------------------

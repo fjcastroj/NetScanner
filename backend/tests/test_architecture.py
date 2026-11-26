@@ -353,3 +353,62 @@ def test_rule_detects_and_names_the_module(module: str, source: str, expected: s
 )
 def test_allowed_uses_pass(module: str, source: str) -> None:
     assert check(module, source) == []
+
+
+# --- add-interface-polling D8: the rate function is pure ------------------------------------
+
+PURE_MODULES = ("netscanner.polling.rates",)
+# Database and SNMP: no pure module may reach them, directly or through another module.
+IMPURE_PREFIXES = ("sqlalchemy", "asyncpg", "alembic", "pysnmp", "netscanner.snmp")
+# The store modules a pure module may use: the evidence format and the name registry.
+PURE_STORE_MODULES = {"netscanner.store", "netscanner.store.evidence", "netscanner.store.registry",
+                      "netscanner.store.errors"}  # fmt: skip
+
+
+def import_closure(start: str, sources: dict[str, str]) -> dict[str, str]:
+    """Every module reachable from ``start``, mapped to the module that imported it."""
+    found: dict[str, str] = {}
+    pending = [start]
+    while pending:
+        module = pending.pop()
+        tree = ast.parse(sources[module])
+        for name in _imports(tree):
+            target = next((n for n in (name, name.rsplit(".", 1)[0]) if n in sources), None)
+            key = target or name
+            if key in found or key == start:
+                continue
+            found[key] = module
+            if target is not None:
+                pending.append(target)
+    return found
+
+
+def impure_reaches(start: str, sources: dict[str, str]) -> list[str]:
+    closure = import_closure(start, sources)
+    problems = []
+    for name, importer in closure.items():
+        impure = name.split(".")[0] in IMPURE_PREFIXES or _within(name, "netscanner.snmp")
+        store = _within(name, "netscanner.store") and name not in PURE_STORE_MODULES
+        if impure or store:
+            problems.append(f"{start} reaches {name} (imported by {importer})")
+    return problems
+
+
+@pytest.mark.parametrize("module", PURE_MODULES)
+def test_pure_module_has_no_database_or_snmp_import(module: str) -> None:
+    sources = dict(modules())
+    assert module in sources
+    found = impure_reaches(module, sources)
+    assert found == [], "\n".join(found)
+
+
+def test_purity_check_detects_an_indirect_import() -> None:
+    sources = {
+        "netscanner.polling.rates": "from netscanner.polling import helper",
+        "netscanner.polling.helper": "from netscanner.store.service import Store",
+        "netscanner.store.service": "import sqlalchemy",
+        "netscanner.polling": "",
+    }
+    found = impure_reaches("netscanner.polling.rates", sources)
+    assert any("netscanner.store.service" in f for f in found)
+    assert any(f.startswith("netscanner.polling.rates reaches sqlalchemy") for f in found)

@@ -22,7 +22,15 @@ from netscanner.store.registry import Origin, check_mib_object, get_method
 
 MAX_EVIDENCE_BYTES = 16 * 1024
 RECORD_TABLES = frozenset(
-    {"devices", "device_addresses", "interfaces", "neighbor_entries", "ip_mac_entries"}
+    {
+        "devices",
+        "device_addresses",
+        "interfaces",
+        "neighbor_entries",
+        "ip_mac_entries",
+        # Rates of interface polling cite the two samples they come from.
+        "interface_samples",
+    }
 )
 
 # Snapshot values are the fragments a method used, never whole documents.

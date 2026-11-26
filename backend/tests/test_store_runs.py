@@ -105,15 +105,19 @@ async def test_runs_left_running_are_interrupted(
     left = [await store.create_run(kind, {}) for kind in ("discovery", "polling")]
     for run in left:
         await store.start_run(run)
-    done = await store.create_run("polling", {})
-    await store.start_run(done)
-    await store.finish_run(done)
-    pending = await store.create_run("polling", {})
     detected = clock.advance(timedelta(hours=1))
     assert await store.mark_interrupted_runs() == left
     for run in left:
         row = await run_row(engine, run)
         assert (row["status"], row["finished_at"]) == ("interrupted", detected)
+    # Finished and pending runs are left alone. At most one polling run is pending
+    # or running (add-interface-polling D2), so these are created after the first
+    # ones were marked.
+    done = await store.create_run("polling", {})
+    await store.start_run(done)
+    await store.finish_run(done)
+    pending = await store.create_run("polling", {})
+    assert await store.mark_interrupted_runs() == []
     assert (await run_row(engine, done))["status"] == "completed"
     assert (await run_row(engine, pending))["status"] == "pending"
 

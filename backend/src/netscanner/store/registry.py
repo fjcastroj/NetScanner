@@ -41,13 +41,22 @@ MIB_OBJECTS: frozenset[str] = frozenset(
     }
 )
 
+# Query sets the project defines for interface polling (add-interface-polling
+# D4): GET requests of selected objects, not MIB tables. They name polling
+# queries only and are never an inventory source, so a counter GET never counts
+# as the latest query of an inventory table.
+POLLING_QUERIES: frozenset[str] = frozenset(
+    {"NETSCANNER::ifCounters64", "NETSCANNER::ifCounters32"}
+)
+
 ADDRESS_TABLES = frozenset({"IP-MIB::ipAddressTable", "IP-MIB::ipAddrTable"})
 IP_MAC_TABLES = frozenset({"IP-MIB::ipNetToPhysicalTable", "IP-MIB::ipNetToMediaTable"})
 NEIGHBOR_TABLES = {"LLDP-MIB::lldpRemTable": "lldp", "CISCO-CDP-MIB::cdpCacheTable": "cdp"}
 
 
 def check_mib_object(name: str) -> str:
-    if name not in MIB_OBJECTS:
+    """A MIB table or a polling query set; anything else is refused."""
+    if name not in MIB_OBJECTS and name not in POLLING_QUERIES:
         raise UnknownNameError(f"unknown MIB object: {name!r}")
     return name
 
@@ -163,7 +172,40 @@ _METHODS = (
     ),
 )
 
-METHODS: dict[str, Method] = {m.name: m for m in _METHODS}
+# Rates of interface polling (add-interface-polling D8): observed when the data
+# determine the number of counter wraps, inferred when it has to be assumed.
+_RATE_METHODS = (
+    Method(
+        "counter-delta",
+        Origin.OBSERVED,
+        1,
+        "Rate from the difference of two counter samples of one selection, when the "
+        "counter did not wrap: a 64-bit counter, or a 32-bit counter whose increment is "
+        "the only one within the interface's speed bound.",
+        "None beyond IF-MIB: counters are meaningful through their differences; pairs "
+        "across an agent restart or a counter discontinuity are not used.",
+    ),
+    Method(
+        "counter32-single-wrap",
+        Origin.OBSERVED,
+        1,
+        "Rate from a 32-bit counter that decreased between two samples: the difference "
+        "plus 2^32, the only increment within the interface's speed bound.",
+        "IF-MIB wrap at 2^32, and the speed as a limit, valid only for ethernetCsmacd "
+        "and ieee8023adLag interfaces with a known speed (hypothesis HP7).",
+    ),
+    Method(
+        "counter32-minimum-increment",
+        Origin.INFERRED,
+        1,
+        "Smallest increment compatible with two 32-bit counter values, (B - A) mod 2^32, "
+        "when the number of wraps is not determined by the data.",
+        "Assumes no further wrap happened between the two samples; for octets this may be "
+        "false, so the value is flagged unreliable unless the speed rules it out.",
+    ),
+)
+
+METHODS: dict[str, Method] = {m.name: m for m in (*_METHODS, *_RATE_METHODS)}
 IDENTITY_METHODS = frozenset({"chassis-id", "address"})
 
 

@@ -24,6 +24,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     MetaData,
+    Numeric,
     SmallInteger,
     String,
     Table,
@@ -234,6 +235,9 @@ snmp_queries = Table(
     _ts("started_at", nullable=False),
     Column("duration_ms", Integer, nullable=False),
     UniqueConstraint("id", "device_id"),
+    # Samples reference (query, run) so a sample cannot belong to another run
+    # than its query's (add-interface-polling D5).
+    UniqueConstraint("id", "run_id"),
     CheckConstraint(_in("operation", OPERATIONS), name="operation"),
     CheckConstraint(_in("snmp_version", SNMP_VERSIONS), name="snmp_version"),
     CheckConstraint(_in("outcome", OUTCOMES), name="outcome"),
@@ -540,6 +544,197 @@ evaluation_snapshots = Table(
 )
 
 
+# --- Interface polling (add-interface-polling) ------------------------------
+
+COUNTER32_MAX = 2**32 - 1
+COUNTER64_MAX = 2**64 - 1
+SAMPLE_STATUSES = ("ok", "partial", "not_available")
+# ifOperStatus values defined by IF-MIB: up(1) .. lowerLayerDown(7).
+OPER_STATUS_RANGE = (1, 7)
+SAMPLE_COUNTERS = (
+    "in_octets",
+    "out_octets",
+    "in_errors",
+    "out_errors",
+    "in_discards",
+    "out_discards",
+)
+SAMPLE_VALUES = (*SAMPLE_COUNTERS, "oper_status", "discontinuity_time")
+
+
+# At most one polling run pending or running, alongside discovery runs (D2).
+Index(
+    "uq_collection_runs_one_active_polling",
+    text("(true)"),
+    unique=True,
+    postgresql_where=text("status IN ('pending', 'running') AND kind = 'polling'"),
+)
+
+# One row per monitoring period of an interface: the selection (D1).
+monitored_interfaces = Table(
+    "monitored_interfaces",
+    metadata,
+    _id(),
+    Column("interface_id", BigInteger, nullable=False),
+    Column("device_id", BigInteger, nullable=False),
+    _ts("selected_at", nullable=False),
+    _ts("ended_at"),
+    Column("counter_width", SmallInteger),
+    _interface_fk("monitored_interfaces", "interface_id"),
+    UniqueConstraint("id", "interface_id"),
+    CheckConstraint("counter_width IN (32, 64)", name="counter_width"),
+    CheckConstraint("ended_at IS NULL OR ended_at >= selected_at", name="period"),
+)
+# One active selection per interface (D1).
+Index(
+    "uq_monitored_interfaces_one_active",
+    monitored_interfaces.c.interface_id,
+    unique=True,
+    postgresql_where=text("ended_at IS NULL"),
+)
+
+
+def _counter_check(column: str, maximum: int) -> str:
+    return f"{column} IS NULL OR {column} BETWEEN 0 AND {maximum}"
+
+
+# Raw samples of one polling cycle (D5). Never updated: they carry no
+# provenance groups, and their first and last seen time is ``sampled_at``.
+interface_samples = Table(
+    "interface_samples",
+    metadata,
+    _id(),
+    Column("run_id", BigInteger, nullable=False),
+    Column("query_id", BigInteger, nullable=False),
+    Column("device_id", BigInteger, nullable=False),
+    Column("interface_id", BigInteger, nullable=False),
+    Column("selection_id", BigInteger, nullable=False),
+    _ts("sampled_at", nullable=False),
+    Column("sys_uptime", BigInteger),
+    Column("counter_width", SmallInteger, nullable=False),
+    # Counter64 does not fit a signed BIGINT.
+    Column("in_octets", Numeric(20, 0)),
+    Column("out_octets", Numeric(20, 0)),
+    Column("in_errors", BigInteger),
+    Column("out_errors", BigInteger),
+    Column("in_discards", BigInteger),
+    Column("out_discards", BigInteger),
+    Column("oper_status", SmallInteger),
+    Column("discontinuity_time", BigInteger),
+    # Copied from the inventory when the cycle was created (D5).
+    Column("speed_bps", BigInteger),
+    Column("if_type", Integer),
+    Column("speed_query_id", BigInteger),
+    Column("status", String(16), nullable=False),
+    ForeignKeyConstraint(
+        ["query_id", "device_id"],
+        ["snmp_queries.id", "snmp_queries.device_id"],
+        name="fk_interface_samples_query_device",
+    ),
+    ForeignKeyConstraint(
+        ["query_id", "run_id"],
+        ["snmp_queries.id", "snmp_queries.run_id"],
+        name="fk_interface_samples_query_run",
+    ),
+    _interface_fk("interface_samples", "interface_id"),
+    ForeignKeyConstraint(
+        ["selection_id", "interface_id"],
+        ["monitored_interfaces.id", "monitored_interfaces.interface_id"],
+        name="fk_interface_samples_selection",
+    ),
+    ForeignKeyConstraint(
+        ["speed_query_id", "device_id"],
+        ["snmp_queries.id", "snmp_queries.device_id"],
+        name="fk_interface_samples_speed_query",
+    ),
+    CheckConstraint(_in("status", SAMPLE_STATUSES), name="status"),
+    CheckConstraint("counter_width IN (32, 64)", name="counter_width"),
+    CheckConstraint(
+        f"({_counter_check('in_octets', COUNTER64_MAX)})"
+        f" AND ({_counter_check('out_octets', COUNTER64_MAX)})"
+        f" AND (counter_width = 64 OR (({_counter_check('in_octets', COUNTER32_MAX)})"
+        f" AND ({_counter_check('out_octets', COUNTER32_MAX)})))",
+        name="octets_range",
+    ),
+    CheckConstraint(
+        " AND ".join(
+            f"({_counter_check(c, COUNTER32_MAX)})"
+            for c in ("in_errors", "out_errors", "in_discards", "out_discards")
+        ),
+        name="events_range",
+    ),
+    CheckConstraint(
+        f"({_counter_check('sys_uptime', COUNTER32_MAX)})"
+        f" AND ({_counter_check('discontinuity_time', COUNTER32_MAX)})",
+        name="timeticks_range",
+    ),
+    CheckConstraint(
+        f"oper_status IS NULL OR oper_status BETWEEN {OPER_STATUS_RANGE[0]}"
+        f" AND {OPER_STATUS_RANGE[1]}",
+        name="oper_status",
+    ),
+    CheckConstraint("speed_bps IS NULL OR speed_bps >= 0", name="speed"),
+    # ok: every object present; not_available: no counter at all (D5).
+    CheckConstraint(
+        "status <> 'ok' OR num_nulls(" + ", ".join(SAMPLE_VALUES) + ") = 0",
+        name="ok_complete",
+    ),
+    CheckConstraint(
+        "status <> 'not_available' OR num_nonnulls(" + ", ".join(SAMPLE_COUNTERS) + ") = 0",
+        name="not_available_empty",
+    ),
+)
+Index(
+    "ix_interface_samples_interface_time",
+    interface_samples.c.interface_id,
+    interface_samples.c.sampled_at,
+)
+
+# Agent restarts detected by a cycle, and their later check (D9). ``interfaces``
+# holds, for every actively selected interface of the device, the ifIndex,
+# ifName and ifDescr the inventory had when the restart was detected;
+# ``results`` the outcome of the check per interface (same or changed).
+agent_restarts = Table(
+    "agent_restarts",
+    metadata,
+    _id(),
+    Column("device_id", BigInteger, ForeignKey("devices.id"), nullable=False),
+    _ts("detected_at", nullable=False),
+    Column("run_id", BigInteger, nullable=False),
+    Column("query_id", BigInteger, nullable=False),
+    Column("interfaces", JSONB, nullable=False),
+    _ts("checked_at"),
+    Column("if_table_query_id", BigInteger),
+    Column("if_xtable_query_id", BigInteger),
+    Column("results", JSONB(none_as_null=True)),
+    ForeignKeyConstraint(
+        ["query_id", "device_id"],
+        ["snmp_queries.id", "snmp_queries.device_id"],
+        name="fk_agent_restarts_query_device",
+    ),
+    ForeignKeyConstraint(
+        ["query_id", "run_id"],
+        ["snmp_queries.id", "snmp_queries.run_id"],
+        name="fk_agent_restarts_query_run",
+    ),
+    ForeignKeyConstraint(
+        ["if_table_query_id", "device_id"],
+        ["snmp_queries.id", "snmp_queries.device_id"],
+        name="fk_agent_restarts_if_table_query",
+    ),
+    ForeignKeyConstraint(
+        ["if_xtable_query_id", "device_id"],
+        ["snmp_queries.id", "snmp_queries.device_id"],
+        name="fk_agent_restarts_if_xtable_query",
+    ),
+    CheckConstraint("(checked_at IS NULL) = (results IS NULL)", name="checked_with_results"),
+    CheckConstraint(
+        "checked_at IS NULL OR (if_table_query_id IS NOT NULL AND checked_at >= detected_at)",
+        name="check_sources",
+    ),
+)
+
+
 # --- ORM classes ------------------------------------------------------------
 
 
@@ -609,3 +804,15 @@ class SessionRow(Base):
 
 class LoginAttemptRow(Base):
     __table__ = login_attempts
+
+
+class MonitoredInterfaceRow(Base):
+    __table__ = monitored_interfaces
+
+
+class InterfaceSampleRow(Base):
+    __table__ = interface_samples
+
+
+class AgentRestartRow(Base):
+    __table__ = agent_restarts
