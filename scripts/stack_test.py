@@ -255,6 +255,16 @@ class Stack:
         ).strip()  # fmt: skip
 
 
+def port_unpublished(output: str) -> bool:
+    """Whether `docker compose port` output means the port is not published.
+
+    Compose versions differ: nothing at all, or an address with port 0
+    (":0", "0.0.0.0:0", "[::]:0"). Any other port is a published one.
+    """
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    return all(line.rpartition(":")[2] == "0" for line in lines)
+
+
 def check(condition: bool, message: str) -> None:
     if not condition:
         raise StackTestError(message)
@@ -290,8 +300,11 @@ def run_checks(stack: Stack) -> None:
         else:
             check(not published, f"{name} publishes no host port")
     for name, port in (("db", "5432"), ("api", "8000")):
-        mapped = stack.compose("port", name, port, check=False, capture=True).strip()
-        check(mapped in ("", ":0"), f"`docker compose port {name} {port}` gives nothing")
+        mapped = stack.compose("port", name, port, check=False, capture=True)
+        check(
+            port_unpublished(mapped),
+            f"`docker compose port {name} {port}` publishes nothing (output: {mapped.strip()!r})",
+        )
     for name in ("db", "api", "collector", "web"):
         uid = stack.compose("exec", "-T", name, "id", "-u", capture=True).strip()
         check(uid not in ("", "0"), f"{name} runs as uid {uid}")
