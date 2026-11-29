@@ -199,7 +199,7 @@ def rate_pair(a: Sample, b: Sample) -> RatePoint | RateGap:
         return gap("invalid_interval")
     if a.sys_uptime is None or b.sys_uptime is None:
         return gap("restart_unknown")
-    if b.sys_uptime < a.sys_uptime or Fraction(b.sys_uptime, 100) < dt - RESTART_TOLERANCE:
+    if is_agent_restart(a.sys_uptime, b.sys_uptime, dt):
         return gap("agent_restart")
     point_flags: set[str] = set()
     if a.discontinuity_time is None or b.discontinuity_time is None:
@@ -241,6 +241,16 @@ def rate_pair(a: Sample, b: Sample) -> RatePoint | RateGap:
 
 
 # --- Rules ------------------------------------------------------------------------------
+
+
+def is_agent_restart(previous_uptime: int, uptime: int, dt: Fraction | float) -> bool:
+    """Rule 2 (D8): the uptime went down, or is shorter than the interval minus 5 s.
+
+    Uptimes in hundredths of a second, ``dt`` in seconds. Also used by the cycle
+    to record a restart against the device's previous sample (D9).
+    """
+    dt = dt if isinstance(dt, Fraction) else Fraction(dt)
+    return uptime < previous_uptime or Fraction(uptime, 100) < dt - RESTART_TOLERANCE
 
 
 def _speed(a: Sample, b: Sample) -> int | None:

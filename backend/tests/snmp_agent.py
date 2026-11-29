@@ -55,6 +55,9 @@ class Behaviour:
     sequences: dict[Oid, list[object]] = field(default_factory=dict)
     # GET only: tooBig for any request with more varbinds than this.
     too_big_above: int | None = None
+    # GETBULK only: (subtree, n) answers n requests starting inside the subtree,
+    # then stays silent for them (a walk cut in the middle).
+    silent_under: tuple[Oid, int] | None = None
 
 
 @dataclass
@@ -73,6 +76,8 @@ class ScriptedAgent:
     max_in_flight: int = 0
     # Number of varbinds of every GET received, in order.
     get_sizes: list[int] = field(default_factory=list)
+    # Shared between agents: requests in flight now and at most, over all of them.
+    group: dict[str, int] | None = None
     _transport: asyncio.DatagramTransport | None = None
 
     def __post_init__(self) -> None:
@@ -80,6 +85,7 @@ class ScriptedAgent:
             self.object_types = {o[:-1] for o in {*self.data, *self.behaviour.sequences}}
         self._order = sorted(self.data)
         self._served: dict[Oid, int] = {}
+        self._under_answered = 0
 
     # --- lifecycle --------------------------------------------------------
 
@@ -160,6 +166,12 @@ class ScriptedAgent:
         elif pdu.isSameTypeWith(V2C.GetNextRequestPDU()):
             varbinds = [self._next(o) for o in requested]
         elif pdu.isSameTypeWith(V2C.GetBulkRequestPDU()):
+            if b.silent_under is not None and requested:
+                subtree, answered = b.silent_under
+                if requested[0][: len(subtree)] == subtree:
+                    if self._under_answered >= answered:
+                        return None
+                    self._under_answered += 1
             repetitions = int(V2C.apiBulkPDU.get_max_repetitions(pdu))
             for start in requested:
                 current = start
@@ -190,6 +202,10 @@ class _Protocol(asyncio.DatagramProtocol):
         agent.requests += 1
         agent.in_flight += 1
         agent.max_in_flight = max(agent.max_in_flight, agent.in_flight)
+        group = agent.group
+        if group is not None:
+            group["now"] = group.get("now", 0) + 1
+            group["max"] = max(group.get("max", 0), group["now"])
         try:
             if agent.behaviour.delay:
                 await asyncio.sleep(agent.behaviour.delay)
@@ -199,6 +215,8 @@ class _Protocol(asyncio.DatagramProtocol):
                 self.transport.sendto(reply, addr)
         finally:
             agent.in_flight -= 1
+            if group is not None:
+                group["now"] -= 1
 
 
 def table(base: str, columns: dict[int, list[object]]) -> dict[Oid, object]:

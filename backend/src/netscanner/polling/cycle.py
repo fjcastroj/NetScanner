@@ -40,6 +40,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from netscanner.credential_store import CredentialUnreadable, credential_version
+from netscanner.polling.rates import is_agent_restart
 from netscanner.scope import AuthorizedTarget, Rejection, ScopeError, ScopePolicy
 from netscanner.snmp import BudgetPool, GetResult, ScopeViolation, SnmpClient
 from netscanner.snmp.results import SnmpException
@@ -110,8 +111,8 @@ def batches(interfaces: list[PolledInterface], size: int) -> list[list[PolledInt
 # --- Creating a cycle -------------------------------------------------------------------------
 
 
-async def create_cycle(store: Store, limits: PollingLimits) -> int | None:
-    """A pending polling run with frozen parameters, or None when nothing is selected."""
+async def create_cycle(store: Store, limits: PollingLimits, *, claim: bool = False) -> int | None:
+    """Freeze current parameters and optionally claim the run in the same transaction."""
     targets = await store.polling_targets()
     if not targets:
         return None
@@ -123,6 +124,8 @@ async def create_cycle(store: Store, limits: PollingLimits) -> int | None:
         limits=limits,
         devices=targets,
     )
+    if claim:
+        return await store.create_running_polling_run(params)
     return await store.create_run("polling", params)
 
 
@@ -130,9 +133,17 @@ async def create_cycle(store: Store, limits: PollingLimits) -> int | None:
 
 
 async def execute_cycle(
-    store: Store, client: SnmpClient, credentials: CredentialCheck, run_id: int
+    store: Store,
+    client: SnmpClient,
+    credentials: CredentialCheck,
+    run_id: int,
+    schedule: dict[str, Any] | None = None,
 ) -> str:
-    """Run a started polling run and close it; return its final status."""
+    """Run a started polling run and close it; return its final status.
+
+    ``schedule`` (overrun, late_by_s, consecutive_overruns) comes from the
+    collector's polling loop (D2) and is kept in the summary.
+    """
     cycle: Cycle | None = None
     try:
         params = await store.polling_parameters(run_id)
@@ -153,22 +164,29 @@ async def execute_cycle(
         cycle = Cycle(store, client, run_id, params, policy, version)
         await cycle.run()
     except CycleFailed as failed:
-        return await _close(store, run_id, "failed", failed.category, cycle)
+        return await _close(store, run_id, "failed", failed.category, cycle, schedule)
     except CredentialUnreadable:
-        return await _close(store, run_id, "failed", "credential_unreadable", cycle)
+        return await _close(store, run_id, "failed", "credential_unreadable", cycle, schedule)
     except SQLAlchemyError:
         log.warning("polling run %s failed (database_error)", run_id)
-        return await _close(store, run_id, "failed", "database_error", cycle)
+        return await _close(store, run_id, "failed", "database_error", cycle, schedule)
     except Exception as exc:
         log.warning("polling run %s failed (%s)", run_id, type(exc).__name__)
-        return await _close(store, run_id, "failed", "internal_error", cycle)
-    return await _close(store, run_id, "completed", None, cycle)
+        return await _close(store, run_id, "failed", "internal_error", cycle, schedule)
+    return await _close(store, run_id, "completed", None, cycle, schedule)
 
 
 async def _close(
-    store: Store, run_id: int, status: str, category: str | None, cycle: Cycle | None
+    store: Store,
+    run_id: int,
+    status: str,
+    category: str | None,
+    cycle: Cycle | None,
+    schedule: dict[str, Any] | None,
 ) -> str:
     summary = cycle.summary() if cycle is not None else None
+    if schedule is not None:
+        summary = {**(summary or {}), **schedule}
     await store.finish_run(run_id, status, error_category=category, summary=summary)  # type: ignore[arg-type]
     return status
 
@@ -212,6 +230,9 @@ class Cycle:
         self.device_errors: list[dict[str, Any]] = []
         # Batches that got no answer, and batches not sent because of it (D3).
         self.no_response_batches = {"not_answered": 0, "skipped": 0}
+        # Devices whose restart rule was already checked in this cycle (D9).
+        self._restart_checked: set[int] = set()
+        self.restarts_detected = 0
 
     # --- summary ----------------------------------------------------------------
 
@@ -227,6 +248,7 @@ class Cycle:
             "interfaces_not_sampled": dict(self.not_sampled),
             "no_response_batches": dict(self.no_response_batches),
             "device_errors": [dict(e) for e in self.device_errors],
+            "restarts_detected": self.restarts_detected,
             "limits_reached": list(self.limits_reached),
             "reported_datagrams": self.reported_datagrams,
             "budget_consumed": self.pool.consumed,
@@ -379,6 +401,10 @@ class Cycle:
         query_id = await self._record(device, width, result, rows=len(rows))
         stage[device.device_id] = "store_samples"
         await self.store.store_samples(query_id, self.run_id, device.device_id, rows)
+        stage[device.device_id] = "restart"
+        if uptime is not None and rows and device.device_id not in self._restart_checked:
+            self._restart_checked.add(device.device_id)
+            await self._check_restart(device.device_id, sampled_at, uptime, query_id)
         stage[device.device_id] = "counter_width"
         by_interface = {i.interface_id: i for i in batch}
         for row in rows:
@@ -394,6 +420,19 @@ class Cycle:
                 # Saved once, only on the frozen selection if still active (D3).
                 await self.store.set_counter_width(interface.selection_id, width)
         return _Done("ok", fallback)
+
+    async def _check_restart(
+        self, device_id: int, sampled_at: Any, uptime: int, query_id: int
+    ) -> None:
+        """Record an agent restart against the device's previous sample (D9)."""
+        previous = await self.store.previous_uptime(device_id, self.run_id)
+        if previous is None:
+            return
+        previous_at, previous_uptime = previous
+        dt = (sampled_at - previous_at).total_seconds()
+        if is_agent_restart(previous_uptime, uptime, dt):
+            await self.store.record_restart(device_id, sampled_at, self.run_id, query_id)
+            self.restarts_detected += 1
 
     async def _record(self, device: PolledDevice, width: int, result: GetResult, rows: int) -> int:
         record: dict[str, Any] = {

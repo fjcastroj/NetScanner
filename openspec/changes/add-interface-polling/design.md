@@ -13,7 +13,7 @@ Facts from the code that shape this design:
 | Fact | Consequence |
 |------|-------------|
 | `collection_runs.kind` already allows `polling`, and the unique index of one active run covers only `discovery` and `rediscovery` | A polling cycle is a run of kind `polling` and can run while a discovery run is active (D2) |
-| `claim_pending_run` takes a tuple of kinds, `("discovery",)` by default | The discovery loop does not change; the polling loop claims only `polling` (D2) |
+| `claim_pending_run` takes a tuple of kinds, `("discovery",)` by default | The discovery loop does not change; the polling loop creates and claims its own cycle together (D2) |
 | `BoundedClient` holds a lock per device and a semaphore of devices for every call | If both loops share one client, the rule of one request in flight per device holds across discovery and polling with no new code (D7) |
 | `BoundedClient.get` sends one GET with retries done by the walker and reports the datagrams | Polling uses GET only, no walks (D3) |
 | Presence and the latest complete query are computed per device and `mib_object` | Polling queries need their own `mib_object` names, or a counter GET would count as the latest `ifXTable` query (D4) |
@@ -68,8 +68,8 @@ The collector gets a second loop next to the discovery loop. Every
 `NETSCANNER_MONITOR_INTERVAL` seconds (300 by default, between 60 and 3600),
 counted from the start of the previous cycle, it:
 1. reads the selection and, if it is empty, does nothing;
-2. creates a `polling` run with the frozen parameters of D6 and claims it
-   with `claim_pending_run(kinds=("polling",))`;
+2. freezes the current parameters of D6, then creates and claims that
+   `polling` run in a single transaction;
 3. polls, stores, and closes the run with its summary.
 
 A partial unique index allows at most one pending or running `polling` run.
@@ -79,8 +79,14 @@ interval, or the previous end plus a fixed pause of 60 seconds. The summary
 of the late cycle records `overrun: true` and `late_by_s`. After three
 consecutive overruns the collector logs a warning, and `GET /api/monitoring`
 reports the count, so a load the devices cannot follow is visible and never
-turns into cycles back to back. A restart marks a running cycle as
-interrupted, with the rule that already exists.
+turns into cycles back to back. At startup the collector marks both running
+and pending polling runs as `interrupted`. A pending run may have frozen an
+older scope, credential or selection, and RNF-03 requires each cycle to
+copy the current scope. Pending discovery runs stay queued for execution.
+Stopping the collector
+cancels a cycle in progress without waiting for its requests: samples
+already stored stay, the run stays `running`, and the next start marks it
+interrupted before the polling loop starts again.
 
 Alternatives: a separate `poller` service (discarded for now: it needs a
 second SNMP client, so the per-device lock would no longer cover discovery
@@ -391,7 +397,9 @@ selected `ifIndex` still is the same interface.
   after `detected_at`, a complete `IF-MIB::ifTable` query of the device, and a
   complete `IF-MIB::ifXTable` query too if the device has `ifXTable`. A
   completed run is not enough, because a run can complete with a partial
-  walk.
+  walk. The check runs once the run is closed: a failure is logged with the
+  class name of the exception only, leaves the restarts unverified, and
+  never changes the status of the run.
 - The check compares, for each copied interface, the `ifName` and `ifDescr`
   stored from those complete queries with the copy. The result per interface
   is stored in the restart record, with the queries used: `same` or

@@ -12,23 +12,27 @@ query of the inventory are not affected (D4).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
-from sqlalchemy import insert, select, update
+from sqlalchemy import and_, delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from netscanner.store.errors import StoreError
 from netscanner.store.models import (
     COUNTER32_MAX,
     COUNTER64_MAX,
+    agent_restarts,
+    collection_runs,
     device_addresses,
     discovery_settings,
     interface_samples,
     interfaces,
     monitored_interfaces,
+    run_devices,
     snmp_credentials,
+    snmp_queries,
 )
 from netscanner.store.observations import StoreResult
 from netscanner.store.runs import PolledDevice, PolledInterface, add_rejected, get_query
@@ -241,11 +245,259 @@ async def end_selection(conn: AsyncConnection, selection_id: int, now: datetime)
     )
 
 
+# --- Agent restarts (D9) --------------------------------------------------------------------
+
+
+async def previous_uptime(
+    conn: AsyncConnection, device_id: int, run_id: int
+) -> tuple[datetime, int] | None:
+    """The device's latest sample with an uptime from an earlier run, if any."""
+    row = (
+        await conn.execute(
+            select(interface_samples.c.sampled_at, interface_samples.c.sys_uptime)
+            .where(
+                interface_samples.c.device_id == device_id,
+                interface_samples.c.run_id != run_id,
+                interface_samples.c.sys_uptime.is_not(None),
+            )
+            .order_by(interface_samples.c.sampled_at.desc(), interface_samples.c.id.desc())
+            .limit(1)
+        )
+    ).first()
+    return None if row is None else (row.sampled_at, row.sys_uptime)
+
+
+async def record_restart(
+    conn: AsyncConnection, device_id: int, detected_at: datetime, run_id: int, query_id: int
+) -> int:
+    """A restart, with the names the inventory holds now for every actively
+    selected interface of the device (D9)."""
+    copied = [
+        {"interface_id": r.id, "if_index": r.if_index, "if_name": r.if_name, "if_descr": r.if_descr}
+        for r in await conn.execute(
+            select(
+                interfaces.c.id, interfaces.c.if_index, interfaces.c.if_name, interfaces.c.if_descr
+            )
+            .join(monitored_interfaces, monitored_interfaces.c.interface_id == interfaces.c.id)
+            .where(interfaces.c.device_id == device_id, monitored_interfaces.c.ended_at.is_(None))
+            .order_by(interfaces.c.if_index)
+        )
+    ]
+    return await conn.scalar(
+        insert(agent_restarts)
+        .values(
+            device_id=device_id,
+            detected_at=detected_at,
+            run_id=run_id,
+            query_id=query_id,
+            interfaces=copied,
+        )
+        .returning(agent_restarts.c.id)
+    )
+
+
+def _complete(query: Any) -> bool:
+    return query.outcome in ("ok", "empty") and query.rejected_count == 0
+
+
+async def _latest_query(
+    conn: AsyncConnection, run_id: int, device_id: int, mib_object: str, after: datetime
+) -> Any:
+    return (
+        await conn.execute(
+            select(snmp_queries.c.id, snmp_queries.c.outcome, snmp_queries.c.rejected_count)
+            .where(
+                snmp_queries.c.run_id == run_id,
+                snmp_queries.c.device_id == device_id,
+                snmp_queries.c.mib_object == mib_object,
+                snmp_queries.c.started_at > after,
+            )
+            .order_by(snmp_queries.c.started_at.desc(), snmp_queries.c.id.desc())
+            .limit(1)
+        )
+    ).first()
+
+
+async def check_restarts(conn: AsyncConnection, run_id: int, now: datetime) -> list[int]:
+    """Check the unverified restarts of the devices a discovery run reached (D9).
+
+    A restart is checked only when the run has, after the restart, a complete
+    IF-MIB::ifTable query of the device, and a complete IF-MIB::ifXTable query
+    too unless the device has no ifXTable (not_available, or empty). For each
+    copied interface the result is "same" when the interface is present in
+    those complete queries with the same ifDescr (and ifName when the device
+    has ifXTable), "changed" otherwise. Returns the restarts checked.
+    """
+    devices = {
+        r.device_id
+        for r in await conn.execute(
+            select(run_devices.c.device_id).where(
+                run_devices.c.run_id == run_id, run_devices.c.device_id.is_not(None)
+            )
+        )
+    }
+    if not devices:
+        return []
+    pending = (
+        await conn.execute(
+            select(agent_restarts)
+            .where(agent_restarts.c.device_id.in_(devices), agent_restarts.c.checked_at.is_(None))
+            .order_by(agent_restarts.c.id)
+        )
+    ).all()
+    checked = []
+    for restart in pending:
+        if_table = await _latest_query(
+            conn, run_id, restart.device_id, "IF-MIB::ifTable", restart.detected_at
+        )
+        if_xtable = await _latest_query(
+            conn, run_id, restart.device_id, "IF-MIB::ifXTable", restart.detected_at
+        )
+        if if_table is None or not _complete(if_table) or if_xtable is None:
+            continue
+        if if_xtable.outcome in ("not_available", "empty"):
+            has_x = False  # the device has no ifXTable: checked with ifTable alone
+        elif _complete(if_xtable):
+            has_x = True
+        else:
+            continue  # a partial or failed ifXTable walk: not checked
+        results = {}
+        for copy in restart.interfaces:
+            row = (
+                await conn.execute(
+                    select(interfaces).where(
+                        interfaces.c.device_id == restart.device_id,
+                        interfaces.c.if_index == copy["if_index"],
+                    )
+                )
+            ).first()
+            present = row is not None and row.base_last_complete_query_id == if_table.id
+            if has_x:
+                present = present and row.ext_last_complete_query_id == if_xtable.id
+            same = (
+                present
+                and row.if_descr == copy["if_descr"]
+                and (not has_x or row.if_name == copy["if_name"])
+            )
+            results[str(copy["interface_id"])] = "same" if same else "changed"
+        await conn.execute(
+            update(agent_restarts)
+            .where(agent_restarts.c.id == restart.id)
+            .values(
+                checked_at=now,
+                if_table_query_id=if_table.id,
+                if_xtable_query_id=if_xtable.id if has_x else None,
+                results=results,
+            )
+        )
+        checked.append(restart.id)
+    return checked
+
+
+async def device_restarts(conn: AsyncConnection, device_id: int) -> list[dict[str, Any]]:
+    rows = await conn.execute(
+        select(
+            agent_restarts.c.id,
+            agent_restarts.c.detected_at,
+            agent_restarts.c.interfaces,
+            agent_restarts.c.results,
+        )
+        .where(agent_restarts.c.device_id == device_id)
+        .order_by(agent_restarts.c.detected_at)
+    )
+    return [dict(r._mapping) for r in rows]
+
+
+async def interface_samples_of(
+    conn: AsyncConnection, interface_id: int, since: datetime, until: datetime
+) -> list[dict[str, Any]]:
+    rows = await conn.execute(
+        select(interface_samples)
+        .where(
+            interface_samples.c.interface_id == interface_id,
+            interface_samples.c.sampled_at >= since,
+            interface_samples.c.sampled_at <= until,
+        )
+        .order_by(interface_samples.c.sampled_at, interface_samples.c.id)
+    )
+    return [dict(r._mapping) for r in rows]
+
+
+# --- Overruns (D2) and retention (D13) --------------------------------------------------------
+
+
+async def consecutive_overruns(conn: AsyncConnection) -> int:
+    """Consecutive late cycles, as the latest finished polling cycle recorded them."""
+    summary = await conn.scalar(
+        select(collection_runs.c.summary)
+        .where(
+            collection_runs.c.kind == "polling",
+            collection_runs.c.status.in_(("completed", "failed")),
+        )
+        .order_by(collection_runs.c.started_at.desc(), collection_runs.c.id.desc())
+        .limit(1)
+    )
+    return int((summary or {}).get("consecutive_overruns", 0))
+
+
+async def _delete_in_batches(conn: AsyncConnection, table: Any, condition: Any, batch: int) -> int:
+    total = 0
+    while True:
+        ids = select(table.c.id).where(condition).limit(batch).scalar_subquery()
+        deleted = (await conn.execute(delete(table).where(table.c.id.in_(ids)))).rowcount
+        total += deleted
+        if deleted < batch:
+            return total
+
+
+async def apply_retention(
+    conn: AsyncConnection, now: datetime, retention: timedelta, batch: int = 1000
+) -> dict[str, int]:
+    """Delete, in batches and in this order, old samples, old verified restarts,
+    then the queries and polling runs finished before the limit (D13).
+
+    A polling run referenced by an unverified restart is kept with its queries.
+    Discovery runs, their queries and every inventory table are never touched.
+    """
+    limit = now - retention
+    counts = {
+        "samples": await _delete_in_batches(
+            conn, interface_samples, interface_samples.c.sampled_at < limit, batch
+        ),
+        "restarts": await _delete_in_batches(
+            conn,
+            agent_restarts,
+            and_(agent_restarts.c.checked_at.is_not(None), agent_restarts.c.detected_at < limit),
+            batch,
+        ),
+    }
+    protected = select(agent_restarts.c.run_id).where(agent_restarts.c.checked_at.is_(None))
+    old_runs = select(collection_runs.c.id).where(
+        collection_runs.c.kind == "polling",
+        collection_runs.c.finished_at < limit,
+        collection_runs.c.id.not_in(protected),
+    )
+    counts["queries"] = await _delete_in_batches(
+        conn, snmp_queries, snmp_queries.c.run_id.in_(old_runs), batch
+    )
+    counts["runs"] = await _delete_in_batches(
+        conn, collection_runs, collection_runs.c.id.in_(old_runs), batch
+    )
+    return counts
+
+
 __all__ = [
     "SampleRow",
+    "apply_retention",
+    "check_restarts",
+    "consecutive_overruns",
     "current_scope",
+    "device_restarts",
     "end_selection",
+    "interface_samples_of",
     "polling_targets",
+    "previous_uptime",
+    "record_restart",
     "sample_status",
     "select_interface_row",
     "set_counter_width",

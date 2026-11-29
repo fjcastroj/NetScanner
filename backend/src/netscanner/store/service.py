@@ -70,6 +70,14 @@ class Store:
         async with self.engine.begin() as conn:
             await runs.start_run(conn, run_id, self.clock())
 
+    async def create_running_polling_run(self, parameters: runs.PollingParameters) -> int:
+        """Create and claim this cycle together, so it cannot be left pending."""
+        async with self.engine.begin() as conn:
+            now = self.clock()
+            run_id = await runs.create_run(conn, "polling", parameters, now)
+            await runs.start_run(conn, run_id, now)
+            return run_id
+
     async def claim_pending_run(self, kinds: tuple[str, ...] = ("discovery",)) -> int | None:
         """Start the oldest pending run of ``kinds``, skipping runs locked by others."""
         async with self.engine.begin() as conn:
@@ -269,6 +277,38 @@ class Store:
     async def set_counter_width(self, selection_id: int, width: int) -> bool:
         async with self.engine.begin() as conn:
             return await polling.set_counter_width(conn, selection_id, width)
+
+    async def previous_uptime(self, device_id: int, run_id: int) -> tuple[datetime, int] | None:
+        async with self.engine.connect() as conn:
+            return await polling.previous_uptime(conn, device_id, run_id)
+
+    async def record_restart(
+        self, device_id: int, detected_at: datetime, run_id: int, query_id: int
+    ) -> int:
+        async with self.engine.begin() as conn:
+            return await polling.record_restart(conn, device_id, detected_at, run_id, query_id)
+
+    async def check_restarts(self, run_id: int) -> list[int]:
+        async with self.engine.begin() as conn:
+            return await polling.check_restarts(conn, run_id, self.clock())
+
+    async def device_restarts(self, device_id: int) -> list[dict[str, Any]]:
+        async with self.engine.connect() as conn:
+            return await polling.device_restarts(conn, device_id)
+
+    async def interface_samples(
+        self, interface_id: int, since: datetime, until: datetime
+    ) -> list[dict[str, Any]]:
+        async with self.engine.connect() as conn:
+            return await polling.interface_samples_of(conn, interface_id, since, until)
+
+    async def consecutive_overruns(self) -> int:
+        async with self.engine.connect() as conn:
+            return await polling.consecutive_overruns(conn)
+
+    async def apply_retention(self, retention: timedelta, batch: int = 1000) -> dict[str, int]:
+        async with self.engine.begin() as conn:
+            return await polling.apply_retention(conn, self.clock(), retention, batch)
 
     # --- Settings -----------------------------------------------------------
 

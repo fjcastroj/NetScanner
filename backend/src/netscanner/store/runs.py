@@ -249,10 +249,13 @@ async def close_run(
 
 
 async def mark_interrupted_runs(conn: AsyncConnection, now: datetime) -> list[int]:
-    """Runs left running by a previous process are marked interrupted at ``now``."""
+    """Interrupt abandoned runs and pending polls with a stale configuration."""
     result = await conn.execute(
         update(collection_runs)
-        .where(collection_runs.c.status == "running")
+        .where(
+            (collection_runs.c.status == "running")
+            | ((collection_runs.c.kind == "polling") & (collection_runs.c.status == "pending"))
+        )
         .values(status="interrupted", finished_at=now)
         .returning(collection_runs.c.id)
     )
