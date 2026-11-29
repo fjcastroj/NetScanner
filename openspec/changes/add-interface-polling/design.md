@@ -427,7 +427,10 @@ Whether `ifIndex` is kept across restarts on the evaluation devices is HP2.
 All routes are behind the session and listed in the route enumeration test.
 - `PUT /api/interfaces/{id}/monitoring` with `{"monitored": true|false}`:
   `404` for an unknown interface, `422` with the reason `monitor_limit`
-  above the ceiling. The CSRF header rule applies.
+  above the ceiling. Selecting an already selected interface preserves the
+  period and counter width. Deselecting an unselected interface changes
+  nothing. Both return `200`. The ceiling check and change share a
+  transaction serialized across requests. The CSRF header rule applies.
 - `GET /api/monitoring`: the selected interfaces with their device, names,
   speed, counter width, time and age of the latest sample, status
   (`current`, `not_current` when the latest sample is older than three
@@ -436,10 +439,14 @@ All routes are behind the session and listed in the route enumeration test.
   number of consecutive overrun cycles (D2).
 - `GET /api/interfaces/{id}/rates?from=…&to=…`: the rate points and the gaps
   of the range. A gap has its reason: a rule of D8, or the outcome of the
-  query of a failed cycle. The range can be at most the retention period.
-  Points come in pages: `limit` (500 by default, at most 2000) and a
-  `cursor`. When more points exist the response has `next_cursor`, so a
-  range is never cut silently, whatever the interval and retention.
+  device query from a cycle that selected the interface and stored no
+  sample for it. Both bounds require a time zone. The range can be at most
+  the retention period, and a point belongs to it by its final sample's
+  timestamp, including the bounds. A page keeps the preceding sample as
+  context across both the range and page boundaries. Points and gaps
+  share the page order. `limit` is 500 by default and at most 2000.
+  `next_cursor` is returned when more items exist. The cursor is signed
+  and bound to the interface and range. An invalid cursor returns `422`.
 - `GET /api/runs` returns discovery and rediscovery runs by default.
   `?kind=polling` lists cycles.
 

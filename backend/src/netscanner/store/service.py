@@ -24,6 +24,7 @@ from netscanner.store import (
     configuration,
     evaluation,
     identity,
+    monitoring,
     observations,
     polling,
     reading,
@@ -242,9 +243,11 @@ class Store:
             found = await conn.scalar(select(devices.c.id).where(devices.c.id == device_id))
         return found is not None
 
-    async def list_runs(self, limit: int, offset: int) -> tuple[int, list[dict[str, Any]]]:
+    async def list_runs(
+        self, limit: int, offset: int, kind: RunKind | None = None
+    ) -> tuple[int, list[dict[str, Any]]]:
         async with self.engine.connect() as conn:
-            return await runs.list_runs(conn, limit, offset)
+            return await runs.list_runs(conn, limit, offset, kind)
 
     async def get_run(self, run_id: int) -> dict[str, Any] | None:
         async with self.engine.connect() as conn:
@@ -255,6 +258,12 @@ class Store:
             return await runs.count_queries(conn, run_id)
 
     # --- Interface polling (add-interface-polling) ----------------------------
+
+    async def set_monitoring(
+        self, interface_id: int, monitored: bool, limit: int
+    ) -> monitoring.SelectionResult:
+        async with self.engine.begin() as conn:
+            return await monitoring.set_monitoring(conn, interface_id, monitored, limit, self.clock)
 
     async def polling_targets(self) -> list[runs.PolledDevice]:
         async with self.engine.connect() as conn:

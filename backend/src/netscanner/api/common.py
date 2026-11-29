@@ -16,6 +16,7 @@ from typing import Annotated, Any
 from fastapi import Body, Depends, Request
 from fastapi.responses import JSONResponse
 
+from netscanner.core.config import Settings
 from netscanner.credential_store import CredentialService
 from netscanner.scope import DiscoveryCeilings
 from netscanner.store.service import Store
@@ -29,6 +30,7 @@ class Services:
     store: Store
     credentials: CredentialService
     ceilings: DiscoveryCeilings
+    settings: Settings
 
 
 def services(request: Request) -> Services:

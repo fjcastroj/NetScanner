@@ -33,9 +33,9 @@ before the next one starts.
 
 ## 5. API
 
-- [ ] 5.1 Routes of design D10 with input validation; tests for every scenario of the monitoring endpoints requirement, including 404, 422 `monitor_limit`, 422 range too long, pages and cursors returning every point once with a small `limit`, statuses `current`, `not_current` and `no_sample`, and the CSRF header on `PUT`
-- [ ] 5.2 Run list filtered by kind; tests: default without polling runs, `?kind=polling`, unknown kind refused with 422
-- [ ] 5.3 Route enumeration test passes with the new routes and no change to its public list
+- [x] 5.1 Routes of design D10 with input validation; tests for every scenario of the monitoring endpoints requirement, including 404, 422 `monitor_limit`, 422 range too long, pages and cursors returning every point once with a small `limit`, statuses `current`, `not_current` and `no_sample`, and the CSRF header on `PUT`. Includes the consecutive overrun count, idempotent selection, concurrent requests for the final slot, pairs across range and page boundaries, and rejection of invalid cursors and date-times without a time zone
+- [x] 5.2 Run list filtered by kind; tests: default without polling runs, `?kind=polling`, unknown kind refused with 422
+- [x] 5.3 Route enumeration test passes with the new routes and no change to its public list
 
 ## 6. Lab
 

@@ -540,13 +540,16 @@ RUN_COLUMNS = (
 
 
 async def list_runs(
-    conn: AsyncConnection, limit: int, offset: int
+    conn: AsyncConnection, limit: int, offset: int, kind: RunKind | None = None
 ) -> tuple[int, list[dict[str, Any]]]:
-    """A page of runs, newest first, and the total number of runs."""
-    total = await conn.scalar(select(func.count()).select_from(collection_runs))
+    """A page and total for the requested kind, or discovery kinds by default."""
+    kinds = (kind,) if kind is not None else ("discovery", "rediscovery")
+    matches = collection_runs.c.kind.in_(kinds)
+    total = await conn.scalar(select(func.count()).select_from(collection_runs).where(matches))
     columns = [collection_runs.c[name] for name in RUN_COLUMNS]
     rows = await conn.execute(
         select(*columns)
+        .where(matches)
         .order_by(collection_runs.c.requested_at.desc(), collection_runs.c.id.desc())
         .limit(limit)
         .offset(offset)

@@ -26,6 +26,14 @@ The API SHALL provide endpoints to select and deselect an interface for monitori
 - **WHEN** an interface is selected while the ceiling is reached
 - **THEN** the API answers 422 with the reason `monitor_limit`
 
+#### Scenario: Repeating the same monitoring state
+- **WHEN** an interface is selected twice, or deselected while already unselected
+- **THEN** the API answers 200 without opening another period, resetting the counter width or changing the ended period
+
+#### Scenario: Two requests for the final slot
+- **WHEN** two concurrent requests select different interfaces with only one slot left
+- **THEN** only one selection is stored and the other request answers 422 with `monitor_limit`
+
 #### Scenario: Monitored interface list
 - **WHEN** the list is requested after two cycles over interface 3 of `lab-sw-01`
 - **THEN** it returns that interface with its device, names, speed, counter width, latest sample time and age, status `current`, and latest rates with origin and flags
@@ -34,6 +42,10 @@ The API SHALL provide endpoints to select and deselect an interface for monitori
 - **WHEN** the latest sample of a monitored interface is older than three polling intervals
 - **THEN** its status is `not_current`
 
+#### Scenario: No sample in the active period
+- **WHEN** a monitored interface has no sample for its active selection
+- **THEN** its status is `no_sample`, even if an earlier selection has retained samples
+
 #### Scenario: Rate series
 - **WHEN** the series of an interface of `lab-sw-02` is requested
 - **THEN** each point holds its interval, traffic rates, error and discard increments and rates per second, origin, method and flags, the 32-bit points at 1 Gbit/s are inferred with the flag `unreliable`, and the gaps state their reasons
@@ -41,6 +53,14 @@ The API SHALL provide endpoints to select and deselect an interface for monitori
 #### Scenario: Series in pages
 - **WHEN** a range holds more points than the page limit
 - **THEN** the response returns one page and a cursor for the next one, and following the cursors returns every point of the range exactly once
+
+#### Scenario: Pair crosses a range or page boundary
+- **WHEN** a point's final sample is in the range and its preceding sample is before the range or on a previous page
+- **THEN** the point is returned once, on the page containing its final sample
+
+#### Scenario: Invalid cursor or date-time without a time zone
+- **WHEN** the cursor is invalid or modified, or either bound lacks a time zone
+- **THEN** the API answers 422 naming the invalid field
 
 #### Scenario: Range too long
 - **WHEN** a series is requested for a range longer than the retention period
