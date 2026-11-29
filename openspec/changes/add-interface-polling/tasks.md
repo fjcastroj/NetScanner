@@ -48,7 +48,7 @@ before the next one starts.
 
 ## 8. Deployment, documentation and checks
 
-- [ ] 8.1 Stack test: after the lab discovery run, select two interfaces of `lab-sw-01` and one of `lab-sw-02` through the web port with a session, set `NETSCANNER_MONITOR_INTERVAL=60` in the lab override, wait for two cycles, and check that the monitoring list returns a rate above zero for `lab-sw-01` and an inferred `unreliable` rate for `lab-sw-02`
-- [ ] 8.2 `docs/architecture.md` section on polling: the load table of design D7 and how to size the budget for a real selection, the rate rules and what each one guarantees, the convention for observed rates, the limitations of designs D3, D8 (cleared counters without discontinuity time, undetected full wrap of an error counter) and D9, and the hypotheses HP1 to HP7 with how each one will be verified; README entries for the new settings
-- [ ] 8.3 `CHANGELOG.md` entry
-- [ ] 8.4 `scripts/check_confidentiality.py --all`, the full suite on Linux after the last edit, the hooks, the stack test and `openspec validate --all --strict`; all green
+- [x] 8.1 Stack test: after the lab discovery run, select two interfaces of `lab-sw-01` and one of `lab-sw-02` through the web port with a session, set `NETSCANNER_MONITOR_INTERVAL=60` in the lab override, wait for two cycles, and check that the monitoring list returns a rate above zero for `lab-sw-01` and an inferred `unreliable` rate for `lab-sw-02`
+- [x] 8.2 `docs/architecture.md` section on polling: the load table of design D7 and how to size the budget for a real selection, the rate rules and what each one guarantees, the convention for observed rates, the limitations of designs D3, D8 (cleared counters without discontinuity time, undetected full wrap of an error counter) and D9, and the hypotheses HP1 to HP7 with how each one will be verified; README entries for the new settings
+- [x] 8.3 `CHANGELOG.md` entry
+- [x] 8.4 `scripts/check_confidentiality.py --all`, the full suite on Linux after the last edit, the hooks, the stack test and `openspec validate --all --strict`; all green

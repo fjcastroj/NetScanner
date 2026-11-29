@@ -206,3 +206,137 @@ From `add-admin-authentication` (RNF-05, RNF-01, RNF-04).
   at most once a minute.
 - **One administrator, no recovery through the network.** A lost password is
   reset from the server console, by design.
+
+## Interface polling
+
+From `add-interface-polling` (RF-07, RF-28, RF-29). Only interfaces that the
+administrator selects are polled. The collector reads their counters every
+`NETSCANNER_MONITOR_INTERVAL` seconds and stores raw samples; rates are
+computed when they are read, so a change to the rules applies to every
+stored sample.
+
+### Load per cycle
+
+Each cycle sends SNMP GET requests only. A request carries `sysUpTime.0` and
+eight objects per interface: the in and out octets (`ifHCInOctets`/
+`ifHCOutOctets`, or `ifInOctets`/`ifOutOctets` for devices with 32-bit
+counters only), errors and discards in and out, `ifOperStatus` and
+`ifCounterDiscontinuityTime`. With `NETSCANNER_MONITOR_MAX_VARBINDS=33` a
+request holds 4 interfaces of one device; batches never mix devices. The
+discovery loop and the polling loop share one SNMP client, so one request in
+flight per device and `NETSCANNER_SNMP_MAX_DEVICES` hold for both together.
+
+| 100 interfaces spread over | GET requests | Sent, best case | Sent, base worst case (1 retry, every attempt times out, SNMPv3) |
+|----------------------------|--------------|-----------------|------------------------------------------------|
+| 1 device | 25 | 25 | 75 |
+| 25 devices × 4 | 25 | 25 | 75 |
+| 50 devices × 2 | 50 | 50 | 150 |
+| 100 devices × 1 | 100 | 100 | 300 |
+
+Responses double the traffic on the network but are not counted. A 32-bit
+fallback adds one request per affected batch in the first cycle, and a
+`tooBig` answer splits the batch in halves, so the real figure can be higher.
+A device that does not answer one batch is not sent its other batches in that
+cycle. `NETSCANNER_MONITOR_MAX_DATAGRAMS` is the effective limit: when it
+does not cover the next request, the remaining interfaces are recorded as
+`limit_reached` and the cycle still completes.
+
+**Sizing the budget for a real selection.** Count the requests: for each
+device, the number of selected interfaces divided by 4, rounded up; add them.
+The base worst case is that number times `(1 + NETSCANNER_SNMP_RETRIES)`,
+plus one per request with SNMPv3. Set the budget to about twice the base
+worst case, and agree that figure, the interval and the selection with the
+network administrators before the first poll (hypothesis HP6). The 2000
+default is a lab value.
+
+A cycle that lasts longer than the interval makes the next one start 60
+seconds after it ends, never back to back; the late cycle records `overrun`
+and `late_by_s`, three in a row log a warning, and the monitoring page shows
+the count.
+
+### Rate rules
+
+For each pair of consecutive samples of the same selection, the first rule
+that holds decides:
+
+| Rule | Result | What it guarantees |
+|------|--------|--------------------|
+| 0. `Δt ≤ 0` | no rate, `invalid_interval` | no division by a zero or negative interval |
+| 1. `sysUpTime` missing in either sample | no rate, `restart_unknown` | a restart is never ignored for lack of data |
+| 2. `sysUpTime` lower than before, or lower than `Δt − 5 s` | no rate, `agent_restart` | counters reset by an agent restart never give a rate |
+| 3. `ifCounterDiscontinuityTime` changed | no rate, `counter_discontinuity`; missing in either sample: flag `discontinuity_unknown` | a discontinuity the agent reports is never crossed; when it cannot report one, the rate says so |
+| 4. Counter width changed | no rate, `counter_width_changed` | 32-bit and 64-bit values are never subtracted |
+| 5. 64-bit octets | decrease: `counter_reset`; otherwise observed (`counter-delta`), `above_speed` and `unreliable` above the speed bound | a 64-bit counter cannot wrap in practice, so the increment is determined |
+| 6. 32-bit octets | observed when exactly one number of wraps fits the speed bound (`counter-delta` or `counter32-single-wrap`); otherwise the minimum increment, inferred (`counter32-minimum-increment`) and `unreliable`, plus `above_speed` when no increment fits | a rate is called observed only when the data determine it |
+| 7. Errors and discards | the minimum increment and the rate per second, inferred; a decrease gives no value (`counter_decrease`) | no bound applies to packet counts, so their wraps are never claimed as known |
+
+The speed bound is the speed of the interface times `Δt`, divided by 8, plus
+10 % for timing jitter, and it is used only for `ethernetCsmacd` and
+`ieee8023adLag` interfaces (hypothesis HP7). The arithmetic is exact
+(fractions), so the edges of the rules are decided exactly.
+
+**Convention for observed rates.** A rate is *observed* when the stored
+values determine the number of counter wraps in the interval: a 64-bit
+counter, or a 32-bit counter whose speed bound leaves one possible number of
+wraps. Otherwise it is *inferred*: the minimum increment compatible with both
+values, with the speed, interface type, interval and both raw values as
+evidence, and flagged `unreliable` for traffic. With 32-bit counters at
+1 Gbit/s this is the normal case for every interval of 38.2 s or more. A pair
+that is not a rate is a gap with its reason, and the monitoring list gives
+the reason of the latest gap.
+
+### How it is tested
+
+| Guarantee | Tests |
+|-----------|-------|
+| The rules above, their order and edges, the evidence | `backend/tests/test_polling_rates.py` (pure functions, exact edges) |
+| Batches, fallback, `tooBig`, silent devices, budget, scope and credential, no write to inventory tables, one device failing alone | `backend/tests/test_polling_cycle.py` against scripted agents |
+| Interval, 60 s pause, overrun warning, both loops sharing the client and the device limit, interruption and clean stop | `backend/tests/test_collector_polling.py` |
+| Restart records and their check after discovery | `backend/tests/test_polling_restarts.py` |
+| Retention | `backend/tests/test_polling_retention.py` |
+| Monitoring API, statuses, gaps, pages and cursors | `backend/tests/test_monitoring_api.py` |
+| The same settings in `api` and `collector` | `backend/tests/test_deployment.py` and the stack test |
+| Monitoring switch and page | `frontend/src/monitoring.test.tsx` |
+| The lab's moving counters and a restart of its simulator | `backend/tests/test_lab_counters.py`, `scripts/tests/test_lab_generator.py` |
+| Observed rates on `lab-sw-01`, inferred and unreliable on `lab-sw-02`, through the web port | `scripts/stack_test.py` |
+
+### Limitations
+
+- **Width chosen once per selection (D3).** The counter width that answers
+  first is kept for the selection. A firmware upgrade that adds 64-bit
+  counters is not used until the interface is selected again.
+- **A silent device costs one timed-out request per cycle (D3)**, and its
+  other batches are skipped in that cycle, so none of its interfaces has a
+  sample for it.
+- **A cleared counter without `ifCounterDiscontinuityTime` (D8).** If the
+  device does not report the discontinuity time and a counter is cleared
+  without an agent restart, a 64-bit decrease is caught as `counter_reset`,
+  but a cleared 32-bit counter is taken as a wrap, and any counter that has
+  grown past its old value again looks like traffic. The flag
+  `discontinuity_unknown` marks every rate where this can happen.
+- **A full wrap of an error or discard counter (D8)** in one interval cannot
+  be detected: it would need more than 2^32 events in the interval. These
+  values are inferred, but not flagged `unreliable`.
+- **`sysUpTime` wraps after about 497 days (D8).** The wrap is taken as an
+  agent restart and costs one interval.
+- **Interface identity after a restart (D9).** After an agent restart the
+  samples of the selected interfaces are flagged `mapping_not_verified` until
+  a later discovery with complete `ifTable` (and `ifXTable`) walks compares
+  `ifName` and `ifDescr` with the copy taken at the restart. An `ifIndex`
+  reused by another interface with the same names cannot be detected, and
+  without a complete discovery the flag stays.
+- **The lab proves the code, not the devices.** The lab's moving counters are
+  invented (`lab/README.md`); how real devices answer is the subject of the
+  hypotheses below.
+
+### Hypotheses to verify on real devices
+
+| Id | Hypothesis | How it will be verified |
+|----|------------|-------------------------|
+| HP1 | The SRX, EX and FortiGate of the evaluation answer `ifHCInOctets`/`ifHCOutOctets` for physical interfaces and selected logical units (FortiSwitch is not available) | First real cycle: the counter width of each sample and the query outcomes per vendor |
+| HP2 | `ifIndex` is kept across agent restarts on those models | When an `agent_restart` is seen, the next discovery compares `ifName` and `ifDescr`; no device is restarted for the test |
+| HP3 | 33 varbinds per GET never cause `tooBig` | Query records with `error_status:tooBig` in the first real cycles |
+| HP4 | `ifCounterDiscontinuityTime` is implemented (or answered as missing) | Sample status `partial` and its missing fields per vendor |
+| HP5 | Counters are updated often enough that a 300 s interval gives a stable rate | Consecutive rates of a stable link over one hour |
+| HP6 | The load per cycle is acceptable for production devices | Agreed with the network administrators before the first poll, with the base worst case of the actual selection, and checked with the datagrams recorded per cycle |
+| HP7 | `ifSpeed`/`ifHighSpeed` of Ethernet and LAG interfaces is their real capacity (for a LAG, the sum of its active members) | Compared with the configuration the network administrators provide; a mismatch removes that type from the speed bound |
