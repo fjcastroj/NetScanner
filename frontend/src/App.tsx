@@ -19,6 +19,7 @@ import { DevicePage } from './pages/DevicePage'
 import { DevicesPage } from './pages/DevicesPage'
 import { DiscoveryPage } from './pages/DiscoveryPage'
 import { LoginPage } from './pages/LoginPage'
+import { MonitoringPage } from './pages/MonitoringPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { useApiStatus } from './useApiStatus'
 
@@ -72,6 +73,7 @@ const PAGES = [
   ['/settings', 'nav.settings'],
   ['/discovery', 'nav.discovery'],
   ['/devices', 'nav.devices'],
+  ['/monitoring', 'nav.monitoring'],
 ] as const
 
 export function Layout() {
@@ -133,6 +135,7 @@ function AppRouteTable() {
         <Route path="discovery" element={<DiscoveryPage />} />
         <Route path="devices" element={<DevicesPage />} />
         <Route path="devices/:id" element={<DevicePage />} />
+        <Route path="monitoring" element={<MonitoringPage />} />
         <Route path="*" element={<Navigate to="/discovery" replace />} />
       </Route>
     </Routes>

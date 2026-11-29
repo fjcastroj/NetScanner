@@ -57,6 +57,17 @@ LAB_DEVICES = {"10.99.0.13", "10.99.0.2", "10.99.0.3"}
 STACK_ADMIN = "stack-admin"
 SESSION_COOKIE = "netscanner_session"
 RUN_SECONDS = 180
+# Polling in the lab (add-interface-polling 8.1): two moving 64-bit counters of
+# lab-sw-01 and the 32-bit counter of lab-sw-02 that wraps (lab/README.md).
+POLLED = {"10.99.0.2": (524, 525), "10.99.0.3": (1,)}
+MONITOR_KEYS = (
+    "NETSCANNER_MONITOR_INTERVAL",
+    "NETSCANNER_MONITOR_MAX_INTERFACES",
+    "NETSCANNER_MONITOR_MAX_VARBINDS",
+    "NETSCANNER_MONITOR_MAX_DATAGRAMS",
+    "NETSCANNER_MONITOR_RETENTION",
+)
+POLL_SECONDS = 360
 
 
 class StackTestError(Exception):
@@ -212,12 +223,46 @@ class Stack:
             time.sleep(1)
         raise StackTestError(f"{service} did not become healthy")
 
+    def config(self, files: tuple[str, ...], extra: dict[str, str]) -> dict:
+        """``docker compose config`` of these files with the stack's env plus ``extra``."""
+        env_file = self.env_file.with_name("config.env")
+        lines = self.env_file.read_text(encoding="utf-8").splitlines()
+        lines += [f"{key}={value}" for key, value in extra.items()]
+        env_file.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        cmd = [
+            "docker", "compose", "--project-name", self.project,
+            "--project-directory", str(ROOT), "--env-file", str(env_file),
+            *(arg for name in files for arg in ("-f", str(ROOT / name))),
+            "config", "--format", "json",
+        ]  # fmt: skip
+        result = subprocess.run(
+            cmd,
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+            env={k: v for k, v in os.environ.items() if not k.startswith("NETSCANNER_")},
+        )
+        if result.returncode != 0:
+            raise StackTestError("`docker compose config` failed")
+        return json.loads(result.stdout)
+
     def psql(self, sql: str) -> str:
         return self.compose(
             "exec", "-T", "db",
             "psql", "-U", DB_USER, "-d", DB_NAME, "-v", "ON_ERROR_STOP=1", "-tAc", sql,
             capture=True,
         ).strip()  # fmt: skip
+
+
+def port_unpublished(output: str) -> bool:
+    """Whether `docker compose port` output means the port is not published.
+
+    Compose versions differ: nothing at all, or an address with port 0
+    (":0", "0.0.0.0:0", "[::]:0"). Any other port is a published one.
+    """
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    return all(line.rpartition(":")[2] == "0" for line in lines)
 
 
 def check(condition: bool, message: str) -> None:
@@ -255,8 +300,11 @@ def run_checks(stack: Stack) -> None:
         else:
             check(not published, f"{name} publishes no host port")
     for name, port in (("db", "5432"), ("api", "8000")):
-        mapped = stack.compose("port", name, port, check=False, capture=True).strip()
-        check(mapped in ("", ":0"), f"`docker compose port {name} {port}` gives nothing")
+        mapped = stack.compose("port", name, port, check=False, capture=True)
+        check(
+            port_unpublished(mapped),
+            f"`docker compose port {name} {port}` publishes nothing (output: {mapped.strip()!r})",
+        )
     for name in ("db", "api", "collector", "web"):
         uid = stack.compose("exec", "-T", name, "id", "-u", capture=True).strip()
         check(uid not in ("", "0"), f"{name} runs as uid {uid}")
@@ -303,7 +351,32 @@ def run_checks(stack: Stack) -> None:
     stack.psql(f"DROP TABLE {MARKER_TABLE}")
     check(stack.health() == (200, HEALTH_OK), "health 200 after restart")
 
+    monitor_settings(stack)
     authenticated_lab_discovery(stack)
+
+
+def monitor_settings(stack: Stack) -> None:
+    """api and collector get the same NETSCANNER_MONITOR_* values, as Compose resolves them."""
+    step("polling settings in api and collector")
+
+    def both(document: dict) -> tuple[dict, dict]:
+        envs = [document["services"][s].get("environment") or {} for s in ("api", "collector")]
+        return tuple({key: str(env.get(key)) for key in MONITOR_KEYS} for env in envs)  # type: ignore[return-value]
+
+    chosen = {
+        "NETSCANNER_MONITOR_INTERVAL": "120",
+        "NETSCANNER_MONITOR_MAX_INTERFACES": "7",
+        "NETSCANNER_MONITOR_MAX_VARBINDS": "17",
+        "NETSCANNER_MONITOR_MAX_DATAGRAMS": "500",
+        "NETSCANNER_MONITOR_RETENTION": "P3D",
+    }
+    api, collector = both(stack.config(("docker-compose.yml",), chosen))
+    check(api == collector == chosen, "values other than the defaults reach both services alike")
+    api, collector = both(stack.config(COMPOSE_FILES, {}))
+    check(
+        api == collector and api["NETSCANNER_MONITOR_INTERVAL"] == "60",
+        "with the lab override both services poll every 60 s",
+    )
 
 
 # Settings, credential, run and inventory routes: 401 without a session.
@@ -401,6 +474,7 @@ def authenticated_lab_discovery(stack: Stack) -> None:
         f"datagrams, limits reached {summary.get('limits_reached')}",
         flush=True,
     )
+    lab_polling(stack, {d["management_address"]: d["id"] for d in devices["items"]})
 
     step("logout")
     old = stack.cookie
@@ -410,6 +484,68 @@ def authenticated_lab_discovery(stack: Stack) -> None:
     stack.cookie = old
     check(stack.api("GET", "/api/devices")[0] == 401, "the old session token is refused")
     stack.cookie = None
+
+
+def lab_polling(stack: Stack, device_ids: dict[str, int]) -> None:
+    """Task 8.1: monitor three lab interfaces through the web port and check their rates."""
+    step("interface polling in the lab")
+    selected: dict[int, str] = {}
+    for address, if_indexes in POLLED.items():
+        status, detail = stack.api("GET", f"/api/devices/{device_ids[address]}")
+        check(status == 200, f"device detail of {address}")
+        for item in detail.get("interfaces", []):
+            if item.get("if_index") in if_indexes:
+                status, _ = stack.api(
+                    "PUT", f"/api/interfaces/{item['id']}/monitoring", {"monitored": True}
+                )
+                check(status == 200, f"{address} ifIndex {item['if_index']} selected")
+                selected[item["id"]] = address
+    check(len(selected) == 3, "three interfaces selected")
+
+    # Two usable samples (D8: ok or partial) of the same active selection for every
+    # interface. The lab switches have no discard counters, so their samples are partial.
+    ids = ",".join(str(int(i)) for i in sorted(selected))  # integers from the API
+    sql = (
+        "SELECT count(*) FROM monitored_interfaces m WHERE m.ended_at IS NULL"  # noqa: S608 - integer ids only
+        f" AND m.interface_id IN ({ids}) AND (SELECT count(*) FROM interface_samples s"
+        " WHERE s.selection_id = m.id AND s.status IN ('ok', 'partial')) >= 2"
+    )
+    started = time.monotonic()
+    while time.monotonic() - started < POLL_SECONDS and stack.psql(sql) != "3":
+        time.sleep(5)
+    check(
+        stack.psql(sql) == "3",
+        f"two samples of the same selection each after {time.monotonic() - started:.0f} s",
+    )
+
+    status, view = stack.api("GET", "/api/monitoring")
+    check(status == 200, "monitoring list")
+    items = {item["interface_id"]: item for item in view.get("items", [])}
+    for interface_id, address in sorted(selected.items()):
+        item = items[interface_id]
+        rate = (item.get("latest_rates") or {}).get("in_octets") or {}
+        flags = set(rate.get("flags") or [])
+        name = f"{item.get('device_name')} {item.get('if_name') or item.get('if_descr')}"
+        print(
+            f"    {name}: {rate.get('bits_per_second')} bit/s, {rate.get('origin')},"
+            f" {rate.get('method')}, flags {sorted(flags)}",
+            flush=True,
+        )
+        if address == "10.99.0.2":
+            check(
+                item["status"] == "current"
+                and rate.get("origin") == "observed"
+                and (rate.get("bits_per_second") or 0) > 0,
+                f"{name}: observed rate above zero",
+            )
+        else:
+            check(
+                item["status"] == "current"
+                and rate.get("origin") == "inferred"
+                and "unreliable" in flags
+                and "above_speed" not in flags,
+                f"{name}: inferred and unreliable, without above_speed",
+            )
 
 
 def main(argv: list[str] | None = None) -> int:

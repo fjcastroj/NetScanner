@@ -24,11 +24,20 @@ x-lab-agent: &lab-agent
   cap_drop: [ALL]
   restart: unless-stopped
 
+# Polling every 60 s in the lab (add-interface-polling task 8.1), the same
+# value for the api and the collector.
+x-lab-monitor-env: &lab-monitor-env
+  NETSCANNER_MONITOR_INTERVAL: "60"
+
 services:
+  api:
+    environment: *lab-monitor-env
+
   collector:
     networks:
       default: {}
       netscanner-lab: {}
+    environment: *lab-monitor-env
 
   lab-srx-01:
     <<: *lab-agent

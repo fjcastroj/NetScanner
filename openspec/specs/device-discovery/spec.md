@@ -5,7 +5,6 @@
 Defines how a discovery run proceeds from its seeds through the authorised
 scope, what it collects from each device and what it records, including
 why a candidate was not queried.
-
 ## Requirements
 ### Requirement: RF-02 Discovery settings
 The system SHALL let the administrator configure seeds, allowed and excluded ranges, maximum depth, whether IP-MAC entries produce candidates (off by default), and the operational limits, validated when saved and copied into the parameters of each run.
@@ -15,15 +14,19 @@ The system SHALL let the administrator configure seeds, allowed and excluded ran
 - **THEN** the settings are stored and the next run copies them into its parameters
 
 ### Requirement: Runs executed by the collector
-Discovery runs SHALL be created by the API as pending and executed by the collector, one at a time; a run requested while another is pending or running SHALL be refused.
+Discovery runs SHALL be created by the API as pending and executed by the collector, one at a time; a discovery run requested while another discovery run is pending or running SHALL be refused. Polling runs SHALL NOT count for this rule, and a discovery run SHALL NOT wait for a polling cycle to finish.
 
 #### Scenario: Second run requested
-- **WHEN** a run is requested while another is running
+- **WHEN** a discovery run is requested while another discovery run is pending or running
 - **THEN** the request is refused with a message saying a run is already in progress
 
 #### Scenario: Collector restarted mid-run
 - **WHEN** the collector restarts during a run
 - **THEN** that run is marked interrupted and the next pending run can start
+
+#### Scenario: Discovery requested during a polling cycle
+- **WHEN** a discovery run is requested while a polling cycle is running and no discovery run is active
+- **THEN** the discovery run is accepted and the collector starts it without waiting for the cycle to finish
 
 ### Requirement: RF-03 RF-04 Collection per device
 For each authorised candidate that answers, the system SHALL read the system group, `ifTable`, `ifXTable`, the device's address table, ENTITY-MIB model columns, LLDP local data, local ports, remote table and management addresses, the CDP cache, and the IP-MAC tables, recording every query with its outcome and storing results through the store's contract.

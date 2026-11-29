@@ -73,6 +73,17 @@ class Settings(BaseSettings):
     discovery_max_devices: int = Field(default=256, ge=1, le=100_000)
     discovery_max_datagrams: int = Field(default=50000, ge=1, le=100_000_000)
 
+    # Interface polling (design D12 of add-interface-polling). Lab values; the
+    # interval, interfaces and datagrams of the first real poll are agreed with
+    # the network administrators (HP6).
+    monitor_interval: int = Field(default=300, ge=60, le=3600)
+    monitor_max_interfaces: int = Field(default=100, ge=1, le=1000)
+    monitor_max_varbinds: int = Field(default=33, ge=9, le=60)
+    monitor_max_datagrams: int = Field(default=2000, ge=1, le=50000)
+    monitor_retention: timedelta = Field(
+        default=timedelta(days=7), ge=timedelta(days=1), le=timedelta(days=90)
+    )
+
     # Sessions of the administrator (design D3 of add-admin-authentication).
     # Initial values, to be reviewed.
     session_idle: timedelta = Field(default=timedelta(hours=8), gt=timedelta(0))

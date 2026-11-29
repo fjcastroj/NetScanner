@@ -34,6 +34,7 @@ from netscanner.scope import (
     validate_settings,
 )
 from netscanner.store.configuration import FIELDS
+from netscanner.store.runs import RunKind
 
 router = APIRouter(prefix="/runs")
 
@@ -73,8 +74,9 @@ async def list_runs(
     svc: Svc,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = DEFAULT_PAGE,
     offset: Annotated[int, Query(ge=0)] = 0,
+    kind: RunKind | None = None,
 ) -> dict[str, Any]:
-    total, runs = await svc.store.list_runs(limit, offset)
+    total, runs = await svc.store.list_runs(limit, offset, kind)
     return jsonable_encoder({"total": total, "limit": limit, "offset": offset, "items": runs})
 
 

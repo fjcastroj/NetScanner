@@ -20,7 +20,16 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from netscanner.core.config import Settings
-from netscanner.store import configuration, evaluation, identity, observations, reading, runs
+from netscanner.store import (
+    configuration,
+    evaluation,
+    identity,
+    monitoring,
+    observations,
+    polling,
+    reading,
+    runs,
+)
 from netscanner.store.identity import Chassis, Resolution
 from netscanner.store.models import devices
 from netscanner.store.observations import OBSERVATION_LOCK, StoreResult
@@ -52,7 +61,9 @@ class Store:
 
     # --- Runs and queries ---------------------------------------------------
 
-    async def create_run(self, kind: RunKind, parameters: RunParameters | dict) -> int:
+    async def create_run(
+        self, kind: RunKind, parameters: RunParameters | runs.PollingParameters | dict
+    ) -> int:
         async with self.engine.begin() as conn:
             return await runs.create_run(conn, kind, parameters, self.clock())
 
@@ -60,10 +71,18 @@ class Store:
         async with self.engine.begin() as conn:
             await runs.start_run(conn, run_id, self.clock())
 
-    async def claim_pending_run(self) -> int | None:
-        """Start the oldest pending discovery run, skipping runs locked by others."""
+    async def create_running_polling_run(self, parameters: runs.PollingParameters) -> int:
+        """Create and claim this cycle together, so it cannot be left pending."""
         async with self.engine.begin() as conn:
-            return await runs.claim_pending_run(conn, self.clock())
+            now = self.clock()
+            run_id = await runs.create_run(conn, "polling", parameters, now)
+            await runs.start_run(conn, run_id, now)
+            return run_id
+
+    async def claim_pending_run(self, kinds: tuple[str, ...] = ("discovery",)) -> int | None:
+        """Start the oldest pending run of ``kinds``, skipping runs locked by others."""
+        async with self.engine.begin() as conn:
+            return await runs.claim_pending_run(conn, self.clock(), kinds)
 
     async def finish_run(
         self,
@@ -75,7 +94,7 @@ class Store:
     ) -> None:
         """Close a run; build its evaluation snapshot if it requested one (design D11)."""
         async with self.engine.connect() as conn:
-            wants_snapshot = (await runs.run_parameters(conn, run_id)).snapshot
+            wants_snapshot = await runs.wants_snapshot(conn, run_id)
         if not wants_snapshot:
             async with self.engine.begin() as conn:
                 await runs.close_run(conn, run_id, status, self.clock(), error_category, summary)
@@ -224,9 +243,11 @@ class Store:
             found = await conn.scalar(select(devices.c.id).where(devices.c.id == device_id))
         return found is not None
 
-    async def list_runs(self, limit: int, offset: int) -> tuple[int, list[dict[str, Any]]]:
+    async def list_runs(
+        self, limit: int, offset: int, kind: RunKind | None = None
+    ) -> tuple[int, list[dict[str, Any]]]:
         async with self.engine.connect() as conn:
-            return await runs.list_runs(conn, limit, offset)
+            return await runs.list_runs(conn, limit, offset, kind)
 
     async def get_run(self, run_id: int) -> dict[str, Any] | None:
         async with self.engine.connect() as conn:
@@ -235,6 +256,68 @@ class Store:
     async def count_queries(self, run_id: int) -> int:
         async with self.engine.connect() as conn:
             return await runs.count_queries(conn, run_id)
+
+    # --- Interface polling (add-interface-polling) ----------------------------
+
+    async def set_monitoring(
+        self, interface_id: int, monitored: bool, limit: int
+    ) -> monitoring.SelectionResult:
+        async with self.engine.begin() as conn:
+            return await monitoring.set_monitoring(conn, interface_id, monitored, limit, self.clock)
+
+    async def polling_targets(self) -> list[runs.PolledDevice]:
+        async with self.engine.connect() as conn:
+            return await polling.polling_targets(conn)
+
+    async def polling_scope(self) -> dict[str, Any]:
+        async with self.engine.connect() as conn:
+            return await polling.current_scope(conn)
+
+    async def polling_parameters(self, run_id: int) -> runs.PollingParameters:
+        async with self.engine.connect() as conn:
+            return await runs.polling_parameters(conn, run_id)
+
+    async def store_samples(
+        self, query_id: int, run_id: int, device_id: int, rows: list[dict[str, Any]]
+    ) -> StoreResult:
+        async with self.engine.begin() as conn:
+            return await polling.store_samples(conn, query_id, run_id, device_id, rows)
+
+    async def set_counter_width(self, selection_id: int, width: int) -> bool:
+        async with self.engine.begin() as conn:
+            return await polling.set_counter_width(conn, selection_id, width)
+
+    async def previous_uptime(self, device_id: int, run_id: int) -> tuple[datetime, int] | None:
+        async with self.engine.connect() as conn:
+            return await polling.previous_uptime(conn, device_id, run_id)
+
+    async def record_restart(
+        self, device_id: int, detected_at: datetime, run_id: int, query_id: int
+    ) -> int:
+        async with self.engine.begin() as conn:
+            return await polling.record_restart(conn, device_id, detected_at, run_id, query_id)
+
+    async def check_restarts(self, run_id: int) -> list[int]:
+        async with self.engine.begin() as conn:
+            return await polling.check_restarts(conn, run_id, self.clock())
+
+    async def device_restarts(self, device_id: int) -> list[dict[str, Any]]:
+        async with self.engine.connect() as conn:
+            return await polling.device_restarts(conn, device_id)
+
+    async def interface_samples(
+        self, interface_id: int, since: datetime, until: datetime
+    ) -> list[dict[str, Any]]:
+        async with self.engine.connect() as conn:
+            return await polling.interface_samples_of(conn, interface_id, since, until)
+
+    async def consecutive_overruns(self) -> int:
+        async with self.engine.connect() as conn:
+            return await polling.consecutive_overruns(conn)
+
+    async def apply_retention(self, retention: timedelta, batch: int = 1000) -> dict[str, int]:
+        async with self.engine.begin() as conn:
+            return await polling.apply_retention(conn, self.clock(), retention, batch)
 
     # --- Settings -----------------------------------------------------------
 

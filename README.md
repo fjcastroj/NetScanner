@@ -11,11 +11,9 @@ device, MIB table or protocol), when it was obtained and whether it was
 observed directly or inferred, so inferences are never presented as facts.
 Nothing is installed on the monitored devices.
 
-> **Status:** project skeleton, data provenance model and SNMP client with
-> its lab. The stack starts, migrates its database and reports its health;
-> the persistence layer stores runs, queries and observations with their
-> provenance; a read-only SNMP client queries the simulated lab. Discovery
-> and monitoring come in later changes (see `openspec/`).
+> **Status:** discovery and basic inventory, administrator authentication
+> and the monitoring of selected interfaces, tested against the simulated
+> lab. Topology and sFlow come in later changes (see `openspec/`).
 
 ## Components
 
@@ -23,7 +21,7 @@ Nothing is installed on the monitored devices.
 |-------------|-----------------------------------------------------------------|
 | `web`       | React interface (Spanish and English) served by nginx; proxies `/api` |
 | `api`       | FastAPI backend: settings, credential, runs, devices (`/api`)   |
-| `collector` | SNMP collector: claims and runs pending discovery runs          |
+| `collector` | SNMP collector: runs pending discovery runs and the polling cycles of the monitored interfaces |
 | `migrate`   | One-shot step that runs the database migrations                 |
 | `db`        | PostgreSQL                                                      |
 
@@ -72,6 +70,30 @@ Only the web interface is published, on `127.0.0.1:8080` by default
 (`NETSCANNER_WEB_BIND`). The services refuse to start while a required secret
 is missing or still `change-me`. Data is kept in the `db-data` volume across
 restarts; `docker compose down -v` deletes it.
+
+## Interface monitoring
+
+Monitoring is switched on per interface in the device detail, and the
+*Monitoring* page lists the selected interfaces with their latest in and out
+rates, refreshed every 30 seconds. Only selected interfaces are polled, with
+SNMP GET requests, so nothing is read from the rest of the network. Every
+rate says whether it is observed or inferred, and why; how rates are
+computed, the load per cycle and the known limits are in
+[docs/architecture.md](docs/architecture.md#interface-polling).
+
+| Setting | Default | What it sets |
+|---------|---------|--------------|
+| `NETSCANNER_MONITOR_INTERVAL` | `300` | Seconds between the starts of two polling cycles (60 to 3600) |
+| `NETSCANNER_MONITOR_MAX_INTERFACES` | `100` | Interfaces that can be monitored at once (1 to 1000) |
+| `NETSCANNER_MONITOR_MAX_VARBINDS` | `33` | Objects per GET request, `sysUpTime` included (9 to 60): 4 interfaces per request |
+| `NETSCANNER_MONITOR_MAX_DATAGRAMS` | `2000` | SNMP datagrams per cycle, retries included (1 to 50000) |
+| `NETSCANNER_MONITOR_RETENTION` | `P7D` | How long samples are kept, ISO 8601 (`P1D` to `P90D`) |
+
+The defaults are lab values. Before polling a real network, size the
+datagram budget for the actual selection (see the load table in
+docs/architecture.md) and agree the interval, the number of interfaces and
+the budget with the network administrators. Compose gives the same values to
+`api` and `collector`; the lab override polls every 60 seconds.
 
 ## Security and exposure
 
@@ -150,8 +172,12 @@ recovery after a database outage and data persistence. Then, through the web
 port, it checks that the protected routes answer 401, creates the
 administrator with `--password-stdin`, logs in, checks the cross-site
 protection, discovers the lab until the run completes and the three lab
-devices are listed, logs out and checks the routes answer 401 again. It
-removes everything at the end:
+devices are listed. It checks that `api` and `collector` get the same
+polling settings from Compose, monitors two interfaces of `lab-sw-01` and one
+of `lab-sw-02`, waits for two samples of each, and checks an observed rate
+above zero for `lab-sw-01` and an inferred, unreliable rate without
+`above_speed` for `lab-sw-02`. Then it logs out and checks the routes answer
+401 again. It removes everything at the end:
 
 ```sh
 python scripts/stack_test.py

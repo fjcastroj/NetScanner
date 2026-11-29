@@ -6,7 +6,10 @@
 # Lab devices and the origin of their data (snmp-lab spec). See README.md.
 # origin: real-anonymised | synthetic. Synthetic devices list, under
 # derived_values, every value set taken from another device; everything else
-# in them is invented.
+# in them is invented. synthetic_variation lists the objects that snmpsim's
+# numeric module makes grow with time (rate per second, in unit): invented
+# traffic and uptime, not observed on any device. synthetic_objects lists
+# invented objects added to make the monitoring of the lab readable.
 
 network: 10.99.0.0/24
 gateway: 10.99.0.1
@@ -44,6 +47,29 @@ devices:
       - values: srx-01 MAC address in the ipNetToPhysicalTable entry for 10.99.0.13
         from: srx-01
         source: ifPhysAddress of the interface holding its management address
+    synthetic_variation:
+      - object: sysUpTime, so that restarting the container is seen as an agent restart
+        oid: 1.3.6.1.2.1.1.3.0
+        module: numeric
+        rate: 100
+        unit: hundredths of a second
+        wrap: false
+      - object: ifHCInOctets of ge-0/0/23 (ifIndex 524, 1 Gbit/s)
+        oid: 1.3.6.1.2.1.31.1.1.1.6.524
+        module: numeric
+        rate: 1250000  # 10 Mbit/s
+        unit: octets
+        wrap: false
+      - object: ifHCInOctets of ge-0/0/24 (ifIndex 525, 1 Gbit/s)
+        oid: 1.3.6.1.2.1.31.1.1.1.6.525
+        module: numeric
+        rate: 250000  # 2 Mbit/s
+        unit: octets
+        wrap: false
+    synthetic_objects:
+      - object: ifCounterDiscontinuityTime of every interface, value 0
+        oid: 1.3.6.1.2.1.31.1.1.1.19
+        note: no discontinuity since the agent started, so the lab-sw-01 rates carry no discontinuity_unknown flag
 
   - label: lab-sw-02
     origin: synthetic
@@ -55,6 +81,19 @@ devices:
       - values: 5 host MAC and IPv4 address pairs in dot1dTpFdbTable and ipNetToMediaTable
         from: srx-01
         source: ipNetToPhysicalTable entries of the srx-01 interface with the second most entries (fixed seed)
+    synthetic_variation:
+      - object: sysUpTime, so that restarting the container is seen as an agent restart
+        oid: 1.3.6.1.2.1.1.3.0
+        module: numeric
+        rate: 100
+        unit: hundredths of a second
+        wrap: false
+      - object: ifInOctets of port1 (ifIndex 1, 1 Gbit/s)
+        oid: 1.3.6.1.2.1.2.2.1.10.1
+        module: numeric
+        rate: 25000000  # 200 Mbit/s; wraps every 172 s; inferred and unreliable, never above_speed, for intervals of 38.2 s or more
+        unit: octets
+        wrap: true
 
 unanswered:
   - address: 10.99.0.9

@@ -11,6 +11,15 @@ known object type, ``noSuchInstance`` for an unknown instance of a known one,
 ``endOfMibView`` past the last OID. Each test sets its behaviour: a delay,
 stop answering after N responses, an error status after N responses,
 non-increasing OIDs after N responses, or a garbage datagram.
+
+Sequence mode (snmp-lab delta of add-interface-polling): ``sequences`` maps an
+OID to a list of values, and each GET that asks for that OID gets the next
+one, the last value repeating once the list is used up. A value can be
+``rfc1905.noSuchInstance`` or ``noSuchObject``, so wraps, resets, uptime
+decreases, discontinuity changes and interfaces that disappear are
+reproduced without depending on time. ``too_big_above`` answers ``tooBig`` to
+any GET with more varbinds than that number; ``get_sizes`` records the
+number of varbinds of every GET received.
 """
 
 from __future__ import annotations
@@ -42,6 +51,13 @@ class Behaviour:
     garbage: bool = False
     # Answers to GET only, for ambiguous column probes.
     get_override: dict[Oid, object] = field(default_factory=dict)
+    # GET only: the next value of the list on each GET of the OID (sequence mode).
+    sequences: dict[Oid, list[object]] = field(default_factory=dict)
+    # GET only: tooBig for any request with more varbinds than this.
+    too_big_above: int | None = None
+    # GETBULK only: (subtree, n) answers n requests starting inside the subtree,
+    # then stays silent for them (a walk cut in the middle).
+    silent_under: tuple[Oid, int] | None = None
 
 
 @dataclass
@@ -58,12 +74,18 @@ class ScriptedAgent:
     responses: int = 0
     in_flight: int = 0
     max_in_flight: int = 0
+    # Number of varbinds of every GET received, in order.
+    get_sizes: list[int] = field(default_factory=list)
+    # Shared between agents: requests in flight now and at most, over all of them.
+    group: dict[str, int] | None = None
     _transport: asyncio.DatagramTransport | None = None
 
     def __post_init__(self) -> None:
         if self.object_types is None:
-            self.object_types = {o[:-1] for o in self.data}
+            self.object_types = {o[:-1] for o in {*self.data, *self.behaviour.sequences}}
         self._order = sorted(self.data)
+        self._served: dict[Oid, int] = {}
+        self._under_answered = 0
 
     # --- lifecycle --------------------------------------------------------
 
@@ -90,6 +112,11 @@ class ScriptedAgent:
     def _get(self, o: Oid) -> object:
         if o in self.behaviour.get_override:
             return self.behaviour.get_override[o]
+        if o in self.behaviour.sequences:
+            values = self.behaviour.sequences[o]
+            served = self._served.get(o, 0)
+            self._served[o] = served + 1
+            return values[min(served, len(values) - 1)]
         if o in self.data:
             return self.data[o]
         if any(o[: len(t)] == t for t in self.object_types or ()):
@@ -129,10 +156,22 @@ class ScriptedAgent:
         elif b.non_increasing_after is not None and self.responses >= b.non_increasing_after:
             varbinds = [(o, rfc1902.Integer32(0)) for o in requested]  # same OID back
         elif pdu.isSameTypeWith(V2C.GetRequestPDU()):
-            varbinds = [(o, self._get(o)) for o in requested]
+            self.get_sizes.append(len(requested))
+            if b.too_big_above is not None and len(requested) > b.too_big_above:
+                # RFC 3416: tooBig carries no varbinds; nothing of the sequences is used.
+                V2C.apiPDU.set_error_status(rpdu, ERROR_STATUS["tooBig"])
+                V2C.apiPDU.set_error_index(rpdu, 0)
+            else:
+                varbinds = [(o, self._get(o)) for o in requested]
         elif pdu.isSameTypeWith(V2C.GetNextRequestPDU()):
             varbinds = [self._next(o) for o in requested]
         elif pdu.isSameTypeWith(V2C.GetBulkRequestPDU()):
+            if b.silent_under is not None and requested:
+                subtree, answered = b.silent_under
+                if requested[0][: len(subtree)] == subtree:
+                    if self._under_answered >= answered:
+                        return None
+                    self._under_answered += 1
             repetitions = int(V2C.apiBulkPDU.get_max_repetitions(pdu))
             for start in requested:
                 current = start
@@ -163,6 +202,10 @@ class _Protocol(asyncio.DatagramProtocol):
         agent.requests += 1
         agent.in_flight += 1
         agent.max_in_flight = max(agent.max_in_flight, agent.in_flight)
+        group = agent.group
+        if group is not None:
+            group["now"] = group.get("now", 0) + 1
+            group["max"] = max(group.get("max", 0), group["now"])
         try:
             if agent.behaviour.delay:
                 await asyncio.sleep(agent.behaviour.delay)
@@ -172,6 +215,8 @@ class _Protocol(asyncio.DatagramProtocol):
                 self.transport.sendto(reply, addr)
         finally:
             agent.in_flight -= 1
+            if group is not None:
+                group["now"] -= 1
 
 
 def table(base: str, columns: dict[int, list[object]]) -> dict[Oid, object]:

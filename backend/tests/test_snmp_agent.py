@@ -111,3 +111,55 @@ async def test_delay_and_in_flight_count() -> None:
     async with ScriptedAgent(DATA, behaviour=Behaviour(delay=0.1)) as agent:
         await asyncio.gather(*(_call(agent, "get", "1.3.6.1.2.1.1.5.0") for _ in range(3)))
     assert agent.requests == 3 and agent.max_in_flight == 3
+
+
+# --- Sequence mode and tooBig (add-interface-polling task 3.1) -----------------------------
+
+IN_OCTETS = "1.3.6.1.2.1.2.2.1.10.1"
+UPTIME = "1.3.6.1.2.1.1.3.0"
+
+
+async def test_sequence_returns_the_next_value_on_each_get_including_a_wrap() -> None:
+    wrap = [4_294_967_000, 4_294_967_295, 100, 5_000]  # passes 2^32 − 1
+    behaviour = Behaviour(
+        sequences={
+            oid(IN_OCTETS): [rfc1902.Counter32(v) for v in wrap],
+            oid(UPTIME): [rfc1902.TimeTicks(v) for v in (30_000, 60_000, 500)],  # restart
+        }
+    )
+    async with ScriptedAgent(DATA, behaviour=behaviour) as agent:
+        seen = []
+        for _ in range(5):
+            _, status, _, vbs = await _call(agent, "get", IN_OCTETS, UPTIME)
+            assert int(status) == 0
+            seen.append((int(vbs[0][1]), int(vbs[1][1])))
+    # In order, the value after the wrap included; the last value repeats once used up.
+    assert seen == [
+        (4_294_967_000, 30_000),
+        (4_294_967_295, 60_000),
+        (100, 500),
+        (5_000, 500),
+        (5_000, 500),
+    ]
+    assert agent.get_sizes == [2] * 5
+
+
+async def test_sequence_can_answer_exceptions_and_does_not_move_on_getnext() -> None:
+    behaviour = Behaviour(
+        sequences={oid(IN_OCTETS): [rfc1902.Counter32(7), rfc1905.noSuchInstance]}
+    )
+    async with ScriptedAgent(DATA, behaviour=behaviour) as agent:
+        _, _, _, first = await _call(agent, "get", IN_OCTETS)
+        await _call(agent, "next", "1.3.6.1.2.1.2.2.1.10")  # not a GET: no step
+        _, _, _, second = await _call(agent, "get", IN_OCTETS)
+    assert int(first[0][1]) == 7
+    assert second[0][1].isSameTypeWith(rfc1905.noSuchInstance)  # the interface disappeared
+
+
+async def test_too_big_above_a_number_of_varbinds() -> None:
+    async with ScriptedAgent(DATA, behaviour=Behaviour(too_big_above=2)) as agent:
+        _, status_big, _, vbs_big = await _call(agent, "get", UPTIME, IN_OCTETS, IN_OCTETS)
+        _, status_ok, _, _ = await _call(agent, "get", UPTIME, IN_OCTETS)
+    assert str(status_big) == "tooBig" and not vbs_big
+    assert int(status_ok) == 0
+    assert agent.get_sizes == [3, 2]

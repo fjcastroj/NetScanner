@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import shutil
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -23,6 +25,11 @@ import check_confidentiality as cc  # noqa: E402
 
 DATA = REPO / "lab" / "snmpsim" / "data"
 OUTPUTS = ("lab-sw-01.snmprec", "lab-sw-02.snmprec")
+MANIFEST = REPO / "lab" / "manifest.yaml"
+UPTIME = "1.3.6.1.2.1.1.3.0"
+DISCONTINUITY = "1.3.6.1.2.1.31.1.1.1.19"
+# SHA-256 of the anonymised srx-01 capture as reviewed; it is never regenerated.
+SRX01_SHA256 = "8032f9ab82c4a8db12b88ea81c8315c7a5203ef20b76483fcd13f398b385ad03"
 
 
 @pytest.fixture
@@ -118,6 +125,66 @@ def test_switches_are_consistent_with_srx01() -> None:
     # Every lab address is distinct and no device holds the silent one.
     used = {srx.management_address, gen.SW1_ADDRESS, gen.SW2_ADDRESS}
     assert len(used) == 3 and gen.SILENT_ADDRESS not in used | srx_ips
+
+
+def test_srx01_data_unchanged(lab_copy: Path) -> None:
+    source = lab_copy / "srx-01.snmprec"
+    before = source.read_bytes()
+    gen.generate(lab_copy)
+    assert source.read_bytes() == before  # the generator only reads it
+    assert hashlib.sha256((DATA / "srx-01.snmprec").read_bytes()).hexdigest() == SRX01_SHA256
+    assert ":numeric|" not in (DATA / "srx-01.snmprec").read_text(encoding="utf-8")
+
+
+def numeric_entries(path: Path) -> dict[str, dict[str, str]]:
+    """OID -> options of every entry that uses snmpsim's numeric variation module."""
+    found = {}
+    for oid, (tag, value) in records(path).items():
+        if tag.endswith(":numeric"):
+            found[oid] = dict(option.split("=", 1) for option in value.split(","))
+    return found
+
+
+def test_manifest_lists_every_variation_as_synthetic() -> None:
+    manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
+    for device in manifest["devices"]:
+        entries = numeric_entries(REPO / "lab" / device["data"])
+        listed = {v["oid"]: v for v in device.get("synthetic_variation", [])}
+        assert set(entries) == set(listed), device["label"]
+        if entries:
+            assert device["origin"] == "synthetic"
+        for oid, options in entries.items():
+            assert listed[oid]["module"] == "numeric"
+            assert int(options["rate"]) == listed[oid]["rate"]
+            assert ("wrap" in options) == listed[oid]["wrap"]
+            unit = "hundredths of a second" if oid == UPTIME else "octets"
+            assert listed[oid]["unit"] == unit
+    counts = {d["label"]: len(d.get("synthetic_variation", [])) for d in manifest["devices"]}
+    assert counts == {"srx-01": 0, "lab-sw-01": 3, "lab-sw-02": 2}
+
+
+def test_manifest_lists_the_invented_discontinuity_time() -> None:
+    manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
+    objects = {d["label"]: d.get("synthetic_objects", []) for d in manifest["devices"]}
+    assert [o["oid"] for o in objects["lab-sw-01"]] == [DISCONTINUITY]
+    assert objects["srx-01"] == [] and objects["lab-sw-02"] == []
+    sw1 = records(DATA / "lab-sw-01.snmprec")
+    if_indexes = {o.rsplit(".", 1)[1] for o in sw1 if o.startswith("1.3.6.1.2.1.2.2.1.1.")}
+    times = {o.rsplit(".", 1)[1]: v for o, v in sw1.items() if o.startswith(DISCONTINUITY + ".")}
+    assert set(times) == if_indexes and set(times.values()) == {("67", "0")}
+
+
+def test_variation_keeps_the_constant_value_as_initial(lab_copy: Path) -> None:
+    """The counters grow from the value they had as constants: nothing else moved."""
+    gen.generate(lab_copy)
+    sw1, sw2 = (numeric_entries(lab_copy / name) for name in OUTPUTS)
+    assert sw1["1.3.6.1.2.1.31.1.1.1.6.524"] == {"rate": "1250000", "initial": "497223098487"}
+    assert sw1["1.3.6.1.2.1.31.1.1.1.6.525"] == {"rate": "250000", "initial": "982983819974"}
+    assert sw1[UPTIME] == {"rate": "100", "initial": "528273298"}
+    assert sw2[UPTIME] == {"rate": "100", "initial": "809441090"}
+    assert sw2["1.3.6.1.2.1.2.2.1.10.1"] == {
+        "rate": "25000000", "initial": "875788760", "wrap": "1",
+    }  # fmt: skip
 
 
 def test_synthetic_devices_say_so() -> None:

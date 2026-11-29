@@ -7,7 +7,8 @@
     "label": "Navegación principal",
     "settings": "Configuración",
     "discovery": "Descubrimiento",
-    "devices": "Dispositivos"
+    "devices": "Dispositivos",
+    "monitoring": "Monitorización"
   },
   "language": {
     "label": "Idioma",
@@ -142,7 +143,12 @@
       "management": "Dirección de gestión"
     },
     "interfaces": "Interfaces ({{count}})",
-    "uptime": "{{days}} d {{hours}} h {{minutes}} min"
+    "uptime": "{{days}} d {{hours}} h {{minutes}} min",
+    "monitoring": "Monitorización",
+    "monitoring_switch": "Monitorizar {{name}}",
+    "monitoring_on": "sí",
+    "monitoring_off": "no",
+    "monitor_limit": "No se ha monitorizado la interfaz: como máximo se pueden monitorizar {{max}} interfaces a la vez."
   },
   "fields": {
     "sys_name": "Nombre",
@@ -199,5 +205,66 @@
   "session": {
     "user": "Sesión de",
     "logout": "Cerrar sesión"
+  },
+  "monitoring": {
+    "title": "Monitorización de interfaces",
+    "refresh": "Los datos se actualizan cada 30 segundos.",
+    "count": "Interfaces monitorizadas: {{count}} de {{max}} como máximo.",
+    "none": "No hay ninguna interfaz monitorizada. Activa la monitorización en las interfaces de un dispositivo.",
+    "overruns": "Los últimos {{count}} ciclos de sondeo han durado más que el intervalo. Cada ciclo siguiente ha esperado 60 segundos desde el final del anterior; monitoriza menos interfaces o aumenta el intervalo.",
+    "device": "Dispositivo",
+    "interface": "Interfaz",
+    "speed": "Velocidad",
+    "state": "Estado",
+    "latest_sample": "Última muestra",
+    "in": "Entrada",
+    "out": "Salida",
+    "flags_title": "Observaciones",
+    "never": "todavía ninguna",
+    "details": "cómo se ha calculado",
+    "reason": "Por qué",
+    "no_rate_yet": "Aún no hay tasa: hacen falta dos muestras de la interfaz.",
+    "no_rate": {
+      "not_current": "Sin tasa: la última muestra tiene más de tres intervalos de sondeo.",
+      "no_sample": "Sin tasa: la interfaz no tiene ninguna muestra desde que se activó la monitorización.",
+      "gap": "Sin tasa en el último intervalo: {{reason}}."
+    },
+    "status": {
+      "current": "actual",
+      "not_current": "no actual",
+      "no_sample": "sin muestra"
+    },
+    "methods": {
+      "counter-delta": "diferencia entre dos lecturas",
+      "counter32-single-wrap": "diferencia con una vuelta del contador de 32 bits",
+      "counter32-minimum-increment": "menor incremento posible del contador de 32 bits"
+    },
+    "method_reasons": {
+      "counter-delta": "El contador no ha dado la vuelta entre las dos lecturas, así que los datos determinan el incremento.",
+      "counter32-single-wrap": "A esta velocidad el contador de 32 bits puede dar como mucho una vuelta en el intervalo, así que los datos determinan el incremento.",
+      "counter32-minimum-increment": "A esta velocidad el contador de 32 bits puede dar más de una vuelta en el intervalo, así que no se sabe cuántas ha dado. La tasa supone el menor número de vueltas: la real puede ser mayor."
+    },
+    "value_reasons": {
+      "value_missing": "el dispositivo no lo informa",
+      "counter_reset": "el contador ha retrocedido: sin tasa"
+    },
+    "flags": {
+      "unreliable": "poco fiable",
+      "above_speed": "por encima de la velocidad de la interfaz",
+      "speed_changed": "la velocidad ha cambiado en el intervalo",
+      "discontinuity_unknown": "el dispositivo no informa de discontinuidades de los contadores",
+      "mapping_not_verified": "el dispositivo se ha reiniciado: la interfaz aún no está verificada",
+      "mapping_changed": "el dispositivo se ha reiniciado: puede ser otra interfaz",
+      "other": "otra observación"
+    },
+    "gap_reasons": {
+      "invalid_interval": "las dos muestras no tienen un intervalo de tiempo válido entre ellas",
+      "restart_unknown": "el dispositivo no ha informado de su tiempo de funcionamiento, así que no se puede descartar un reinicio",
+      "agent_restart": "el agente SNMP del dispositivo se ha reiniciado entre las dos muestras",
+      "counter_discontinuity": "el dispositivo ha informado de una discontinuidad de sus contadores",
+      "counter_width_changed": "los contadores han cambiado entre 32 y 64 bits",
+      "interface_not_available": "el dispositivo ya no informa de la interfaz",
+      "other": "las dos muestras no se pueden comparar"
+    }
   }
 }

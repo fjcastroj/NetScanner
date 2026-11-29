@@ -47,6 +47,7 @@ def create_app(settings: Settings) -> FastAPI:
             store=Store.from_settings(app.state.engine, settings),
             credentials=CredentialService(app.state.engine, settings.secret_key.get_secret_value()),
             ceilings=DiscoveryCeilings.from_settings(settings),
+            settings=settings,
         )
         app.state.auth = AuthService(app.state.engine, settings)
         # Made before the first login, so no login pays for it (design D5).

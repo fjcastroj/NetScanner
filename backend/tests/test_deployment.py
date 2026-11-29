@@ -14,6 +14,7 @@ The stack test still checks the running stack separately.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -68,6 +69,84 @@ def test_web_publishes_and_api_stays_internal_when_combined() -> None:
     assert base["web"]["ports"] == ["${NETSCANNER_WEB_BIND:-127.0.0.1:8080}:8080"]
     assert "ports" not in combined["api"] and "network_mode" not in combined["api"]
     assert all(d.get("network_mode") != "host" for d in combined.values())
+
+
+# --- Polling settings reach api and collector alike (add-interface-polling 8) ----
+
+MONITOR = (
+    "NETSCANNER_MONITOR_INTERVAL",
+    "NETSCANNER_MONITOR_MAX_INTERFACES",
+    "NETSCANNER_MONITOR_MAX_VARBINDS",
+    "NETSCANNER_MONITOR_MAX_DATAGRAMS",
+    "NETSCANNER_MONITOR_RETENTION",
+)
+VARIABLE = re.compile(r"\$\{(\w+)(?::([-?])([^}]*))?\}")
+REQUIRED = {"NETSCANNER_SECRET_KEY": "s" * 48, "NETSCANNER_DB_PASSWORD": "p" * 24}
+
+
+def interpolate(value: object, env: dict[str, str]) -> str:
+    """Compose's ``${VAR}``, ``${VAR:-default}`` and ``${VAR:?message}``."""
+
+    def one(match: re.Match[str]) -> str:
+        name, operator, argument = match.groups()
+        if env.get(name):
+            return env[name]
+        if operator == "?":
+            raise ValueError(argument)
+        return argument if operator == "-" else ""
+
+    return VARIABLE.sub(one, str(value))
+
+
+def environment(files: tuple[str, ...], env: dict[str, str]) -> dict[str, dict[str, str]]:
+    """The environment of each service as Compose merges the files: later keys win."""
+    merged: dict[str, dict[str, str]] = {}
+    for name in files:
+        for service, definition in (load(name).get("services") or {}).items():
+            values = (definition or {}).get("environment") or {}
+            target = merged.setdefault(service, {})
+            target.update({key: interpolate(value, env) for key, value in values.items()})
+    return merged
+
+
+def monitor(service_env: dict[str, str]) -> dict[str, str]:
+    return {key: service_env[key] for key in MONITOR}
+
+
+def test_monitor_settings_reach_api_and_collector_alike() -> None:
+    chosen = {
+        "NETSCANNER_MONITOR_INTERVAL": "120",
+        "NETSCANNER_MONITOR_MAX_INTERFACES": "7",
+        "NETSCANNER_MONITOR_MAX_VARBINDS": "17",
+        "NETSCANNER_MONITOR_MAX_DATAGRAMS": "500",
+        "NETSCANNER_MONITOR_RETENTION": "P3D",
+    }
+    services = environment(("docker-compose.yml",), {**REQUIRED, **chosen})
+    assert monitor(services["api"]) == monitor(services["collector"]) == chosen
+    # Without values, both get the defaults of .env.example.
+    defaults = environment(("docker-compose.yml",), REQUIRED)
+    assert (
+        monitor(defaults["api"])
+        == monitor(defaults["collector"])
+        == {
+            "NETSCANNER_MONITOR_INTERVAL": "300",
+            "NETSCANNER_MONITOR_MAX_INTERFACES": "100",
+            "NETSCANNER_MONITOR_MAX_VARBINDS": "33",
+            "NETSCANNER_MONITOR_MAX_DATAGRAMS": "2000",
+            "NETSCANNER_MONITOR_RETENTION": "P7D",
+        }
+    )
+    # Only the services that use them get them.
+    assert not any(key in services["migrate"] for key in MONITOR)
+
+
+def test_lab_override_polls_every_60_seconds_in_both_services() -> None:
+    chosen = {"NETSCANNER_MONITOR_INTERVAL": "120", "NETSCANNER_MONITOR_MAX_INTERFACES": "7"}
+    services = environment(COMPOSE_FILES, {**REQUIRED, **chosen})
+    api, collector = monitor(services["api"]), monitor(services["collector"])
+    assert api == collector
+    assert api["NETSCANNER_MONITOR_INTERVAL"] == "60"
+    assert api["NETSCANNER_MONITOR_MAX_INTERFACES"] == "7"  # the rest still from .env
 
 
 def test_the_check_detects_a_published_port_and_the_host_network() -> None:

@@ -7,7 +7,8 @@
     "label": "Main navigation",
     "settings": "Settings",
     "discovery": "Discovery",
-    "devices": "Devices"
+    "devices": "Devices",
+    "monitoring": "Monitoring"
   },
   "language": {
     "label": "Language",
@@ -142,7 +143,12 @@
       "management": "Management address"
     },
     "interfaces": "Interfaces ({{count}})",
-    "uptime": "{{days}} d {{hours}} h {{minutes}} min"
+    "uptime": "{{days}} d {{hours}} h {{minutes}} min",
+    "monitoring": "Monitoring",
+    "monitoring_switch": "Monitor {{name}}",
+    "monitoring_on": "on",
+    "monitoring_off": "off",
+    "monitor_limit": "The interface was not monitored: at most {{max}} interfaces can be monitored at the same time."
   },
   "fields": {
     "sys_name": "Name",
@@ -199,5 +205,66 @@
   "session": {
     "user": "Logged in as",
     "logout": "Log out"
+  },
+  "monitoring": {
+    "title": "Interface monitoring",
+    "refresh": "The data refresh every 30 seconds.",
+    "count": "Monitored interfaces: {{count}} of at most {{max}}.",
+    "none": "No interface is monitored. Switch monitoring on in the interfaces of a device.",
+    "overruns": "The last {{count}} polling cycles took longer than the interval. Each next cycle waited 60 seconds after the previous one ended; monitor fewer interfaces or raise the interval.",
+    "device": "Device",
+    "interface": "Interface",
+    "speed": "Speed",
+    "state": "Status",
+    "latest_sample": "Latest sample",
+    "in": "In",
+    "out": "Out",
+    "flags_title": "Notes",
+    "never": "none yet",
+    "details": "how it was computed",
+    "reason": "Why",
+    "no_rate_yet": "No rate yet: two samples of the interface are needed.",
+    "no_rate": {
+      "not_current": "No rate: the latest sample is older than three polling intervals.",
+      "no_sample": "No rate: the interface has no sample since monitoring was switched on.",
+      "gap": "No rate for the latest interval: {{reason}}."
+    },
+    "status": {
+      "current": "current",
+      "not_current": "not current",
+      "no_sample": "no sample"
+    },
+    "methods": {
+      "counter-delta": "difference between two readings",
+      "counter32-single-wrap": "difference with one wrap of the 32-bit counter",
+      "counter32-minimum-increment": "smallest possible increment of the 32-bit counter"
+    },
+    "method_reasons": {
+      "counter-delta": "The counter did not wrap between the two readings, so the increment is determined by the data.",
+      "counter32-single-wrap": "At this speed the 32-bit counter can wrap at most once in the interval, so the increment is determined by the data.",
+      "counter32-minimum-increment": "At this speed the 32-bit counter can wrap more than once in the interval, so the number of wraps is not known. The rate assumes the fewest wraps: the real rate may be higher."
+    },
+    "value_reasons": {
+      "value_missing": "not reported by the device",
+      "counter_reset": "the counter went back: no rate"
+    },
+    "flags": {
+      "unreliable": "unreliable",
+      "above_speed": "above the interface speed",
+      "speed_changed": "the speed changed in the interval",
+      "discontinuity_unknown": "the device does not report counter discontinuities",
+      "mapping_not_verified": "the device restarted: the interface is not verified yet",
+      "mapping_changed": "the device restarted: it may be a different interface now",
+      "other": "other note"
+    },
+    "gap_reasons": {
+      "invalid_interval": "the two samples have no valid time interval between them",
+      "restart_unknown": "the device did not report its uptime, so a restart cannot be ruled out",
+      "agent_restart": "the device's SNMP agent restarted between the two samples",
+      "counter_discontinuity": "the device reported a discontinuity of its counters",
+      "counter_width_changed": "the counters changed between 32 and 64 bits",
+      "interface_not_available": "the device no longer reports the interface",
+      "other": "the two samples cannot be compared"
+    }
   }
 }

@@ -2,14 +2,26 @@
 # Copyright 2026 Francisco Javier Castro Jiménez
 # Developed as part of the Final Degree Project (TFE), Bachelor's Degree in
 # Computer Engineering, Universidad Internacional de La Rioja (UNIR).
-"""Collector: runs discovery runs (design D7 of add-discovery-and-basic-inventory).
+"""Collector: discovery runs and polling cycles (D7 of add-discovery-and-basic-inventory,
+D2 of add-interface-polling).
 
-At its first connection it marks runs left ``running`` by a previous process
-as interrupted. Then, every ``collector_poll_interval`` seconds, it claims the
-oldest pending discovery run (``FOR UPDATE SKIP LOCKED``), runs it and closes
-it. The database connection is kept with the reconnection logic of design
-D12 of setup-project-skeleton, and stopping is clean: a run cut by a stop
-stays ``running`` and is marked interrupted at the next start.
+At its first connection it interrupts runs left ``running`` and polling runs
+left ``pending`` by a previous process. Pending discovery runs remain queued.
+Then two loops share one SNMP client:
+
+- the discovery loop, every ``collector_poll_interval`` seconds, claims the
+  oldest pending discovery run (``FOR UPDATE SKIP LOCKED``), runs it and
+  closes it; after a discovery run closes it checks the unverified agent
+  restarts of the devices it reached (D9), and a failure of that check is
+  logged without changing the run;
+- the polling loop (``netscanner.collector.polling``) runs a polling cycle
+  every ``NETSCANNER_MONITOR_INTERVAL`` seconds and applies retention once an
+  hour; it starts only after interrupted runs were marked.
+
+The database connection is kept with the reconnection logic of design D12 of
+setup-project-skeleton, and stopping is clean: a discovery run or a polling
+cycle cut by a stop stays ``running`` and is marked interrupted at the next
+start.
 
 The SNMP client comes from the factory ``netscanner.snmp.create_client``,
 the only entry point to the client outside ``netscanner.snmp``.
@@ -24,6 +36,7 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from netscanner.collector.polling import PollingLoop
 from netscanner.core.config import Settings
 from netscanner.core.db import classify_db_error, create_engine, ping
 from netscanner.credential_store import CredentialResolver
@@ -82,7 +95,24 @@ async def _run_one(
     finally:
         beat.cancel()
         stopping.cancel()
+    if run.done() and not run.cancelled():
+        await check_restarts_after(store, run_id)
     return True
+
+
+async def check_restarts_after(store: Store, run_id: int) -> None:
+    """Check agent restarts once a discovery run is closed (D9 of add-interface-polling).
+
+    The run is already closed: a failure here is logged by class name and
+    never changes its status.
+    """
+    try:
+        checked = await store.check_restarts(run_id)
+    except Exception as exc:
+        log.warning("restart check after discovery run %s failed (%s)", run_id, type(exc).__name__)
+        return
+    if checked:
+        log.info("discovery run %s checked %s agent restart(s)", run_id, len(checked))
 
 
 async def run_collector(
@@ -102,6 +132,8 @@ async def run_collector(
     client = client or create_client(settings, resolver)
     connected: bool | None = None  # unknown before the first attempt
     interrupted_checked = False
+    ready = asyncio.Event()  # interrupted runs were marked: polling may start
+    polling = asyncio.create_task(PollingLoop(settings, store, client, resolver).run(stop, ready))
     delay = BACKOFF_INITIAL
     log.info("collector started")
     try:
@@ -116,6 +148,7 @@ async def run_collector(
                 if not interrupted_checked:
                     marked = await store.mark_interrupted_runs()
                     interrupted_checked = True
+                    ready.set()
                     if marked:
                         log.info("runs marked interrupted: %s", marked)
                 ran = await _run_one(settings, store, client, resolver, stop)
@@ -136,5 +169,9 @@ async def run_collector(
             except TimeoutError:
                 pass
     finally:
+        # A cycle in progress is cancelled: its run stays running until the next start.
+        polling.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await polling
         await engine.dispose()
         log.info("collector stopped")

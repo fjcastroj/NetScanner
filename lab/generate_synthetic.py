@@ -11,6 +11,13 @@ lab-sw-01's IP-MAC entry of srx-01, so later changes can locate hosts and
 infer links across the lab. Everything else is
 invented and every synthetic device says so in its sysDescr.
 
+A few octet counters of the switches, and their sysUpTime, grow with time
+through snmpsim's ``numeric`` variation module (design D11 of
+add-interface-polling): the entries are written as
+``<oid>|<tag>:numeric|rate=...,initial=...``, with the value the object would
+otherwise have as ``initial``, so no other value of the files changes. The
+manifest lists them as synthetic variation.
+
 Usage: python lab/generate_synthetic.py [--data DIR]
 """
 
@@ -37,6 +44,18 @@ MASK_24 = str(ipaddress.IPv4Network("0.0.0.0/24").netmask)
 
 SW1_HOSTS = 30
 SW2_HOSTS = 5
+
+# Synthetic traffic, in octets per second (design D11 of add-interface-polling).
+# lab-sw-01, 1 Gbit/s ports with 64-bit counters: far below the speed, so the
+# rates are observed and carry no flag. Keys are bridge port numbers.
+SW1_TRAFFIC = {24: 1_250_000, 25: 250_000}  # ge-0/0/23 10 Mbit/s, ge-0/0/24 2 Mbit/s
+# lab-sw-02, 1 Gbit/s ports with 32-bit counters only: 200 Mbit/s wraps every
+# 2^32 / 25e6 = 172 s; with an interval of 38.2 s or more the rate is inferred
+# and unreliable, never above_speed (see README).
+SW2_TRAFFIC = {1: 25_000_000}  # port1
+# sysUpTime grows 100 hundredths per second, so restarting a lab container is
+# seen as an agent restart (the uptime goes down), not as a counter reset.
+UPTIME_RATE = 100
 SILENT_MAC = "020000aa0900"  # invented: the silent address has no device behind it
 
 
@@ -133,7 +152,7 @@ def octets_index(text: str) -> str:
 def system(r: Records, descr: str, object_id: str, name: str, uptime: int) -> None:
     r.add("1.3.6.1.2.1.1.1.0", "4", descr)
     r.add("1.3.6.1.2.1.1.2.0", "6", object_id)
-    r.add("1.3.6.1.2.1.1.3.0", "67", uptime)
+    r.add("1.3.6.1.2.1.1.3.0", *numeric("67", uptime, UPTIME_RATE, wrap=False))
     r.add("1.3.6.1.2.1.1.5.0", "4", name)
     r.add("1.3.6.1.2.1.1.7.0", "2", 6)
 
@@ -149,10 +168,34 @@ class Port:
     speed: int  # bit/s
 
 
-def interfaces(r: Records, ports: list[Port], rng: random.Random, *, x_table: bool) -> None:
+def numeric(tag: str, initial: int, rate: int | None, *, wrap: bool) -> tuple[str, str]:
+    """A value growing at ``rate`` per second from ``initial`` (snmpsim ``numeric``):
+    octets for a counter, hundredths of a second for sysUpTime.
+
+    Without a rate, the plain constant value. ``wrap`` makes a Counter32 wrap
+    (modulo 2^32 - 1 in snmpsim 1.2.2, see lab/README.md) instead of stopping.
+    """
+    if rate is None:
+        return tag, str(initial)
+    options = f"rate={rate},initial={initial}" + (",wrap=1" if wrap else "")
+    return f"{tag}:numeric", options
+
+
+def interfaces(
+    r: Records,
+    ports: list[Port],
+    rng: random.Random,
+    *,
+    x_table: bool,
+    traffic: dict[int, int] | None = None,
+) -> None:
+    """ifTable (and ifXTable) rows; ``traffic`` maps an ifIndex to its inbound
+    rate, on ifHCInOctets with ``x_table`` and on ifInOctets otherwise."""
     base = "1.3.6.1.2.1.2.2.1"
+    traffic = traffic or {}
     for p in ports:
         i = p.if_index
+        rate = traffic.get(i)
         r.add(f"{base}.1.{i}", "2", i)
         r.add(f"{base}.2.{i}", "4", p.descr)
         r.add(f"{base}.3.{i}", "2", 6)
@@ -163,7 +206,10 @@ def interfaces(r: Records, ports: list[Port], rng: random.Random, *, x_table: bo
         r.add(f"{base}.8.{i}", "2", 1 if p.oper_up else 2)
         r.add(f"{base}.9.{i}", "67", rng.randrange(0, 10_000_000))
         in_octets, out_octets = rng.randrange(0, 2**40), rng.randrange(0, 2**40)
-        r.add(f"{base}.10.{i}", "65", in_octets % 2**32)
+        r.add(
+            f"{base}.10.{i}",
+            *numeric("65", in_octets % 2**32, None if x_table else rate, wrap=True),
+        )
         r.add(f"{base}.11.{i}", "65", rng.randrange(0, 2**32))
         r.add(f"{base}.14.{i}", "65", rng.randrange(0, 100))
         r.add(f"{base}.16.{i}", "65", out_octets % 2**32)
@@ -172,10 +218,13 @@ def interfaces(r: Records, ports: list[Port], rng: random.Random, *, x_table: bo
         if x_table:
             ext = "1.3.6.1.2.1.31.1.1.1"
             r.add(f"{ext}.1.{i}", "4", p.name)
-            r.add(f"{ext}.6.{i}", "70", in_octets)
+            r.add(f"{ext}.6.{i}", *numeric("70", in_octets, rate, wrap=False))
             r.add(f"{ext}.10.{i}", "70", out_octets)
             r.add(f"{ext}.15.{i}", "66", p.speed // 1_000_000)
             r.add(f"{ext}.18.{i}", "4", "")
+            # ifCounterDiscontinuityTime: no discontinuity since the agent started,
+            # so the rates of the switch carry no discontinuity_unknown flag.
+            r.add(f"{ext}.19.{i}", "67", 0)
 
 
 def address(r: Records, ip: str, if_index: int, mask: str) -> None:
@@ -217,7 +266,10 @@ def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
         for n in range(1, 27)
     ]
     irb = Port(600, 0, "irb.0", "irb.0", "020000aa0100", True, 10**9)
-    interfaces(r, [*ports, irb], rng, x_table=True)
+    traffic = {
+        p.if_index: SW1_TRAFFIC[p.bridge_port] for p in ports if p.bridge_port in SW1_TRAFFIC
+    }
+    interfaces(r, [*ports, irb], rng, x_table=True, traffic=traffic)
     address(r, SW1_ADDRESS, irb.if_index, MASK_24)
     bridge_base(r, "020000aa0100", ports)
 
@@ -314,7 +366,10 @@ def lab_sw_02(hosts: list[Host], rng: random.Random) -> Records:
         for n in range(1, 25)
     ]
     internal = Port(30, 0, "internal", "internal", "020000aa0200", True, 10**9)
-    interfaces(r, [*ports, internal], rng, x_table=False)
+    traffic = {
+        p.if_index: SW2_TRAFFIC[p.bridge_port] for p in ports if p.bridge_port in SW2_TRAFFIC
+    }
+    interfaces(r, [*ports, internal], rng, x_table=False, traffic=traffic)
     address(r, SW2_ADDRESS, internal.if_index, MASK_24)
     bridge_base(r, "020000aa0200", ports)
     # dot1dTpFdbTable: lab-sw-01 on port1, a few hosts, one self entry.

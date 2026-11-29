@@ -40,9 +40,12 @@ async def _tables(engine: AsyncEngine) -> set[str]:
         return set(await conn.run_sync(lambda c: inspect(c).get_table_names()))
 
 
-# Alembic cannot compare expression indexes; this one is checked by behaviour
-# in test_one_active_discovery_run.
-EXPRESSION_INDEXES = {"uq_collection_runs_one_active_discovery"}
+# Alembic cannot compare expression indexes; these are checked by behaviour in
+# test_one_active_discovery_run and test_polling_schema.py.
+EXPRESSION_INDEXES = {
+    "uq_collection_runs_one_active_discovery",
+    "uq_collection_runs_one_active_polling",
+}
 
 
 def _comparable(obj, name, type_, reflected, compare_to) -> bool:
@@ -337,7 +340,9 @@ def test_migration_0005_upgrade_and_downgrade(test_db: TestDatabase) -> None:
         at_head = asyncio.run(tables(settings))
         assert AUTH_TABLES <= at_head
         command.downgrade(alembic_config(settings), "0004")
-        assert asyncio.run(tables(settings)) == at_head - AUTH_TABLES
+        # Going down to 0004 also undoes the later migrations (0006: polling).
+        later = {"monitored_interfaces", "interface_samples", "agent_restarts"}
+        assert asyncio.run(tables(settings)) == at_head - AUTH_TABLES - later
         assert upgrade(settings) == 0
         assert asyncio.run(tables(settings)) == at_head
 

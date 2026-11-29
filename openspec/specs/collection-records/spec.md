@@ -5,9 +5,7 @@
 Records every collection run and every individual query with its outcome,
 so that each datum can point to the query that produced it and the
 evaluation can be computed from stored records instead of logs.
-
 ## Requirements
-
 ### Requirement: Collection runs
 The system SHALL record each collection run with its kind (discovery, rediscovery or polling), its status, when it was requested, started and finished, and a copy of the parameters it used without any secret.
 
@@ -79,7 +77,7 @@ The system SHALL treat a query as complete only when its outcome is ok or empty 
 - **THEN** the query keeps outcome `ok` with its rejected count, the valid rows are stored, and the query is not complete for deciding absence
 
 ### Requirement: Devices reached by each run
-The system SHALL record every device reached in a run, whether new or already known, with how it was reached (seed, LLDP, CDP or IP-MAC table), its depth, the first query that reached it and whether it answered.
+The system SHALL record every device reached in a discovery run, whether new or already known, with how it was reached (seed, LLDP, CDP or IP-MAC table), its depth, the first query that reached it and whether it answered. A polling run SHALL record instead, in its summary, the devices it queried and the interfaces it did not query per reason, computed from its query records.
 
 #### Scenario: Second run over a known network
 - **WHEN** a second discovery run reaches the same ten devices as the first
@@ -88,6 +86,10 @@ The system SHALL record every device reached in a run, whether new or already kn
 #### Scenario: Device that did not answer
 - **WHEN** a candidate address within the allowed ranges does not answer
 - **THEN** the run records it as reached without answer, with the way it was found
+
+#### Scenario: Polling run
+- **WHEN** a polling cycle queries two devices and one of them does not answer
+- **THEN** no reached-device record is created for the cycle, and its summary lists both devices with the outcome of their queries
 
 ### Requirement: Records for the evaluation (OE6)
 The stored records SHALL allow computing, for each run and without reading logs, the devices it reached and how, the devices that were new, the time from the start of the run to its end, and the count of each query outcome by vendor and MIB object.
@@ -114,3 +116,4 @@ When a snapshot is requested at the start of a run, the system SHALL generate it
 #### Scenario: Snapshot without secrets or excluded data
 - **WHEN** a snapshot is taken
 - **THEN** it contains no credential and none of the attributes excluded by data minimisation
+

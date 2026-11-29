@@ -8,6 +8,34 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Interface monitoring (`add-interface-polling`, RF-07, RF-28, RF-29):
+  - selection of the interfaces to monitor (`monitored_interfaces`, one
+    active period per interface, ceiling `NETSCANNER_MONITOR_MAX_INTERFACES`);
+  - polling cycles in the collector, next to discovery and with the same
+    SNMP client (one request in flight per device, shared device limit),
+    every `NETSCANNER_MONITOR_INTERVAL` seconds from the previous start, a
+    60 s pause after a cycle that overran and a warning after three;
+  - GET requests only, batches of up to 4 interfaces with `sysUpTime.0`,
+    64-bit counters with a fallback to 32-bit, `tooBig` split, a silent
+    device skipped for the rest of the cycle, a datagram budget per cycle
+    (`NETSCANNER_MONITOR_MAX_DATAGRAMS`), scope and credential checks;
+  - samples stored with their query records; rates computed when reading,
+    observed or inferred with method, flags and evidence (32-bit counters
+    whose number of wraps cannot be decided are inferred and `unreliable`);
+  - agent restarts recorded and checked against the next complete discovery
+    (`mapping_not_verified`, `mapping_changed`); retention of samples
+    (`NETSCANNER_MONITOR_RETENTION`, hourly, in batches);
+  - API: `PUT /api/interfaces/{id}/monitoring`, `GET /api/monitoring` (with
+    the reason of the latest gap, the overrun count and the ceiling) and
+    `GET /api/interfaces/{id}/rates` with signed cursors; `GET /api/runs`
+    lists polling cycles only with `?kind=polling`;
+  - web interface: monitoring switch in the device detail and a monitoring
+    page refreshed every 30 s, in Spanish and English;
+  - migration `0006`; lab switches with moving counters and uptime (snmpsim
+    `numeric`), marked synthetic in the manifest; the stack test polls the
+    lab; `docs/architecture.md` describes the rules, the load and the
+    hypotheses to verify on real devices.
+
 - Administrator authentication (`add-admin-authentication`, RNF-05, RNF-01,
   RNF-04):
   - one local administrator, created and reset only from the server console

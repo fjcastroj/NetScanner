@@ -186,6 +186,68 @@ export type DeviceDetail = {
   interfaces: RecordItem[]
 }
 
+// --- Monitoring (add-interface-polling D10) ----------------------------------
+
+export type Origin = 'observed' | 'inferred'
+
+export type OctetRate = {
+  bits_per_second: number | null
+  increment: number | null
+  origin: Origin | null
+  method: string | null
+  flags: string[]
+  reason: string | null
+}
+
+export type EventCount = {
+  increment: number | null
+  per_second: number | null
+  origin: Origin | null
+  method: string | null
+  flags: string[]
+  reason: string | null
+}
+
+export type RatePoint = {
+  start: string
+  end: string
+  interval_s: number
+  in_octets: OctetRate
+  out_octets: OctetRate
+  in_errors: EventCount
+  out_errors: EventCount
+  in_discards: EventCount
+  out_discards: EventCount
+  flags: string[]
+}
+
+export type MonitoringStatus = 'current' | 'not_current' | 'no_sample'
+
+export type MonitoredInterface = {
+  selection_id: number
+  interface_id: number
+  device_id: number
+  device_name: string | null
+  if_index: number
+  if_name: string | null
+  if_descr: string | null
+  speed_bps: number | null
+  counter_width: number | null
+  latest_sample_at: string | null
+  sample_age_s: number | null
+  status: MonitoringStatus
+  latest_rates: RatePoint | null
+  // The latest pair is a gap: why there is no rate (a rule of D8).
+  latest_rate_gap: { reason: string; start: string; end: string } | null
+  latest_query: { outcome: string; error_category: string | null; started_at: string } | null
+}
+
+export type Monitoring = {
+  items: MonitoredInterface[]
+  consecutive_overruns: number
+  max_interfaces: number
+}
+
 export type Status = { authentication: boolean; admin_exists: boolean }
 export type SessionInfo = { username: string; expires_at: string }
 

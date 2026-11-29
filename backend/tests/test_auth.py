@@ -367,7 +367,7 @@ async def test_login_input_validated_without_echo(admin: None, store_settings: S
 # --- 4.1, 4.2 route protection ----------------------------------------------------------
 
 # Values for path parameters; a route with any other parameter cannot be called.
-PATH_VALUES = {"run_id": "1", "device_id": "1"}
+PATH_VALUES = {"run_id": "1", "device_id": "1", "interface_id": "1"}
 CALLABLE_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 
 

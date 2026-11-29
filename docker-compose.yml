@@ -29,6 +29,16 @@ x-backend-env: &backend-env
   NETSCANNER_DISCOVERY_MAX_DEVICES: ${NETSCANNER_DISCOVERY_MAX_DEVICES:-256}
   NETSCANNER_DISCOVERY_MAX_DATAGRAMS: ${NETSCANNER_DISCOVERY_MAX_DATAGRAMS:-50000}
 
+# Interface polling (add-interface-polling D12): one source for the two
+# services that read these settings, so they can never disagree. The api
+# reports statuses and the ceiling with them; the collector polls with them.
+x-monitor-env: &monitor-env
+  NETSCANNER_MONITOR_INTERVAL: ${NETSCANNER_MONITOR_INTERVAL:-300}
+  NETSCANNER_MONITOR_MAX_INTERFACES: ${NETSCANNER_MONITOR_MAX_INTERFACES:-100}
+  NETSCANNER_MONITOR_MAX_VARBINDS: ${NETSCANNER_MONITOR_MAX_VARBINDS:-33}
+  NETSCANNER_MONITOR_MAX_DATAGRAMS: ${NETSCANNER_MONITOR_MAX_DATAGRAMS:-2000}
+  NETSCANNER_MONITOR_RETENTION: ${NETSCANNER_MONITOR_RETENTION:-P7D}
+
 x-backend: &backend
   build: ./backend
   image: netscanner-backend:local
@@ -66,7 +76,7 @@ services:
   api:
     <<: *backend
     environment:
-      <<: *backend-env
+      <<: [*backend-env, *monitor-env]
       # The Secure cookie check and the allowed origins (add-admin-authentication D3, D6).
       NETSCANNER_WEB_BIND: ${NETSCANNER_WEB_BIND:-127.0.0.1:8080}
       NETSCANNER_SESSION_IDLE: ${NETSCANNER_SESSION_IDLE:-PT8H}
@@ -94,7 +104,7 @@ services:
     <<: *backend
     command: ["python", "-m", "netscanner.collector"]
     environment:
-      <<: *backend-env
+      <<: [*backend-env, *monitor-env]
       NETSCANNER_COLLECTOR_CHECK_INTERVAL: ${NETSCANNER_COLLECTOR_CHECK_INTERVAL:-10}
       NETSCANNER_COLLECTOR_POLL_INTERVAL: ${NETSCANNER_COLLECTOR_POLL_INTERVAL:-2}
       NETSCANNER_COLLECTOR_HEARTBEAT_FILE: /tmp/netscanner-collector.heartbeat

@@ -105,17 +105,32 @@ async def test_runs_left_running_are_interrupted(
     left = [await store.create_run(kind, {}) for kind in ("discovery", "polling")]
     for run in left:
         await store.start_run(run)
-    done = await store.create_run("polling", {})
-    await store.start_run(done)
-    await store.finish_run(done)
-    pending = await store.create_run("polling", {})
     detected = clock.advance(timedelta(hours=1))
     assert await store.mark_interrupted_runs() == left
     for run in left:
         row = await run_row(engine, run)
         assert (row["status"], row["finished_at"]) == ("interrupted", detected)
+    assert await store.mark_interrupted_runs() == []
+
+
+async def test_startup_interrupts_only_polling_among_pending_runs(
+    store: Store, engine: AsyncEngine, clock: Clock
+) -> None:
+    done = await store.create_run("polling", {})
+    await store.start_run(done)
+    await store.finish_run(done)
+    pending_poll = await store.create_run("polling", {})
+    pending_discovery = await store.create_run("discovery", {})
+    detected = clock.advance(timedelta(hours=1))
+    assert await store.mark_interrupted_runs() == [pending_poll]
     assert (await run_row(engine, done))["status"] == "completed"
-    assert (await run_row(engine, pending))["status"] == "pending"
+    assert (await run_row(engine, pending_discovery))["status"] == "pending"
+    row = await run_row(engine, pending_poll)
+    assert (row["status"], row["started_at"], row["finished_at"]) == (
+        "interrupted",
+        None,
+        detected,
+    )
 
 
 async def test_parameters_stored_without_secrets(store: Store, engine: AsyncEngine) -> None:
