@@ -36,7 +36,11 @@ The API SHALL provide endpoints to select and deselect an interface for monitori
 
 #### Scenario: Monitored interface list
 - **WHEN** the list is requested after two cycles over interface 3 of `lab-sw-01`
-- **THEN** it returns that interface with its device, names, speed, counter width, latest sample time and age, status `current`, and latest rates with origin and flags
+- **THEN** it returns that interface with its device, names, speed, counter width, latest sample time and age, status `current`, and latest rates with origin and flags, together with the number of consecutive overrun cycles and the maximum number of monitored interfaces
+
+#### Scenario: Latest pair is a gap, or there is no pair yet
+- **WHEN** the latest pair of samples of a monitored interface is a gap, or the interface has a single sample in its active selection
+- **THEN** the list gives no latest rates and, for the gap, its reason in `latest_rate_gap`; with a single sample both are empty and the status is `current`
 
 #### Scenario: Latest sample too old
 - **WHEN** the latest sample of a monitored interface is older than three polling intervals

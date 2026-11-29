@@ -10,6 +10,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pysnmp.proto import rfc1902
 from sqlalchemy import text
 
 from netscanner.core.config import Settings
@@ -18,7 +19,7 @@ from netscanner.store.service import Store
 
 from . import test_polling_cycle
 from .auth_helpers import api_client, create_admin, login
-from .polling_run import rows
+from .polling_run import UPTIME, rows
 from .test_api_routes import fields
 from .test_polling_cycle import B, Devices
 
@@ -131,7 +132,9 @@ def test_selection_validates_the_body_and_requires_csrf(client, devices: Devices
     assert "monitored" in fields(client.put(path, json={"monitored": "true"}))
     del client.headers["X-NetScanner-Request"]
     assert client.put(path, json={"monitored": True}).status_code == 403
-    assert client.get("/api/monitoring").json() == {"items": [], "consecutive_overruns": 0}
+    assert client.get("/api/monitoring").json() == {
+        "items": [], "consecutive_overruns": 0, "max_interfaces": 2,
+    }  # fmt: skip
 
 
 async def test_monitoring_values_ages_and_overruns(client, devices: Devices) -> None:
@@ -148,6 +151,7 @@ async def test_monitoring_values_ages_and_overruns(client, devices: Devices) -> 
     reply = client.get("/api/monitoring")
     assert reply.status_code == 200, reply.text
     assert reply.json()["consecutive_overruns"] == 3
+    assert reply.json()["max_interfaces"] == 2  # NETSCANNER_MONITOR_MAX_INTERFACES
     items = {row["interface_id"]: row for row in reply.json()["items"]}
     current, empty = items[first], items[unsampled]
     assert current["interface_id"] == first and current["device_name"] == "sw-a"
@@ -159,6 +163,7 @@ async def test_monitoring_values_ages_and_overruns(client, devices: Devices) -> 
     assert current["latest_query"]["outcome"] == "ok"
     assert empty["interface_id"] == unsampled and empty["status"] == "no_sample"
     assert empty["latest_sample_at"] is None and empty["latest_rates"] is None
+    assert current["latest_rate_gap"] is None
 
     async with devices.engine.begin() as conn:
         await conn.execute(
@@ -166,6 +171,48 @@ async def test_monitoring_values_ages_and_overruns(client, devices: Devices) -> 
         )
     items = {row["interface_id"]: row for row in client.get("/api/monitoring").json()["items"]}
     assert items[first]["status"] == "not_current"
+
+
+async def test_monitoring_tells_apart_gap_no_pair_not_current_and_no_sample(
+    client, devices: Devices
+) -> None:
+    restarted, single, unsampled = devices.a_if[1], devices.b_if[1], devices.a_if[2]
+    devices.a.behaviour.sequences[UPTIME] = [rfc1902.TimeTicks(8_640_000), rfc1902.TimeTicks(100)]
+    assert selection(client, restarted).status_code == 200
+    await devices.cycle()
+    assert selection(client, single).status_code == 200
+    await devices.cycle()  # sw-a restarted between its two samples; sw-b has one sample
+
+    def view() -> dict[int, dict]:
+        reply = client.get("/api/monitoring")
+        assert reply.status_code == 200, reply.text
+        return {row["interface_id"]: row for row in reply.json()["items"]}
+
+    items = view()
+    # 1. The latest pair is a gap: its reason, and no rate.
+    gap = items[restarted]
+    assert gap["status"] == "current" and gap["latest_rates"] is None
+    assert gap["latest_rate_gap"]["reason"] == "agent_restart"
+    assert gap["latest_rate_gap"]["end"] == gap["latest_sample_at"]
+    # 2. One sample only: no pair yet, neither a rate nor a gap.
+    alone = items[single]
+    assert alone["status"] == "current" and alone["latest_sample_at"] is not None
+    assert alone["latest_rates"] is None and alone["latest_rate_gap"] is None
+
+    # 3. No sample in the active period.
+    assert selection(client, single, False).status_code == 200
+    assert selection(client, unsampled).status_code == 200
+    empty = view()[unsampled]
+    assert empty["status"] == "no_sample" and empty["latest_sample_at"] is None
+    assert empty["latest_rates"] is None and empty["latest_rate_gap"] is None
+
+    # 4. The latest sample is older than three intervals.
+    async with devices.engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE interface_samples SET sampled_at = sampled_at - interval '16 minutes'")
+        )
+    old = view()[restarted]
+    assert old["status"] == "not_current" and old["sample_age_s"] > 900
 
 
 async def test_rates_page_crosses_range_and_cursor_boundaries_with_gaps(

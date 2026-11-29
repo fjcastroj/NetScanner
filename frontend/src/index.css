@@ -323,6 +323,99 @@ td {
   padding-left: 1rem;
 }
 
+.muted {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.notice {
+  padding: 0.5rem 0.75rem;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-radius: 6px;
+}
+
+.badge-flag {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  border-color: transparent;
+}
+
+.badge-status-current {
+  color: var(--ok);
+}
+
+.badge-status-not_current,
+.badge-status-no_sample {
+  color: var(--bad);
+}
+
+.rate {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.monitoring .provenance {
+  display: flex;
+  margin: 0.2rem 0 0;
+}
+
+.switch {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.switch input {
+  appearance: none;
+  width: 2.2rem;
+  height: 1.2rem;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--pending);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.switch input::after {
+  content: '';
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: var(--surface);
+  transition: left 0.15s;
+}
+
+.switch input:checked {
+  background: var(--ok);
+}
+
+.switch input:checked::after {
+  left: 1.15rem;
+}
+
+.switch input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.switch input:focus-visible {
+  outline: 2px solid var(--observed);
+  outline-offset: 2px;
+}
+
+.switch-text {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 .pager {
   display: flex;
   gap: 0.75rem;

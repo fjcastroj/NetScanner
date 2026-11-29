@@ -135,7 +135,8 @@ async def series_page(
     return page, items[limit - 1][0] if len(items) > limit else None
 
 
-async def monitoring_view(store: Store, interval: int) -> dict[str, Any]:
+async def monitoring_view(store: Store, interval: int, max_interfaces: int) -> dict[str, Any]:
+    """The monitored interfaces and, for the page, the overrun count and the ceiling."""
     async with store.engine.connect() as conn:
         await conn.execution_options(isolation_level="REPEATABLE READ")
         selections, samples, queries = await monitoring.monitoring_snapshot(conn)
@@ -152,19 +153,23 @@ async def monitoring_view(store: Store, interval: int) -> dict[str, Any]:
         latest = selection_samples[-1]["sampled_at"] if selection_samples else None
         age = max(0.0, (now - latest).total_seconds()) if latest is not None else None
         status = "no_sample" if age is None else "not_current" if age > 3 * interval else "current"
+        # At most two samples per selection: at most one pair, the latest one.
         points = rate_series(
             to_sample(row, restarts[selection["device_id"]]) for row in selection_samples
         )
+        last = points[-1] if points else None
         items.append(
             {
                 **selection,
                 "latest_sample_at": latest,
                 "sample_age_s": age,
                 "status": status,
-                "latest_rates": points[-1]
-                if points and isinstance(points[-1], RatePoint)
+                "latest_rates": last if isinstance(last, RatePoint) else None,
+                # The latest pair is a gap: its reason, so the page needs no series request.
+                "latest_rate_gap": {"reason": last.reason, "start": last.start, "end": last.end}
+                if isinstance(last, RateGap)
                 else None,
                 "latest_query": queries.get(selection["device_id"]),
             }
         )
-    return {"items": items, "consecutive_overruns": overruns}
+    return {"items": items, "consecutive_overruns": overruns, "max_interfaces": max_interfaces}

@@ -434,9 +434,15 @@ All routes are behind the session and listed in the route enumeration test.
 - `GET /api/monitoring`: the selected interfaces with their device, names,
   speed, counter width, time and age of the latest sample, status
   (`current`, `not_current` when the latest sample is older than three
-  intervals, `no_sample`), latest rates with origin and flags, and the
-  outcome of the latest query of their device; and, for the whole page, the
-  number of consecutive overrun cycles (D2).
+  intervals, `no_sample`), latest rates with origin and flags or, when the
+  latest pair of samples is a gap, `latest_rate_gap` with its reason (a rule
+  of D8) and interval, and the outcome of the latest query of their device.
+  Four situations are told apart without requesting a series: a rate, a gap
+  with its reason, a `current` interface with one sample and so no pair yet
+  (neither field), and the statuses `not_current` and `no_sample`; and, for the whole page, the
+  number of consecutive overrun cycles (D2) and the ceiling of monitored
+  interfaces (`max_interfaces`, from `NETSCANNER_MONITOR_MAX_INTERFACES`), so
+  the interface can state the maximum when a selection is refused.
 - `GET /api/interfaces/{id}/rates?from=…&to=…`: the rate points and the gaps
   of the range. A gap has its reason: a rule of D8, or the outcome of the
   device query from a cycle that selected the interface and stored no

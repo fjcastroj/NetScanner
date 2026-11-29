@@ -7,12 +7,23 @@
 
 // Device detail (RF-11, RF-29): attribute groups, addresses and interfaces,
 // every value with its origin, age and staleness, method and source on demand.
+// Each interface has a monitoring switch (RF-07): its state comes from the
+// monitoring list, and a refusal at the ceiling turns it back off with the
+// maximum number of monitored interfaces.
 import { useEffect, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 
-import { api, ApiError, type DeviceDetail, type Group, type RecordItem, type Value } from '../api'
+import {
+  api,
+  ApiError,
+  type DeviceDetail,
+  type Group,
+  type Monitoring,
+  type RecordItem,
+  type Value,
+} from '../api'
 import { displayValue, Provenance } from '../Provenance'
 
 const DEVICE_GROUPS = ['system', 'chassis', 'vendor', 'model'] as const
@@ -89,18 +100,80 @@ function cell(record: RecordItem, group: string, field: string) {
   )
 }
 
+type MonitoringState = { monitored: Set<number>; max: number }
+
+function MonitoringSwitch({
+  interfaceId,
+  label,
+  state,
+  onChange,
+}: {
+  interfaceId: number
+  label: string
+  state: MonitoringState | null
+  onChange: (interfaceId: number, monitored: boolean) => Promise<void>
+}) {
+  const { t } = useTranslation()
+  const [busy, setBusy] = useState(false)
+  const checked = state?.monitored.has(interfaceId) ?? false
+  return (
+    <label className="switch">
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={t('device.monitoring_switch', { name: label })}
+        checked={checked}
+        disabled={state === null || busy}
+        onChange={(e) => {
+          setBusy(true)
+          void onChange(interfaceId, e.target.checked).finally(() => setBusy(false))
+        }}
+      />
+      <span className="switch-text">{t(checked ? 'device.monitoring_on' : 'device.monitoring_off')}</span>
+    </label>
+  )
+}
+
 export function DevicePage() {
   const { t } = useTranslation()
   const { id } = useParams()
   const [device, setDevice] = useState<DeviceDetail | null>(null)
   const [error, setError] = useState<'not_found' | 'load' | null>(null)
+  const [monitoring, setMonitoring] = useState<MonitoringState | null>(null)
+  const [monitoringError, setMonitoringError] = useState<string | null>(null)
 
   useEffect(() => {
     api
       .get<DeviceDetail>(`/api/devices/${encodeURIComponent(id ?? '')}`)
       .then(setDevice)
       .catch((e) => setError(e instanceof ApiError && e.status === 404 ? 'not_found' : 'load'))
-  }, [id])
+    api
+      .get<Monitoring>('/api/monitoring')
+      .then((reply) =>
+        setMonitoring({ monitored: new Set(reply.items.map((i) => i.interface_id)), max: reply.max_interfaces }),
+      )
+      .catch(() => setMonitoringError(t('errors.load')))
+  }, [id, t])
+
+  const setMonitored = async (interfaceId: number, monitored: boolean) => {
+    const apply = (on: boolean) =>
+      setMonitoring((current) => {
+        if (current === null) return current
+        const next = new Set(current.monitored)
+        if (on) next.add(interfaceId)
+        else next.delete(interfaceId)
+        return { ...current, monitored: next }
+      })
+    setMonitoringError(null)
+    apply(monitored)
+    try {
+      await api.put(`/api/interfaces/${interfaceId}/monitoring`, { monitored })
+    } catch (e) {
+      apply(!monitored) // the switch shows the state that is stored
+      const limit = e instanceof ApiError && e.problems.some((p) => p.reason === 'monitor_limit')
+      setMonitoringError(limit ? t('device.monitor_limit', { max: monitoring?.max ?? '—' }) : t('errors.save'))
+    }
+  }
 
   if (error) return <p role="alert">{t(error === 'not_found' ? 'device.not_found' : 'errors.load')}</p>
   if (device === null) return <p>{t('common.loading')}</p>
@@ -139,6 +212,11 @@ export function DevicePage() {
       </div>
       <div className="card">
         <h3>{t('device.interfaces', { count: device.interfaces.length })}</h3>
+        {monitoringError && (
+          <p role="alert" className="warning">
+            {monitoringError}
+          </p>
+        )}
         <table className="interfaces">
           <thead>
             <tr>
@@ -146,15 +224,29 @@ export function DevicePage() {
               {INTERFACE_COLUMNS.map(([, field]) => (
                 <th key={field}>{t(`fields.${field}`, { defaultValue: field })}</th>
               ))}
+              <th>{t('device.monitoring')}</th>
             </tr>
           </thead>
           <tbody>
-            {device.interfaces.map((i) => (
-              <tr key={i.id}>
-                <td>{String(i.if_index)}</td>
-                {INTERFACE_COLUMNS.map(([group, field]) => cell(i, group, field))}
-              </tr>
-            ))}
+            {device.interfaces.map((i) => {
+              const ifName = i.groups.ext?.fields.if_name
+              const ifDescr = i.groups.base?.fields.if_descr
+              const label = [ifName, ifDescr].find((v) => v && v.state === 'value')
+              return (
+                <tr key={i.id}>
+                  <td>{String(i.if_index)}</td>
+                  {INTERFACE_COLUMNS.map(([group, field]) => cell(i, group, field))}
+                  <td>
+                    <MonitoringSwitch
+                      interfaceId={i.id}
+                      label={label ? displayValue(label) : `ifIndex ${String(i.if_index)}`}
+                      state={monitoring}
+                      onChange={setMonitored}
+                    />
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>

@@ -48,7 +48,10 @@ async def put_monitoring(
 
 @router.get("/monitoring")
 async def get_monitoring(svc: Svc) -> dict[str, Any]:
-    return jsonable_encoder(await monitoring_view(svc.store, svc.settings.monitor_interval))
+    view = await monitoring_view(
+        svc.store, svc.settings.monitor_interval, svc.settings.monitor_max_interfaces
+    )
+    return jsonable_encoder(view)
 
 
 def _date(value: str) -> datetime:

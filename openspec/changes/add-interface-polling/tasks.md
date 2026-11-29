@@ -44,7 +44,7 @@ before the next one starts.
 
 ## 7. Web interface
 
-- [ ] 7.1 Monitoring switch in the device detail and monitoring page per the web-ui delta, es and en, 30 s refresh; component tests: switch on and off, `monitor_limit` message, inferred and unreliable rate with method and reason on demand, `not_current` and `no_sample`
+- [x] 7.1 Monitoring switch in the device detail and monitoring page per the web-ui delta, es and en, 30 s refresh; component tests: switch on and off, `monitor_limit` message, inferred and unreliable rate with method and reason on demand, `not_current` and `no_sample`
 
 ## 8. Deployment, documentation and checks
 
