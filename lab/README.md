@@ -56,6 +56,58 @@ only by lab data.
 Synthetic devices carry real vendor `sysObjectID` values. Their `sysDescr`
 says "synthetic lab device", and the manifest marks them as synthetic.
 
+## Traffic counters
+
+`srx-01` is a single capture, so its counters never change and its rates are
+zero. To see rates in Compose, three octet counters of the synthetic switches
+grow with time through the snmpsim `numeric` variation module, and so does
+the `sysUpTime` of both switches (100 hundredths per second, from the value
+the generator gives it). The traffic and the uptime are invented, and the
+manifest lists them under `synthetic_variation`:
+
+| Device | Counter | Rate | What the monitoring shows with `NETSCANNER_MONITOR_INTERVAL=60` |
+|--------|---------|------|-----|
+| `lab-sw-01` | `ifHCInOctets` of ge-0/0/23 (ifIndex 524) | 1 250 000 octets/s (10 Mbit/s) | observed rate, no flag |
+| `lab-sw-01` | `ifHCInOctets` of ge-0/0/24 (ifIndex 525) | 250 000 octets/s (2 Mbit/s) | observed rate, no flag |
+| `lab-sw-02` | `ifInOctets` of port1 (ifIndex 1), with `wrap` | 25 000 000 octets/s (200 Mbit/s) | inferred rate, `unreliable`, no `above_speed` |
+
+All three ports are 1 Gbit/s Ethernet. `lab-sw-01` also answers
+`ifCounterDiscontinuityTime` (0, an invented object listed in the manifest
+under `synthetic_objects`), so its rates carry no `discontinuity_unknown`
+flag. `lab-sw-02` has no `ifXTable`, so its rates do.
+
+Why `lab-sw-02` is inferred: with a 60 s interval the speed bound is
+1 Gbit/s × 60 s / 8 × 1.1 = 8.25 × 10^9 octets, larger than 2^32
+(4.29 × 10^9). Over 60 s the counter grows 1.5 × 10^9 octets, so the
+increment seen modulo 2^32 is 1.5 × 10^9, and adding one more wrap
+(5.79 × 10^9) also fits under the bound. The number of wraps cannot be
+decided, so the rate is the minimum increment (200 Mbit/s), inferred and
+`unreliable`. It is never `above_speed`, because no 32-bit increment exceeds
+the bound. With an interval of 38.2 s or more (where 1.125 × 10^8 × Δt ≥ 2^32)
+the rate is always inferred and `unreliable`, without `above_speed`, so for
+every allowed interval (60 to 3600 s).
+The counter wraps every 2^32 / 25 × 10^6 ≈ 172 s, about three minutes.
+
+How the module behaves in snmpsim 1.2.2, checked in the lab image:
+
+- The value is `initial + rate × t`, where `t` is the time since the snmpsim
+  process started. Restarting a lab container starts the counters and
+  `sysUpTime` again from `initial`: the uptime goes down, so the next rate is
+  an `agent_restart` gap, not a `counter_reset`.
+- **A `wrap` Counter32 wraps modulo 2^32 − 1, not 2^32.** The module takes
+  the value modulo its `max`, which is 2^32 − 1 (4294967295) by default: a
+  counter with `initial=4294967296` answers 1, where a real counter would
+  answer 0. Each simulated wrap therefore loses one octet compared with a
+  real device. This does not matter for a rate, but it is not device behaviour.
+- Without `wrap`, a counter stops at `max` instead of wrapping. The 64-bit
+  counters of `lab-sw-01` would need centuries to reach it.
+- At start snmpsim logs that its `sql` and `redis` variation modules failed
+  to load. They need parameters the lab does not use; `numeric` loads and
+  answers.
+
+Unit and integration tests never depend on these counters. They use the
+sequence mode of the scripted agent in `backend/tests/snmp_agent.py`.
+
 ## Regenerating the synthetic data
 
 ```sh
@@ -65,8 +117,9 @@ python lab/generate_synthetic.py
 The generator uses only the standard library and a fixed seed, and reads
 `srx-01.snmprec`. Running it again gives byte-identical files, and a test in
 `scripts/tests/test_lab_generator.py` checks that, along with consistency
-with `srx-01` and the confidentiality check. Never edit the synthetic
-`.snmprec` files by hand.
+with `srx-01`, the confidentiality check, that `srx-01.snmprec` is never
+changed and that the growing counters are exactly those of the manifest.
+Never edit the synthetic `.snmprec` files by hand.
 
 ## Running the lab
 
@@ -92,7 +145,8 @@ community, which is the data file name.
   code paths that real switches need, but say nothing about how a real
   Juniper or Fortinet switch answers.
 - **Real data is one capture.** It cannot show changes over time, reboots or
-  counter wraps.
+  counter wraps. The growing counters of the synthetic switches are
+  invented traffic (see [Traffic counters](#traffic-counters)).
 - Delays, packet loss and agent load are not simulated by snmpsim.
 
 ## Pending hypotheses

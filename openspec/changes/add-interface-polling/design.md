@@ -456,11 +456,22 @@ All routes are behind the session and listed in the route enumeration test.
   than zero is then seen between two cycles.
 - `lab-sw-02`: one 32-bit octet counter with a high rate, so it wraps
   within a few minutes and the `unreliable` flag is visible in Compose.
+  With 200 Mbit/s on a 1 Gbit/s port and an interval of 38.2 s or more, the
+  rate is always inferred and `unreliable`, without `above_speed` (the bound
+  and its calculation are in `lab/README.md`).
+- `lab-sw-01` also answers `ifCounterDiscontinuityTime` (0) on every
+  interface, an invented object, so its rates carry no
+  `discontinuity_unknown` flag.
+- The `sysUpTime` of both synthetic switches grows at 100 hundredths per
+  second from the value the generator gives it, so restarting a lab
+  container is seen as an agent restart (`agent_restart`), not as a counter
+  reset.
 - `srx-01` is a real capture and is left as it is, so its counters do not
   change and its rates are zero. Changing a real capture would mix real and
   invented values.
-- The generator produces the variation entries, and the manifest marks
-  them as synthetic.
+- The generator produces the variation entries and the invented objects,
+  and the manifest marks them as synthetic (`synthetic_variation`,
+  `synthetic_objects`).
 - Unit and integration tests do not use time-based variation. The scripted
   agent gets a sequence mode: each GET of an object returns the next value
   of a list, including the cases wrap, reset, uptime decrease, change of

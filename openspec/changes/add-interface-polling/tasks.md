@@ -39,8 +39,8 @@ before the next one starts.
 
 ## 6. Lab
 
-- [ ] 6.1 Check that the snmpsim 1.2.2 `numeric` variation module runs in the lab container with a constant rate and with `wrap` on a Counter32; record in `lab/README.md` that it wraps modulo 2^32 − 1 (design D11)
-- [ ] 6.2 Generator and data of `lab-sw-01` and `lab-sw-02` per design D11, manifest entries marking the variation as synthetic; tests: regeneration byte-identical, `srx-01` data unchanged
+- [x] 6.1 Check that the snmpsim 1.2.2 `numeric` variation module runs in the lab container with a constant rate and with `wrap` on a Counter32; record in `lab/README.md` that it wraps modulo 2^32 − 1 (design D11)
+- [x] 6.2 Generator and data of `lab-sw-01` and `lab-sw-02` per design D11, manifest entries marking the variation as synthetic; tests: regeneration byte-identical, `srx-01` data unchanged
 
 ## 7. Web interface
 
