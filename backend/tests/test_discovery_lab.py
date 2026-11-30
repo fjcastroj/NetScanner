@@ -42,6 +42,14 @@ REASONS = {
     "out_of_scope", "excluded", "special_address", "already_known", "max_depth",
     "limit_reached", "no_response", "auth_failed", "query_error",
 }  # fmt: skip
+# Every table discovery may query on a device (design D8 and its fallbacks).
+DISCOVERY_OBJECTS = {
+    "SNMPv2-MIB::system", "LLDP-MIB::lldpLocalSystemData", "IP-MIB::ipAddressTable",
+    "IP-MIB::ipAddrTable", "IF-MIB::ifTable", "IF-MIB::ifXTable",
+    "ENTITY-MIB::entPhysicalTable", "LLDP-MIB::lldpLocPortTable", "LLDP-MIB::lldpRemTable",
+    "LLDP-MIB::lldpRemManAddrTable", "CISCO-CDP-MIB::cdpCacheTable",
+    "IP-MIB::ipNetToPhysicalTable", "IP-MIB::ipNetToMediaTable",
+}  # fmt: skip
 
 
 @dataclass
@@ -148,11 +156,46 @@ async def test_end_to_end_lab_run(lab: Lab) -> None:
         d=found[SW2]["device_id"],
     )
     assert sources == ["IP-MIB::ipNetToMediaTable"]
-    # Every query of a reached device is recorded with its outcome.
+    # Every query of a reached device is recorded with its outcome, and only the
+    # tables of discovery are queried (add-device-neighbors adds no query).
     queries = await run.queries()
     for address in (SRX, SW1, SW2):
         objects = {q["mib_object"] for q in queries if q["target_address"] == address}
         assert {"SNMPv2-MIB::system", "IF-MIB::ifTable", "LLDP-MIB::lldpRemTable"} <= objects
+        assert objects <= DISCOVERY_OBJECTS, objects - DISCOVERY_OBJECTS
+    # lab-sw-01's five LLDP neighbours; lab-cam-01 advertises no management
+    # address, confirmed by the complete lldpRemManAddrTable query of the run.
+    async with lab.engine.connect() as conn:
+        neighbours = {
+            r["remote_sys_name"]: r
+            for r in (
+                await conn.execute(
+                    text(
+                        "SELECT remote_sys_name, man_addresses, man_addr_origin,"
+                        " man_addr_last_query_id FROM neighbor_entries WHERE device_id = :d"
+                    ),
+                    {"d": found[SW1]["device_id"]},
+                )
+            ).mappings()
+        }
+    assert {n: [str(a) for a in r["man_addresses"] or []] for n, r in neighbours.items()} == {
+        "lab-sw-02": [SW2],
+        "lab-ap-01": [EXTERNAL],
+        "lab-dev-01": [SRX],  # srx-01's own LLDP system name, derived from its capture
+        "lab-ph-01": [SILENT],
+        "lab-cam-01": [],
+    }
+    cam = neighbours["lab-cam-01"]
+    man_q = [
+        q["id"]
+        for q in queries
+        if q["target_address"] == SW1 and q["mib_object"] == "LLDP-MIB::lldpRemManAddrTable"
+    ]
+    assert (cam["man_addresses"], cam["man_addr_origin"], [cam["man_addr_last_query_id"]]) == (
+        None,
+        "observed",
+        man_q,
+    )
     print("\nlab end-to-end run", f"{elapsed:.1f} s", report, await run.devices(), sep="\n")
 
 

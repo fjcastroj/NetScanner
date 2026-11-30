@@ -385,12 +385,20 @@ class DiscoveryEngine:
         # applies to the remote entries, so it runs once they are stored.
         local_ports, local_q = await self._walk(c, target, state, "LLDP-MIB::lldpLocPortTable")
         self._after(local_ports)
-        await stored("LLDP-MIB::lldpRemTable", store.store_neighbors, mapping.remote_rows)
-        _, _, managed = await stored(
-            "LLDP-MIB::lldpRemManAddrTable",
-            store.store_neighbor_man_addresses,
-            mapping.management_address_rows,
+        remote, remote_q, _ = await stored(
+            "LLDP-MIB::lldpRemTable", store.store_neighbors, mapping.remote_rows
         )
+        # Management addresses: an empty table is stored too, so that a complete
+        # answer confirms which entries of this run advertise no address
+        # (add-device-neighbors D5). No query is added.
+        entries_q = remote_q if remote.outcome in STORED_OUTCOMES else None
+        man, man_q = await self._walk(c, target, state, "LLDP-MIB::lldpRemManAddrTable")
+        managed = []
+        if man.outcome in STORED_OUTCOMES:
+            managed = list(mapping.management_address_rows(man))
+        if man.outcome in (*STORED_OUTCOMES, Outcome.EMPTY):
+            await store.store_neighbor_man_addresses(man_q, device, managed, entries_q)
+        self._after(man)
         found.candidates += [(r["address"], "lldp") for r in managed]
         if local_ports.outcome in STORED_OUTCOMES:
             state.stage = "LLDP-MIB::lldpLocPortTable"

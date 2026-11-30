@@ -21,7 +21,13 @@ CDP_ADDRESS_IP = 1
 
 
 def neighbor_rows(result: TableResult) -> Iterator[dict[str, Any]]:
-    """Neighbour entries for the store: local ``ifIndex`` as local port number."""
+    """Neighbour entries for the store: local ``ifIndex`` as local port number.
+
+    The entry's management address comes from the same row (add-device-neighbors
+    D5): ``[address]`` for an IPv4 address, ``None`` (a confirmed absence) when
+    a complete walk reported the row without address columns, and no key (not
+    retrieved) for any other type or when the columns were not received.
+    """
     for index in result.rows:
         if len(index) != 2:
             continue
@@ -38,14 +44,25 @@ def neighbor_rows(result: TableResult) -> Iterator[dict[str, Any]]:
             if column in reported:
                 value = reported[column]
                 row[field] = None if value is None else decode(value)
+        if "cdpCacheAddressType" in reported and "cdpCacheAddress" in reported:
+            kind, value = reported["cdpCacheAddressType"], reported["cdpCacheAddress"]
+            if kind is None and value is None:
+                row["man_addresses"] = None
+            elif (address := _ipv4(kind, value)) is not None:
+                row["man_addresses"] = [address]
         yield row
+
+
+def _ipv4(kind: Any, value: Any) -> str | None:
+    """The address of a row of type IP with four octets; otherwise None."""
+    if kind == CDP_ADDRESS_IP and isinstance(value, bytes) and len(value) == 4:
+        return str(ipaddress.IPv4Address(value))
+    return None
 
 
 def addresses(result: TableResult) -> Iterator[str]:
     """Advertised IPv4 addresses, in table order."""
     for _, row in sorted(result.rows.items()):
-        if row.get("cdpCacheAddressType") != CDP_ADDRESS_IP:
-            continue
-        value = row.get("cdpCacheAddress")
-        if isinstance(value, bytes) and len(value) == 4:
-            yield str(ipaddress.IPv4Address(value))
+        address = _ipv4(row.get("cdpCacheAddressType"), row.get("cdpCacheAddress"))
+        if address is not None:
+            yield address
