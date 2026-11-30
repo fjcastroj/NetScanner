@@ -113,6 +113,16 @@ def monitor(service_env: dict[str, str]) -> dict[str, str]:
     return {key: service_env[key] for key in MONITOR}
 
 
+def test_topology_ceiling_reaches_the_api() -> None:
+    """add-topology-view D6: the API reads NETSCANNER_TOPOLOGY_MAX_ELEMENTS from Compose."""
+    chosen = {"NETSCANNER_TOPOLOGY_MAX_ELEMENTS": "250"}
+    services = environment(("docker-compose.yml",), {**REQUIRED, **chosen})
+    assert services["api"]["NETSCANNER_TOPOLOGY_MAX_ELEMENTS"] == "250"
+    defaults = environment(("docker-compose.yml",), REQUIRED)
+    assert defaults["api"]["NETSCANNER_TOPOLOGY_MAX_ELEMENTS"] == "5000"
+    assert "NETSCANNER_TOPOLOGY_MAX_ELEMENTS" not in defaults["collector"]
+
+
 def test_monitor_settings_reach_api_and_collector_alike() -> None:
     chosen = {
         "NETSCANNER_MONITOR_INTERVAL": "120",

@@ -316,6 +316,25 @@ async def test_lab_run_devices_list_and_srx01_detail(
     assert missing.json() == client.get("/api/devices/999999").json()
     assert len(await run.queries()) == queries_before  # reading sends no query
 
+    # Topology of the lab (add-topology-view, inventory-api delta).
+    topology = client.get("/api/topology")
+    assert topology.status_code == 200, topology.text
+    graph = topology.json()
+    managed = {n["device_id"] for n in graph["nodes"] if n["kind"] == "managed"}
+    assert managed == {by_address[a]["id"] for a in (SRX, SW1, SW2, SW3)}
+    assert graph["counts"] == {"nodes": 11, "links": 11, "groups": 1}
+    sw1_node, sw3_node = (f"device:{by_address[a]['id']}" for a in (SW1, SW3))
+    (confirmed,) = [x for x in graph["links"] if x["class"] == "confirmed"]
+    assert {e["node"] for e in confirmed["ends"]} == {sw1_node, sw3_node}
+    assert {x["class"] for x in graph["links"]} == {"confirmed", "one_sided"}
+    (group,) = graph["groups"]
+    assert (group["kind"], group["device_id"], len(group["members"])) == (
+        "telephone",
+        by_address[SW3]["id"],
+        4,
+    )
+    assert len(await run.queries()) == queries_before  # the topology sends no query either
+
 
 # --- Task 5.7: canary credentials never in an API response --------------------------
 

@@ -83,6 +83,8 @@ services:
       NETSCANNER_SESSION_MAX_AGE: ${NETSCANNER_SESSION_MAX_AGE:-PT24H}
       NETSCANNER_SESSION_COOKIE_SECURE: ${NETSCANNER_SESSION_COOKIE_SECURE:-true}
       NETSCANNER_PUBLIC_ORIGIN: ${NETSCANNER_PUBLIC_ORIGIN:-}
+      # Ceiling of the topology response (add-topology-view D6).
+      NETSCANNER_TOPOLOGY_MAX_ELEMENTS: ${NETSCANNER_TOPOLOGY_MAX_ELEMENTS:-5000}
     command: ["python", "-m", "netscanner.api"]
     depends_on:
       migrate:

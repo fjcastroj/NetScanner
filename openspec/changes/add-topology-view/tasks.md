@@ -20,8 +20,8 @@
 
 ## 4. API
 
-- [ ] 4.1 `NETSCANNER_TOPOLOGY_MAX_ELEMENTS` (5000, from 100 to 50000) in the settings and `.env.example`, with validation tests.
-- [ ] 4.2 `GET /api/topology` with the D6 shape. API tests: 200 on the lab, 422 `topology_limit` with a small ceiling (count and ceiling, no nodes), and 401 without a session. Check that the route enumeration test lists and protects the route, and assert it.
+- [x] 4.1 `NETSCANNER_TOPOLOGY_MAX_ELEMENTS` (5000, from 100 to 50000) in the settings and `.env.example`, with validation tests.
+- [x] 4.2 `GET /api/topology` with the D6 shape. API tests: 200 on the lab, 422 `topology_limit` with a small ceiling (count and ceiling, no nodes), and 401 without a session. Check that the route enumeration test lists and protects the route, and assert it.
 
 ## 5. Web
 

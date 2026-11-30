@@ -399,6 +399,7 @@ async def test_every_route_outside_the_public_list_needs_a_session(
         # Picked up by the enumeration itself, with no change to the list
         # (add-device-neighbors 4.2).
         assert ("GET", "/api/devices/{device_id}/neighbors") in protected
+        assert ("GET", "/api/topology") in protected  # add-topology-view 4.2
         problems = []
         for method, template in protected:
             if method not in CALLABLE_METHODS:
