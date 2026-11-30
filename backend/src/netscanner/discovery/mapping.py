@@ -29,19 +29,53 @@ SYSTEM_OIDS = {
 }
 ENT_CLASS_CHASSIS = 3
 LLDP_SUBTYPE_MAC = {"chassis": 4, "port": 3}
+# networkAddress subtypes: an IANA address family octet, then the address
+# (LLDP-MIB LldpChassisId and LldpPortId; fix-lldp-binary-identifiers D1).
+LLDP_SUBTYPE_NETWORK_ADDRESS = {"chassis": 5, "port": 4}
+IANA_FAMILY_IPV4, IANA_FAMILY_IPV6 = 1, 2
 INET_IPV4, INET_IPV6 = 1, 2
+# Whitespace that a DisplayString may carry besides printable characters.
+TEXT_WHITESPACE = frozenset("\t\r\n")
+
+
+def hex_octets(octets: bytes) -> str:
+    """Lowercase hexadecimal octets separated by colons: a reversible notation."""
+    return ":".join(f"{b:02x}" for b in octets)
+
+
+REPLACEMENT_CHARACTER = "�"
+
+
+def _printable(decoded: str) -> bool:
+    # U+FFFD counts as printable for Python, but it stands for lost octets.
+    return REPLACEMENT_CHARACTER not in decoded and all(
+        c.isprintable() or c in TEXT_WHITESPACE for c in decoded
+    )
 
 
 def text(value: Any) -> Any:
-    """DisplayString values as text; anything that is not bytes unchanged."""
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    return value
+    """An octet string meant as text (fix-lldp-binary-identifiers D2).
+
+    Trailing NUL padding is dropped; valid UTF-8 whose characters are all
+    printable (or tab, CR, LF) is returned as text, and anything else as
+    colon-separated hexadecimal, so no value ever holds U+FFFD. A ``str``
+    follows the same check; other types are returned unchanged.
+    """
+    if isinstance(value, str):
+        return value if _printable(value) else hex_octets(value.encode("utf-8"))
+    if not isinstance(value, bytes | bytearray):
+        return value
+    octets = bytes(value).rstrip(b"\x00")
+    try:
+        decoded = octets.decode("utf-8")
+    except UnicodeDecodeError:
+        return hex_octets(bytes(value))
+    return decoded if _printable(decoded) else hex_octets(bytes(value))
 
 
 def mac(value: Any) -> Any:
     if isinstance(value, bytes):
-        return ":".join(f"{b:02x}" for b in value)
+        return hex_octets(value)
     return value
 
 
@@ -243,10 +277,28 @@ def _octets(raw: str | None) -> bytes | None:
 
 
 def lldp_id(subtype: Any, value: Any, kind: str) -> Any:
-    """Chassis or port identifier as text: MAC subtypes in colon notation."""
-    if subtype == LLDP_SUBTYPE_MAC[kind] and isinstance(value, bytes) and len(value) == 6:
-        return mac(value)
+    """Chassis or port identifier as text, by its subtype (fix-lldp-binary-identifiers D1).
+
+    networkAddress: an IPv4 or IPv6 address when the family octet and the
+    length fit, otherwise hexadecimal. macAddress: colon notation for six
+    octets, otherwise hexadecimal. Any other subtype: the text rule.
+    """
+    if not isinstance(value, bytes):
+        return text(value)
+    if subtype == LLDP_SUBTYPE_NETWORK_ADDRESS[kind]:
+        return _network_address(value)
+    if subtype == LLDP_SUBTYPE_MAC[kind]:
+        return hex_octets(value)  # colon notation; any length other than 6 stays hexadecimal
     return text(value)
+
+
+def _network_address(value: bytes) -> str:
+    family, address = (value[0], value[1:]) if value else (None, b"")
+    if family == IANA_FAMILY_IPV4 and len(address) == 4:
+        return str(ipaddress.IPv4Address(address))
+    if family == IANA_FAMILY_IPV6 and len(address) == 16:
+        return str(ipaddress.IPv6Address(address))
+    return hex_octets(value)
 
 
 def local_port_rows(result: TableResult) -> Iterator[dict[str, Any]]:
