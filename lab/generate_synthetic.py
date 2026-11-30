@@ -57,6 +57,8 @@ SW2_TRAFFIC = {1: 25_000_000}  # port1
 # seen as an agent restart (the uptime goes down), not as a counter reset.
 UPTIME_RATE = 100
 SILENT_MAC = "020000aa0900"  # invented: the silent address has no device behind it
+# lab-ph-01 chassis id, subtype networkAddress: family 1 (IPv4), then 10.99.0.9.
+PH_CHASSIS = "01" + ipaddress.IPv4Address(SILENT_ADDRESS).packed.hex()
 
 
 # --- Reading srx-01 ---------------------------------------------------------
@@ -332,7 +334,9 @@ def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
     # - lab-ap-01, advertising a management address outside the lab;
     # - srx-01 on the uplink, with its own LLDP identity read from its capture,
     #   so a neighbour can be matched to a device by chassis identifier;
-    # - lab-ph-01, advertising the address where no agent answers;
+    # - lab-ph-01, advertising the address where no agent answers, and identified
+    #   as IP phones often are: a chassis id of subtype networkAddress (5), the
+    #   IANA family octet 1 (IPv4) followed by that address (invented);
     # - lab-cam-01, advertising no management address at all.
     # Capabilities follow LldpSystemCapabilitiesMap, bit 0 being the most
     # significant bit: 20 bridge, 10 wlanAccessPoint, 08 router, 04 telephone,
@@ -354,7 +358,7 @@ def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
             srx.management_address,
             descr=lldp.sys_desc,
         ),
-        Neighbor(ports[5], 4, 4, "020000aa0400", "eth0", "lab-ph-01", "04", SILENT_ADDRESS),
+        Neighbor(ports[5], 4, 5, PH_CHASSIS, "eth0", "lab-ph-01", "04", SILENT_ADDRESS),
         Neighbor(ports[6], 5, 4, "020000aa0500", "eth0", "lab-cam-01", "01", None),
     ]
     rem = "1.0.8802.1.1.2.1.4.1.1"

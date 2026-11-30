@@ -214,6 +214,14 @@ def test_lldp_neighbours_of_lab_sw_01() -> None:
         assert entry["11"] == entry["12"]
         assert decode_capabilities(entry["12"]) == roles[name], name
 
+    # lab-ph-01 has a chassis id of subtype networkAddress: family 1 (IPv4)
+    # followed by the silent address (fix-lldp-binary-identifiers D7).
+    phone = neighbors["lab-ph-01"]
+    assert (phone["4"], phone["5"]) == ("5", "010a630009")
+    assert bytes.fromhex(phone["5"])[1:] == bytes(int(o) for o in gen.SILENT_ADDRESS.split("."))
+    others = {n: e["4"] for n, e in neighbors.items() if n != "lab-ph-01"}
+    assert set(others.values()) == {"4"}  # every other neighbour keeps a MAC chassis id
+
 
 def test_srx01_data_unchanged(lab_copy: Path) -> None:
     source = lab_copy / "srx-01.snmprec"

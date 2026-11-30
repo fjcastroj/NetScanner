@@ -50,6 +50,7 @@ NEIGHBOR_TABLES = (
 DISCOVERY_KINDS = ("discovery", "rediscovery")
 CHASSIS_METHOD = "neighbor-chassis-id"
 ADDRESS_METHOD = "neighbor-management-address"
+CHASSIS_ADDRESS_METHOD = "neighbor-chassis-address"
 CAPABILITY_METHODS = {"lldp": "lldp-capabilities-bits", "cdp": "cdp-capabilities-bits"}
 
 LocalPortState = Literal["mapped", "unmapped", "not_evaluated"]
@@ -180,7 +181,11 @@ async def read_device_neighbors(
 
     ifaces = await _interfaces(conn, {e.local_interface_id for e in entries} - {None})
     chassis = await _devices_by_chassis(conn, {e.chassis for e in entries} - {None})
-    addresses = await _addresses(conn, {a for e in entries for a in e.addresses or []})
+    addresses = await _addresses(
+        conn,
+        {a for e in entries for a in e.addresses or []}
+        | {e.chassis_address for e in entries if e.chassis_address is not None},
+    )
     matches = {e.record.id: _match(e, chassis, addresses) for e in entries}
     unlinked = [e for e in entries if matches[e.record.id].status == "none"]
     recorded = await _latest_records(conn, {a for e in unlinked for a in e.addresses or []})
@@ -220,6 +225,8 @@ class _Entry:
     addresses: list[str] | None
     local_interface_id: int | None
     chassis: tuple[int, str] | None
+    # A networkAddress chassis id decoded as an address (fix-lldp-binary-identifiers D5).
+    chassis_address: str | None = None
 
     @classmethod
     def of(cls, record: RecordView) -> _Entry:
@@ -238,12 +245,25 @@ class _Entry:
             value = entry.values["remote_chassis_id"]
             if subtype is not None and value is not None:
                 chassis = (subtype, value)
+        chassis_address = None
+        if chassis is not None and chassis[0] == mapping.LLDP_SUBTYPE_NETWORK_ADDRESS["chassis"]:
+            chassis_address = _address_or_none(chassis[1])
         local_id = local.values["local_interface_id"] if local is not None else None
-        return cls(record, protocol, entry, man, local, addresses, local_id, chassis)
+        return cls(
+            record, protocol, entry, man, local, addresses, local_id, chassis, chassis_address
+        )
 
 
 def _canonical(address: str) -> str:
     return str(ipaddress.ip_address(address))
+
+
+def _address_or_none(value: str) -> str | None:
+    """An address decoded from a networkAddress identifier; hexadecimal is not one."""
+    try:
+        return _canonical(value)
+    except ValueError:
+        return None
 
 
 async def _latest_query(
@@ -405,6 +425,16 @@ def _entry_input(group: GroupView | None, record: RecordView, snapshot: dict) ->
     return item
 
 
+def _address_input(row: _AddressRow) -> dict[str, Any]:
+    return {
+        "table": "device_addresses",
+        "id": row.id,
+        "query_id": row.query_id,
+        "seen_at": row.seen_at.isoformat(),
+        "snapshot": {"address": row.address, "source": row.source},
+    }
+
+
 def _support(method: str, inputs: list[dict[str, Any]]) -> MethodSupport:
     version = get_method(method).version
     return MethodSupport(
@@ -441,19 +471,25 @@ def _match(
     address_inputs: dict[int, list[dict[str, Any]]] = {}
     for address in e.addresses or []:
         for row in addresses.get(address, []):
-            address_inputs.setdefault(row.device_id, []).append(
-                {
-                    "table": "device_addresses",
-                    "id": row.id,
-                    "query_id": row.query_id,
-                    "seen_at": row.seen_at.isoformat(),
-                    "snapshot": {"address": row.address, "source": row.source},
-                }
-            )
+            address_inputs.setdefault(row.device_id, []).append(_address_input(row))
     for device_id, inputs in address_inputs.items():
         matched = sorted({i["snapshot"]["address"] for i in inputs})
         entry = _entry_input(e.man, e.record, {"man_addresses": matched})
         by_device.setdefault(device_id, []).append(_support(ADDRESS_METHOD, [entry, *inputs]))
+    # A networkAddress chassis id decoded as an address (fix-lldp-binary-identifiers D5).
+    chassis_inputs: dict[int, list[dict[str, Any]]] = {}
+    if e.chassis_address is not None:
+        for row in addresses.get(e.chassis_address, []):
+            chassis_inputs.setdefault(row.device_id, []).append(_address_input(row))
+    for device_id, inputs in chassis_inputs.items():
+        snapshot = {
+            "remote_chassis_id_subtype": mapping.LLDP_SUBTYPE_NETWORK_ADDRESS["chassis"],
+            "remote_chassis_id": e.chassis_address,
+        }
+        entry = _entry_input(e.entry, e.record, snapshot)
+        by_device.setdefault(device_id, []).append(
+            _support(CHASSIS_ADDRESS_METHOD, [entry, *inputs])
+        )
     found = [MatchedDevice(DeviceRef(d, None), m) for d, m in sorted(by_device.items())]
     if not found:
         return Match("none")

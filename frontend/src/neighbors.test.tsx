@@ -281,6 +281,46 @@ describe('neighbours section of the device detail', () => {
     expect(address.textContent).toContain('alcanzada por LLDP desde lab-sw-01 a profundidad 1')
   })
 
+  for (const [language, texts] of [
+    ['es', es],
+    ['en', en],
+  ] as const) {
+    it(`shows a network-address chassis id and its match method (${language})`, async () => {
+      // fix-lldp-binary-identifiers D5: the chassis id is decoded as an address.
+      const phone = neighbour(
+        { id: 8, port: 9, ifName: 'ge-0/0/8', name: 'lab-ph-42', chassis: '10.99.0.42', portId: 'eth0', caps: '04', names: ['telephone'], addresses: [] },
+        {
+          chassis_subtype_name: 'networkAddress',
+          match: {
+            status: 'linked',
+            origin: 'inferred',
+            devices: [
+              {
+                id: 42,
+                name: 'lab-ph-42',
+                methods: [
+                  {
+                    method: 'neighbor-chassis-address',
+                    version: 1,
+                    evidence: { inputs: [{ table: 'device_addresses', id: 9, snapshot: { address: '10.99.0.42' } }] },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      )
+      stubLabSw01({ body: neighbours([phone]) })
+      await renderAt(`/devices/${SW1}`, language)
+      const chassis = row(phone).querySelectorAll('td')[3]
+      expect(chassis.textContent).toContain(`10.99.0.42 (${texts.neighbors.subtype.networkAddress})`)
+      expect(chassis.textContent).not.toContain('�')
+      const match = within(row(phone)).getByTestId('match')
+      expect(within(match).getByRole('link', { name: 'lab-ph-42' }).getAttribute('href')).toBe('/devices/42')
+      expect(match.textContent).toContain(texts.neighbors.method['neighbor-chassis-address'])
+    })
+  }
+
   it('says why a neighbour without management address was never a candidate', async () => {
     stubLabSw01()
     await renderAt(`/devices/${SW1}`, 'en')

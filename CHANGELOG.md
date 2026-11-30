@@ -6,6 +6,30 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Binary LLDP identifiers and text values (`fix-lldp-binary-identifiers`,
+  RF-28, RNF-04):
+  - LLDP chassis and port identifiers of subtype networkAddress are decoded
+    as IPv4 or IPv6 addresses (hexadecimal when the family or length does
+    not fit). MAC identifiers of the wrong length are kept as hexadecimal;
+  - every octet string stored as text (LLDP, CDP, system group, interfaces,
+    ENTITY-MIB) is stored as text only when it is valid, printable UTF-8.
+    Otherwise it is stored as colon-separated hexadecimal, never with
+    U+FFFD replacement characters. Trailing NUL padding is dropped;
+  - an identifier with a zero octet no longer fails the whole discovery
+    run (PostgreSQL refuses NUL in text);
+  - a device whose chassis id was stored with replacement characters is
+    matched by its address when it reports its chassis again, and its
+    chassis id is replaced, instead of being split into two devices. Other
+    values stored that way cannot be recovered, and are overwritten by the
+    next discovery;
+  - the neighbour view also matches a neighbour by a networkAddress chassis
+    id that is a known address (`neighbor-chassis-address`, inferred), shown
+    in the web interface in Spanish and English;
+  - lab: `lab-ph-01` gets a networkAddress chassis id (IPv4 10.99.0.9); the
+    stack test checks it.
+
 ### Added
 
 - Neighbours of a device (`add-device-neighbors`, RF-05, RF-06, RF-11,

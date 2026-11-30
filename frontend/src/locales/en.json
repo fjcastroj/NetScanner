@@ -322,7 +322,8 @@
     "no_addresses": "none advertised",
     "method": {
       "neighbor-chassis-id": "same chassis id",
-      "neighbor-management-address": "known management address"
+      "neighbor-management-address": "known management address",
+      "neighbor-chassis-address": "chassis id that is a known address"
     },
     "match_details": "why",
     "inferred_notice": "Inferred: a chassis id or an address does not prove that it is the same device.",

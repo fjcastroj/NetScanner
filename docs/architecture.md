@@ -408,3 +408,36 @@ now stored, and one column was added:
 |----|------------|-------------------------|
 | N1 | A device advertises to its neighbours the same chassis id subtype and value as its own `lldpLocChassisId` | For each pair of discovered devices that see each other, compare the neighbour's `remote_chassis_id` with the device's stored chassis id, per model and firmware. Until then, a missing chassis match is not evidence against a link |
 | N2 | The management address a FortiSwitch or a Juniper device advertises over LLDP is one of its own addresses (its address table, or the one discovery reached it on) | List linked and unlinked neighbours whose advertised address answered, and check whether the address appears in the device's address table |
+
+## Decoding of identifiers and text values
+
+From `fix-lldp-binary-identifiers` (RF-28, RNF-04). `netscanner.discovery.mapping`
+decodes every octet string that is stored as text, and the same rule applies
+to LLDP, CDP, the system group, the interface tables and ENTITY-MIB:
+
+- **LLDP identifiers by subtype.** networkAddress (chassis 5, port 4) is an
+  IANA family octet followed by the address. Family 1 with four octets
+  becomes an IPv4 address, and family 2 with sixteen octets an IPv6
+  address. macAddress (chassis 4, port 3) uses colon notation. Anything that
+  does not fit its subtype falls back to the text rule or to hexadecimal.
+- **Text rule.** Trailing NUL padding is dropped. Valid UTF-8 whose
+  characters are printable, or tab, CR or LF, is stored as text. Anything
+  else is stored as lowercase hexadecimal octets separated by colons. No
+  stored value contains U+FFFD.
+- **Values stored before the fix** with replacement characters cannot be
+  recovered: the octets they replaced are lost. The next discovery that
+  reads the same row overwrites them. A device whose own chassis id was
+  stored that way is matched by its address the next time it reports its
+  chassis, and the chassis id is replaced, so it is not split into two
+  devices.
+- Before the fix, an identifier with a zero octet failed the whole
+  discovery run: PostgreSQL refuses NUL in text, and that database error
+  is fatal for a run. The hexadecimal fallback removes the failure.
+
+The neighbour view also matches an LLDP neighbour whose networkAddress
+chassis id decodes to a stored address of a device
+(`neighbor-chassis-address`, inferred).
+
+| Id | Hypothesis | How it will be verified |
+|----|------------|-------------------------|
+| N3 | A device that advertises a networkAddress chassis id, such as an IP phone, has that address among its own | For neighbours linked by `neighbor-chassis-address`, compare with the device's address table, per model and firmware |

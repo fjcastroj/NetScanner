@@ -179,6 +179,13 @@ async def _record_conflict(
     return conflict
 
 
+REPLACEMENT_CHARACTER = "�"
+
+
+def _unlabelled(chassis_key: str | None) -> bool:
+    return chassis_key is None or REPLACEMENT_CHARACTER in chassis_key
+
+
 async def resolve_device(
     conn: AsyncConnection,
     query_id: int,
@@ -220,7 +227,10 @@ async def resolve_device(
             if incompatible:
                 pending.append(("chassis-id", chassis.key, known))
                 known = None
-        unlabelled = [d for d in by_address if chassis_of[d] is None]
+        # A stored chassis id with U+FFFD was decoded by the rule replaced in
+        # fix-lldp-binary-identifiers (D4): its octets are lost, so it counts as
+        # not reported and the device is matched by its address instead.
+        unlabelled = [d for d in by_address if _unlabelled(chassis_of[d])]
         if known is not None:
             device, created = known, False
         elif unlabelled and not incompatible:

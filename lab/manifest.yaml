@@ -109,7 +109,7 @@ devices:
 
 unanswered:
   - address: 10.99.0.9
-    note: in the lab range; no agent answers there; listed in lab-sw-01's IP-MAC table and advertised over LLDP by lab-ph-01 (seen from lab-sw-01)
+    note: in the lab range; no agent answers there; listed in lab-sw-01's IP-MAC table and advertised over LLDP by lab-ph-01 (seen from lab-sw-01), as its management address and inside its chassis id of subtype networkAddress (invented)
 
 external:
   - address: 203.0.113.10

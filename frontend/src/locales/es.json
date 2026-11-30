@@ -322,7 +322,8 @@
     "no_addresses": "no anuncia ninguna",
     "method": {
       "neighbor-chassis-id": "mismo identificador de chasis",
-      "neighbor-management-address": "dirección de gestión conocida"
+      "neighbor-management-address": "dirección de gestión conocida",
+      "neighbor-chassis-address": "identificador de chasis que es una dirección conocida"
     },
     "match_details": "por qué",
     "inferred_notice": "Inferido: un identificador de chasis o una dirección no prueban que sea el mismo dispositivo.",

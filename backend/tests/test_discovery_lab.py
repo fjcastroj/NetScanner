@@ -26,7 +26,7 @@ from netscanner.snmp.walker import SnmpLimits
 from netscanner.store.runs import RunLimits
 from netscanner.store.service import Store
 
-from .conftest import DiscoveryLab
+from .conftest import DiscoveryLab, all_rows_text
 from .discovery_run import Network, Run, discover
 from .snmp_agent import Behaviour, ScriptedAgent
 
@@ -372,6 +372,17 @@ async def test_neighbour_view_after_the_lab_run(lab: Lab) -> None:
     ]
     assert ap.capabilities is not None and ap.capabilities.names == ["wlanAccessPoint"]
     ph = n["lab-ph-01"]
+    # Its chassis id of subtype networkAddress (01 0a 63 00 09) is read as an
+    # IPv4 address (fix-lldp-binary-identifiers D1, D7). No device answers on
+    # it, so neighbor-chassis-address finds nothing to link.
+    phone_entry = ph.record.groups["entry"].values
+    assert (phone_entry["remote_chassis_id_subtype"], phone_entry["remote_chassis_id"]) == (
+        5,
+        SILENT,
+    )
+    assert ph.chassis_subtype_name == "networkAddress" and ph.match.status == "none"
+    # Nothing stored by the run holds a replacement character.
+    assert "�" not in await all_rows_text(lab.engine)
     (silent,) = ph.candidacy.addresses  # type: ignore[union-attr]
     assert (silent.address, silent.result, silent.reached_via, silent.depth) == (
         SILENT,
