@@ -6,7 +6,6 @@ Defines how the LLDP and CDP neighbours of a device are read from stored
 data, without any SNMP query: their local port, decoded capabilities, an
 inferred match with the inventory or the result of their candidacy, and the
 state of the neighbour tables.
-
 ## Requirements
 ### Requirement: RF-05 RF-29 Neighbour entries of a device
 The system SHALL read, for one device, every LLDP and CDP neighbour entry it reported, stale ones included, without sending any SNMP query. Each entry SHALL carry its protocol, local port number, remote chassis identifier and subtype, remote port identifier and subtype, remote port description, remote system name and description, advertised capabilities and advertised management addresses, each group with its origin, method, source table, query, run, first and last seen times, age, staleness and presence.
@@ -62,7 +61,7 @@ The system SHALL return each neighbour's capabilities both as the stored raw val
 - **THEN** that bit is returned by its position, and the other bits by their names
 
 ### Requirement: RF-28 Match with the inventory
-The system SHALL compute, when reading, whether a neighbour entry corresponds to an inventoried device, using two methods: `neighbor-chassis-id` (an LLDP entry's remote chassis subtype and identifier equal the chassis subtype and identifier stored for a device) and `neighbor-management-address` (an advertised management address equals a stored address of a device, from either source). A match SHALL always be returned as inferred, with the name and version of every method that supports it and evidence that identifies the records used and the values compared. When the methods point to different devices, the system SHALL return a conflict with every candidate device and its evidence, and SHALL NOT link the entry. The match SHALL NOT be stored, and computing it SHALL NOT change any stored record.
+The system SHALL compute, when reading, whether a neighbour entry corresponds to an inventoried device, using three methods: `neighbor-chassis-id` (an LLDP entry's remote chassis subtype and identifier equal the chassis subtype and identifier stored for a device), `neighbor-management-address` (an advertised management address equals a stored address of a device, from either source), and `neighbor-chassis-address` (an LLDP entry's remote chassis identifier has subtype networkAddress, was decoded as an IPv4 or IPv6 address, and equals a stored address of a device, from either source). A match SHALL always be returned as inferred, with the name and version of every method that supports it and evidence that identifies the records used and the values compared. When the methods point to different devices, the system SHALL return a conflict with every candidate device and its evidence, and SHALL NOT link the entry. The match SHALL NOT be stored, and computing it SHALL NOT change any stored record.
 
 #### Scenario: Linked by chassis identifier and address
 - **WHEN** the entry of `lab-sw-01` towards `srx-01` is read
@@ -71,6 +70,14 @@ The system SHALL compute, when reading, whether a neighbour entry corresponds to
 #### Scenario: Linked by address only
 - **WHEN** the entry of `lab-sw-01` towards `lab-sw-02`, a device that reports no chassis identifier, is read
 - **THEN** it is linked to `lab-sw-02` as inferred, supported only by `neighbor-management-address` with 10.99.0.3
+
+#### Scenario: Linked by a network-address chassis identifier
+- **WHEN** an entry advertises no management address and its chassis identifier, of subtype networkAddress, is `10.99.0.42`, a stored address of a device
+- **THEN** it is linked to that device as inferred, supported by `neighbor-chassis-address` with the address and a reference to the address record
+
+#### Scenario: Network-address chassis that is not an address
+- **WHEN** an entry's chassis identifier has subtype networkAddress but was stored as hexadecimal, because its family or length did not fit
+- **THEN** `neighbor-chassis-address` is not applied
 
 #### Scenario: Methods disagree
 - **WHEN** an entry's chassis identifier equals the one stored for one device and its management address is stored for another device
