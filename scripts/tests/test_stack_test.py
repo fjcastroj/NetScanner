@@ -70,3 +70,28 @@ def test_neighbour_chassis_reads_value_and_subtype_name() -> None:
     }
     assert stack_test.neighbour_chassis(body, "lab-ph-01") == ("10.99.0.9", "networkAddress")
     assert stack_test.neighbour_chassis(body, "lab-cam-01") is None
+
+
+def test_topology_summary() -> None:
+    body = {
+        "nodes": [
+            {"id": "device:2", "kind": "managed", "device_id": 2, "isolated": False},
+            {"id": "device:4", "kind": "managed", "device_id": 4, "isolated": False},
+            {"id": "device:5", "kind": "managed", "device_id": 5, "isolated": True},
+            {"id": "lldp:4:x", "kind": "unmanaged", "device_id": None, "isolated": False},
+        ],
+        "links": [
+            {"class": "confirmed", "ends": [{"node": "device:4"}, {"node": "device:2"}]},
+            {"class": "one_sided", "ends": [{"node": "device:2"}, {"node": "lldp:4:x"}]},
+        ],
+        "groups": [{"device_id": 4, "kind": "telephone", "members": ["a", "b", "c", "d"]}],
+    }
+    assert stack_test.topology_summary(body) == {
+        "managed": [2, 4, 5],
+        "confirmed": [[2, 4]],
+        "groups": [(4, "telephone", 4)],
+        "isolated": [5],
+    }
+    assert stack_test.topology_summary({}) == {
+        "managed": [], "confirmed": [], "groups": [], "isolated": []
+    }  # fmt: skip

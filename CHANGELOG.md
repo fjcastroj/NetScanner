@@ -32,6 +32,28 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Topology view (`add-topology-view`, RF-19, RF-21, RF-28 to RF-30):
+  - `GET /api/topology`, behind the session, computed when reading from the
+    inventory and the LLDP and CDP neighbour entries, with no SNMP query and
+    nothing stored; ceiling `NETSCANNER_TOPOLOGY_MAX_ELEMENTS` (422
+    `topology_limit` above it);
+  - nodes for managed devices (marked "no known adjacencies" when no link
+    touches them), unmanaged neighbours merged by chassis or CDP device id
+    (`topology-same-chassis`, inferred) and ambiguous nodes for conflicting
+    matches; links confirmed when two devices report each other with
+    coherent ports (`topology-mutual-adjacency`, inferred), one-sided
+    otherwise; stale elements marked; groups of three or more unmanaged
+    neighbours of one kind on one device;
+  - topology page with Cytoscape.js 3.35.0 (MIT, pinned exactly, its own
+    chunk): legend, detail panel, stale filter, collapsible groups, zoom and
+    fit, and tables of nodes and links as the keyboard alternative, in
+    Spanish and English;
+  - the neighbour view of every device is read in one snapshot;
+  - lab: a third synthetic switch `lab-sw-03` (10.99.0.4) with a confirmed
+    link to `lab-sw-01`, `lab-ap-01` seen by both switches and a group of
+    four phones; the end-to-end run discovers four devices; the stack test
+    reads the topology.
+
 - Neighbours of a device (`add-device-neighbors`, RF-05, RF-06, RF-11,
   RF-28, RF-29):
   - `GET /api/devices/{id}/neighbors`, behind the session, built when

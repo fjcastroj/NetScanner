@@ -120,11 +120,14 @@ context: |
     project-owned client interface so the library can be swapped.
   - sFlow: sflowtool vs own parser is an OPEN decision.
   - Frontend: React, TypeScript, Vite, react-i18next.
-  - Topology map and chart libraries are OPEN decisions, taken in the
-    iteration that needs them (topology map: iteration 3) after comparing
-    candidates; React Flow was the initial candidate and is not a commitment. The backend
-    exposes topology as plain nodes and links with their provenance, so the
-    API and data model never depend on a visualisation library.
+  - Topology map library: DECIDED in add-topology-view (iteration 3):
+    Cytoscape.js 3.35.0, exact version, MIT licence, no runtime
+    dependencies, its own TypeScript types, and the built-in `cose` layout
+    (no layout extension). React Flow, the initial candidate, was not chosen.
+    The backend still exposes topology as plain nodes and links with their
+    provenance, so the API and data model never depend on a visualisation
+    library.
+  - Chart library: OPEN decision, taken in the iteration that needs it.
   - Database: PostgreSQL. Workers coordinate through the database (no
     message broker in the TFE scope).
   - Deployment: Docker Compose on a single server.

@@ -83,6 +83,9 @@ class Settings(BaseSettings):
     monitor_retention: timedelta = Field(
         default=timedelta(days=7), ge=timedelta(days=1), le=timedelta(days=90)
     )
+    # Ceiling of nodes plus links of GET /api/topology (add-topology-view D6):
+    # above it the API refuses with topology_limit instead of a partial map.
+    topology_max_elements: int = Field(default=5000, ge=100, le=50000)
 
     # Sessions of the administrator (design D3 of add-admin-authentication).
     # Initial values, to be reviewed.

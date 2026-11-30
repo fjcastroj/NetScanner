@@ -36,6 +36,22 @@ LAB_NET = ipaddress.IPv4Network("10.99.0.0/24")
 
 SW1_ADDRESS = "10.99.0.2"
 SW2_ADDRESS = "10.99.0.3"
+SW3_ADDRESS = "10.99.0.4"  # add-topology-view D9
+SW1_CHASSIS = "020000aa0100"
+SW3_CHASSIS = "020000aa0600"
+EX2300_OID = "1.3.6.1.4.1.2636.1.1.1.2.132"
+SW1_DESCR = (
+    "Juniper Networks, Inc. ex2300-24p Ethernet Switch, synthetic lab device "
+    "(NetScanner lab), not a real capture"
+)
+SW3_DESCR = (
+    "Juniper Networks, Inc. ex2300-12p Ethernet Switch, synthetic lab device "
+    "(NetScanner lab), not a real capture"
+)
+SW3_PHONES = 4
+# lab-sw-03's own random values come from their own generator, so adding the
+# switch leaves every value of lab-sw-01 and lab-sw-02 unchanged.
+SW3_SEED = SEED + 3
 SILENT_ADDRESS = "10.99.0.9"  # in the lab range, no agent answers there
 EXTERNAL_NEIGHBOR_ADDRESS = "203.0.113.10"  # advertised by LLDP, outside the lab range
 
@@ -295,16 +311,40 @@ class Neighbor:
     descr: str | None = None
 
 
+def lldp_local(r: Records, chassis: str, name: str, ports: list[Port]) -> None:
+    """LLDP local data: MAC chassis id, and port ids of subtype interfaceName (5)."""
+    r.add("1.0.8802.1.1.2.1.3.1.0", "2", 4)
+    r.add("1.0.8802.1.1.2.1.3.2.0", "4x", chassis)
+    r.add("1.0.8802.1.1.2.1.3.3.0", "4", name)
+    for p in ports:
+        n = p.bridge_port
+        r.add(f"1.0.8802.1.1.2.1.3.7.1.2.{n}", "2", 5)
+        r.add(f"1.0.8802.1.1.2.1.3.7.1.3.{n}", "4", p.name)
+        r.add(f"1.0.8802.1.1.2.1.3.7.1.4.{n}", "4", p.descr)
+
+
+def lldp_remote(r: Records, neighbors: list[Neighbor]) -> None:
+    """lldpRemTable rows and, when advertised, an lldpRemManAddrTable row each."""
+    rem = "1.0.8802.1.1.2.1.4.1.1"
+    for n in neighbors:
+        key = f"0.{n.port.bridge_port}.{n.index}"
+        r.add(f"{rem}.4.{key}", "2", n.chassis_subtype)
+        r.add(f"{rem}.5.{key}", "4x", n.chassis)
+        r.add(f"{rem}.6.{key}", "2", 5)  # port id subtype interfaceName
+        r.add(f"{rem}.7.{key}", "4", n.port_id)
+        r.add(f"{rem}.8.{key}", "4", n.port_id)
+        r.add(f"{rem}.9.{key}", "4", n.name)
+        r.add(f"{rem}.10.{key}", "4", n.descr or f"{n.name}, synthetic lab device")
+        r.add(f"{rem}.11.{key}", "4x", n.capabilities)
+        r.add(f"{rem}.12.{key}", "4x", n.capabilities)
+        if n.management_address is not None:
+            man = f"1.0.8802.1.1.2.1.4.2.1.3.{key}.1.4.{n.management_address}"
+            r.add(man, "2", 2)  # lldpRemManAddrIfSubtype ifIndex
+
+
 def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
     r = Records()
-    system(
-        r,
-        "Juniper Networks, Inc. ex2300-24p Ethernet Switch, synthetic lab device "
-        "(NetScanner lab), not a real capture",
-        "1.3.6.1.4.1.2636.1.1.1.2.132",
-        "lab-sw-01",
-        rng.randrange(10_000_000, 900_000_000),
-    )
+    system(r, SW1_DESCR, EX2300_OID, "lab-sw-01", rng.randrange(10_000_000, 900_000_000))
     # Bridge port n is ifIndex 500 + n and LLDP port number n: neither equals
     # the ifIndex, as on real switches (hypothesis H1 stays open).
     ports = [
@@ -317,18 +357,11 @@ def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
     }
     interfaces(r, [*ports, irb], rng, x_table=True, traffic=traffic)
     address(r, SW1_ADDRESS, irb.if_index, MASK_24)
-    bridge_base(r, "020000aa0100", ports)
+    bridge_base(r, SW1_CHASSIS, ports)
 
     uplink, to_sw2 = ports[23], ports[24]  # ge-0/0/23 to srx-01, ge-0/0/24 to lab-sw-02
-    # LLDP local data, port id subtype interfaceName (5).
-    r.add("1.0.8802.1.1.2.1.3.1.0", "2", 4)
-    r.add("1.0.8802.1.1.2.1.3.2.0", "4x", "020000aa0100")
-    r.add("1.0.8802.1.1.2.1.3.3.0", "4", "lab-sw-01")
-    for p in ports:
-        n = p.bridge_port
-        r.add(f"1.0.8802.1.1.2.1.3.7.1.2.{n}", "2", 5)
-        r.add(f"1.0.8802.1.1.2.1.3.7.1.3.{n}", "4", p.name)
-        r.add(f"1.0.8802.1.1.2.1.3.7.1.4.{n}", "4", p.descr)
+    to_sw3 = ports[22]  # ge-0/0/22 to lab-sw-03
+    lldp_local(r, SW1_CHASSIS, "lab-sw-01", ports)
     # Remote entries (one-sided views: none of these devices reports lab-sw-01):
     # - lab-sw-02, which has no LLDP-MIB of its own;
     # - lab-ap-01, advertising a management address outside the lab;
@@ -338,6 +371,7 @@ def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
     #   as IP phones often are: a chassis id of subtype networkAddress (5), the
     #   IANA family octet 1 (IPv4) followed by that address (invented);
     # - lab-cam-01, advertising no management address at all.
+    # - lab-sw-03, which reports lab-sw-01 back (add-topology-view).
     # Capabilities follow LldpSystemCapabilitiesMap, bit 0 being the most
     # significant bit: 20 bridge, 10 wlanAccessPoint, 08 router, 04 telephone,
     # 01 stationOnly.
@@ -360,22 +394,11 @@ def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
         ),
         Neighbor(ports[5], 4, 5, PH_CHASSIS, "eth0", "lab-ph-01", "04", SILENT_ADDRESS),
         Neighbor(ports[6], 5, 4, "020000aa0500", "eth0", "lab-cam-01", "01", None),
+        # lab-sw-03 reports lab-sw-01 back on ge-0/0/0 with this port's id: a
+        # mutual report with coherent ports (add-topology-view D9).
+        Neighbor(to_sw3, 6, 4, SW3_CHASSIS, "ge-0/0/0", "lab-sw-03", "20", SW3_ADDRESS, SW3_DESCR),
     ]
-    rem = "1.0.8802.1.1.2.1.4.1.1"
-    for n in neighbors:
-        key = f"0.{n.port.bridge_port}.{n.index}"
-        r.add(f"{rem}.4.{key}", "2", n.chassis_subtype)
-        r.add(f"{rem}.5.{key}", "4x", n.chassis)
-        r.add(f"{rem}.6.{key}", "2", 5)  # port id subtype interfaceName
-        r.add(f"{rem}.7.{key}", "4", n.port_id)
-        r.add(f"{rem}.8.{key}", "4", n.port_id)
-        r.add(f"{rem}.9.{key}", "4", n.name)
-        r.add(f"{rem}.10.{key}", "4", n.descr or f"{n.name}, synthetic lab device")
-        r.add(f"{rem}.11.{key}", "4x", n.capabilities)
-        r.add(f"{rem}.12.{key}", "4x", n.capabilities)
-        if n.management_address is not None:
-            man = f"1.0.8802.1.1.2.1.4.2.1.3.{key}.1.4.{n.management_address}"
-            r.add(man, "2", 2)  # lldpRemManAddrIfSubtype ifIndex
+    lldp_remote(r, neighbors)
 
     # Q-BRIDGE: VLANs and their FDB ids.
     for vlan, (name, fdb) in SW1_VLANS.items():
@@ -464,6 +487,50 @@ def lab_sw_02(hosts: list[Host], rng: random.Random) -> Records:
     return r
 
 
+# --- lab-sw-03 --------------------------------------------------------------
+
+
+def lab_sw_03(rng: random.Random) -> Records:
+    """A second access switch with LLDP (add-topology-view D9).
+
+    It reports lab-sw-01 back with coherent ports (a confirmed link),
+    lab-ap-01 with the same chassis id that lab-sw-01 sees (a neighbour of two
+    switches) and four phones without management address (a group). No FDB
+    and no IP-MAC table: it only models what the topology needs.
+    """
+    r = Records()
+    system(r, SW3_DESCR, EX2300_OID, "lab-sw-03", rng.randrange(10_000_000, 900_000_000))
+    ports = [
+        Port(700 + n, n, f"ge-0/0/{n - 1}", f"ge-0/0/{n - 1}", f"020000aa06{n:02x}", True, 10**9)
+        for n in range(1, 13)
+    ]
+    irb = Port(800, 0, "irb.0", "irb.0", SW3_CHASSIS, True, 10**9)
+    interfaces(r, [*ports, irb], rng, x_table=True)
+    address(r, SW3_ADDRESS, irb.if_index, MASK_24)
+    bridge_base(r, SW3_CHASSIS, ports)
+    lldp_local(r, SW3_CHASSIS, "lab-sw-03", ports)
+    # Phones advertise bridge and telephone (24), as phones with a PC port do.
+    phones = [
+        Neighbor(
+            ports[2 + i], 3 + i, 4, f"020000aa07{2 + i:02x}", "eth0", f"lab-ph-0{2 + i}", "24", None
+        )
+        for i in range(SW3_PHONES)
+    ]
+    lldp_remote(
+        r,
+        [
+            Neighbor(
+                ports[0], 1, 4, SW1_CHASSIS, "ge-0/0/22", "lab-sw-01", "20", SW1_ADDRESS, SW1_DESCR
+            ),
+            Neighbor(
+                ports[1], 2, 4, "020000aa0300", "eth0", "lab-ap-01", "10", EXTERNAL_NEIGHBOR_ADDRESS
+            ),
+            *phones,
+        ],
+    )
+    return r
+
+
 def generate(data: Path) -> list[Path]:
     rng = random.Random(SEED)  # noqa: S311 - reproducible lab data, not a secret
     srx = read_srx(data / "srx-01.snmprec")
@@ -472,6 +539,7 @@ def generate(data: Path) -> list[Path]:
     for name, records in (
         ("lab-sw-01", lab_sw_01(srx, sw1_hosts, rng)),
         ("lab-sw-02", lab_sw_02(sw2_hosts, rng)),
+        ("lab-sw-03", lab_sw_03(random.Random(SW3_SEED))),  # noqa: S311 - lab data
     ):
         path = data / f"{name}.snmprec"
         records.write(path)

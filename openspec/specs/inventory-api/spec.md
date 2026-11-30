@@ -28,7 +28,7 @@ The API SHALL provide a device list with name, management address, vendor, model
 
 #### Scenario: Device list
 - **WHEN** the device list is requested after the lab run
-- **THEN** it returns the three lab devices with their summary fields and staleness
+- **THEN** it returns the four lab devices with their summary fields and staleness
 
 #### Scenario: Inferred value in the detail
 - **WHEN** the detail of `srx-01` is requested
@@ -105,7 +105,7 @@ The API SHALL provide a read-only route `GET /api/devices/{device_id}/neighbors`
 
 #### Scenario: Neighbours of a lab device
 - **WHEN** the neighbours of `lab-sw-01` are requested after the lab run
-- **THEN** the API answers 200 with its five LLDP entries, `srx-01` and `lab-sw-02` linked with their device identifiers and names, and the others with their candidacy result
+- **THEN** the API answers 200 with its six LLDP entries, `srx-01`, `lab-sw-02` and `lab-sw-03` linked with their device identifiers and names, and the others with their candidacy result
 
 #### Scenario: Unknown device
 - **WHEN** the neighbours of a device identifier that does not exist are requested
@@ -122,4 +122,23 @@ The API SHALL provide a read-only route `GET /api/devices/{device_id}/neighbors`
 #### Scenario: Linked device in the response
 - **WHEN** an entry is linked to a device
 - **THEN** the response gives the device's identifier and name, the origin `inferred`, each supporting method with its version, and the evidence, so that the interface can link to the device without another request
+
+### Requirement: RF-19 RF-21 Topology endpoint
+The API SHALL provide a read-only route `GET /api/topology` that returns the topology as the topology-view capability defines it: nodes, links and groups as plain data with their provenance, plus the counts and the element ceiling. The route SHALL require an administrator session and SHALL send no SNMP query. When the number of nodes plus links would exceed `NETSCANNER_TOPOLOGY_MAX_ELEMENTS` (5000 by default, between 100 and 50000), the API SHALL answer 422 with the reason `topology_limit`, the element count and the ceiling, and no partial topology.
+
+#### Scenario: Topology of the lab
+- **WHEN** the topology is requested after the lab run
+- **THEN** the API answers 200 with the four managed nodes, the unmanaged nodes, the phone group of `lab-sw-03`, the confirmed link between `lab-sw-01` and `lab-sw-03`, and the one-sided links
+
+#### Scenario: Above the ceiling
+- **WHEN** the topology has more elements than the ceiling
+- **THEN** the API answers 422 with the reason `topology_limit`, the count and the ceiling, without nodes or links
+
+#### Scenario: Topology route needs a session
+- **WHEN** the route is called without a session
+- **THEN** the API answers 401, and the route enumeration test covers it
+
+#### Scenario: Invalid ceiling
+- **WHEN** `NETSCANNER_TOPOLOGY_MAX_ELEMENTS` is outside 100 to 50000
+- **THEN** the API does not start and names the setting, without echoing other values
 

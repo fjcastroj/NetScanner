@@ -441,3 +441,87 @@ chassis id decodes to a stored address of a device
 | Id | Hypothesis | How it will be verified |
 |----|------------|-------------------------|
 | N3 | A device that advertises a networkAddress chassis id, such as an IP phone, has that address among its own | For neighbours linked by `neighbor-chassis-address`, compare with the device's address table, per model and firmware |
+
+## Topology
+
+From `add-topology-view` (RF-19, RF-21, RF-28 to RF-30). `GET /api/topology`
+and the topology page show the network as nodes and links, computed when
+read, from stored data only.
+
+### How it is built
+
+- `netscanner.neighbors.read_all_neighbors` reads the neighbour view of every
+  device in one `REPEATABLE READ` snapshot, with the same match rules as the
+  device's neighbours section. `netscanner.topology.build` is a pure function
+  of those views and the device list. Nothing is stored and no SNMP query is
+  sent.
+- **Nodes.**
+  - One per managed device.
+  - Unmanaged neighbours are keyed by their LLDP chassis id (subtype and
+    value) or their CDP device id. Several devices reporting the same key
+    are one node, inferred with `topology-same-chassis`.
+  - A neighbour without an identifier is a node of its own.
+  - An entry whose match is a conflict ends on an ambiguous node, never on a
+    managed one.
+  - LLDP and CDP reports are never merged.
+- **Links.** One per adjacency (local interface, remote node, remote port).
+  A link is confirmed when two managed devices report each other and each
+  one's remote port is the other's own local port id (LLDP, subtype
+  included) or interface name (CDP), inferred with
+  `topology-mutual-adjacency`. Otherwise it is seen from one side, flagged
+  `mutual_ports_disagree` when the two report each other with other ports.
+  The adjacency is observed; the identity of the remote end is inferred with
+  the neighbour view's methods.
+- **Staleness.** An element is stale only when everything that supports it
+  is stale. A managed node is stale when its system group is. Stale
+  elements are marked and can be hidden, never removed.
+- **Groups.** At least three unmanaged, non-ambiguous nodes of the same kind
+  hanging from one single managed device. The kind comes from their
+  capabilities: telephone, access point, router, switch, station, other,
+  unknown. Groups are collapsed by default in the page.
+- **Isolated devices.** A managed device with no link is a node marked "no
+  known adjacencies" ("sin adyacencias conocidas"). It means that no device
+  reported an adjacency with it over LLDP or CDP, not that it is
+  disconnected. For example, the lab's `srx-01` discovered alone reports no
+  neighbour, and nobody reports it. Links from MAC or ARP tables (RF-20) are
+  a later change.
+
+### Size and ceiling
+
+The response carries summaries and ids; the full evidence of an entry comes
+from the device's neighbours route.
+- **Estimate:** about 0.3 KB per node and 0.5 KB per link.
+- **The lab:** 11 nodes and 11 links.
+- **Ceiling:** `NETSCANNER_TOPOLOGY_MAX_ELEMENTS` (5000 by default, 100 to
+  50000) bounds nodes plus links. Above it the API answers 422
+  `topology_limit` with the count and the ceiling, never a partial map.
+
+### The page
+
+- **Library.** Cytoscape.js 3.35.0 (MIT), with the built-in `cose` layout,
+  loaded on the topology page only, in its own chunk.
+- **Rendering.** The page turns the API response into map elements with a
+  pure function (`frontend/src/topology/elements.ts`), so the map library
+  never shapes the API.
+- **Legend.** Node types differ by shape and link types by line style, not
+  by colour alone.
+- **Accessibility.** Tables of nodes and links list the same elements as the
+  map and open the same detail panel: they are the keyboard and
+  screen-reader way through the page.
+
+### How it is tested
+
+| Guarantee | Test |
+|-----------|------|
+| Every rule on stored fixtures (merge, ambiguous, self-report, confirmed, one-sided, ports that disagree, CDP, staleness, groups, isolated) | `backend/tests/test_topology.py` |
+| The lab: confirmed `lab-sw-01`/`lab-sw-03`, one-sided links, `lab-ap-01` seen by two switches, the phone group, the stale case after a run without `lab-sw-03`, `srx-01` isolated when alone | `backend/tests/test_discovery_lab.py` |
+| One read of every device equals each device's view | `backend/tests/test_discovery_lab.py` |
+| Route, ceiling, setting, 401 | `backend/tests/test_topology_api.py`, `backend/tests/test_api_routes.py`, `backend/tests/test_auth.py` |
+| Page, legend, panel, groups, stale filter, isolated text, tables, limit, both languages | `frontend/src/topology.test.tsx` |
+| Through the web port in Compose | `scripts/stack_test.py` |
+
+### Hypotheses to verify on real devices
+
+| Id | Hypothesis | How it will be verified |
+|----|------------|-------------------------|
+| T1 | Two devices that report each other advertise as port id the same string their neighbour receives | List mutual reports flagged `mutual_ports_disagree`, per model and firmware |

@@ -12,7 +12,7 @@ The system SHALL read, for one device, every LLDP and CDP neighbour entry it rep
 
 #### Scenario: Neighbours of lab-sw-01
 - **WHEN** the neighbours of `lab-sw-01` are read after the lab run
-- **THEN** five LLDP entries are returned, for `lab-sw-02`, `lab-ap-01`, `srx-01`, `lab-ph-01` and `lab-cam-01`, each with its fields, its source `LLDP-MIB::lldpRemTable`, its query and run identifiers, first and last seen times, staleness and presence
+- **THEN** six LLDP entries are returned, for `lab-sw-02`, `lab-ap-01`, `srx-01`, `lab-ph-01`, `lab-cam-01` and `lab-sw-03`, each with its fields, its source `LLDP-MIB::lldpRemTable`, its query and run identifiers, first and last seen times, staleness and presence
 
 #### Scenario: Stale neighbour
 - **WHEN** a neighbour entry was last confirmed longer ago than the staleness period

@@ -63,6 +63,15 @@ services:
       netscanner-lab:
         ipv4_address: 10.99.0.3
 
+  # Second access switch with LLDP, for the topology (add-topology-view D9).
+  lab-sw-03:
+    <<: *lab-agent
+    volumes:
+      - ./lab/snmpsim/data/lab-sw-03.snmprec:/data/netscanner-lab.snmprec:ro
+    networks:
+      netscanner-lab:
+        ipv4_address: 10.99.0.4
+
 networks:
   netscanner-lab:
     # No route outside: lab agents and the collector only.

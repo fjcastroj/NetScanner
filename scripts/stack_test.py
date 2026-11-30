@@ -13,7 +13,7 @@ The stack runs with the lab override file, as the snmp-lab spec delivers it
 authentication sequence of add-admin-authentication (task 7.1) through the
 web port: the protected routes answer 401, the administrator is created
 with ``--password-stdin``, login, the cross-site check, a lab discovery with
-the three lab devices in the list, logout, and 401 again.
+the four lab devices in the list, logout, and 401 again.
 
 Usage: python scripts/stack_test.py
 """
@@ -53,12 +53,14 @@ LAB_SETTINGS = {
     "max_devices": 256,
     "max_datagrams": 50000,
 }
-LAB_DEVICES = {"10.99.0.13", "10.99.0.2", "10.99.0.3"}
-# lab-sw-01's LLDP neighbours (add-device-neighbors): five, of which srx-01 and
-# lab-sw-02 are in the inventory; the others are lab-ap-01, lab-ph-01 and lab-cam-01.
+LAB_DEVICES = {"10.99.0.13", "10.99.0.2", "10.99.0.3", "10.99.0.4"}
+# lab-sw-01's LLDP neighbours (add-device-neighbors, add-topology-view): six, of which
+# srx-01, lab-sw-02 and lab-sw-03 are in the inventory; the others are lab-ap-01,
+# lab-ph-01 and lab-cam-01.
 LAB_SW1 = "10.99.0.2"
-LAB_SW1_NEIGHBOURS = 5
-LAB_LINKED = ("10.99.0.13", "10.99.0.3")
+LAB_SW3 = "10.99.0.4"  # add-topology-view: confirmed link with lab-sw-01, four phones
+LAB_SW1_NEIGHBOURS = 6
+LAB_LINKED = ("10.99.0.13", "10.99.0.3", "10.99.0.4")
 # lab-ph-01's chassis id has subtype networkAddress (fix-lldp-binary-identifiers).
 LAB_PHONE_CHASSIS = "10.99.0.9"
 STACK_ADMIN = "stack-admin"
@@ -396,6 +398,7 @@ PROTECTED = (
     ("POST", "/api/runs", None),
     ("GET", "/api/devices", None),
     ("GET", "/api/devices/1/neighbors", None),
+    ("GET", "/api/topology", None),
     ("GET", "/api/auth/session", None),
 )
 
@@ -472,8 +475,9 @@ def authenticated_lab_discovery(stack: Stack) -> None:
     status, devices = stack.api("GET", "/api/devices")
     addresses = {d.get("management_address") for d in devices.get("items", [])}
     check(
-        status == 200 and devices.get("total") == 3 and addresses == LAB_DEVICES,
-        "the device list returns the three lab devices",
+        status == 200 and devices.get("total") == len(LAB_DEVICES) and addresses == LAB_DEVICES,
+        f"the device list returns the four lab devices (total {devices.get('total')},"
+        f" management addresses {sorted(str(a) for a in addresses)})",
     )
     summary = (run.get("report") or {}).get("summary") or {}
     print(
@@ -484,6 +488,7 @@ def authenticated_lab_discovery(stack: Stack) -> None:
     )
     device_ids = {d["management_address"]: d["id"] for d in devices["items"]}
     lab_neighbours(stack, device_ids)
+    lab_topology(stack, device_ids)
     lab_polling(stack, device_ids)
 
     step("logout")
@@ -518,7 +523,7 @@ def lab_neighbours(stack: Stack, device_ids: dict[str, int]) -> None:
     check(len(items) == LAB_SW1_NEIGHBOURS, f"lab-sw-01 has {len(items)} LLDP neighbours")
     linked = sorted(i for ids in linked_neighbours(body).values() for i in ids)
     expected = sorted(device_ids[a] for a in LAB_LINKED)
-    check(linked == expected, "srx-01 and lab-sw-02 are its linked neighbours")
+    check(linked == expected, "srx-01, lab-sw-02 and lab-sw-03 are its linked neighbours")
     chassis = neighbour_chassis(body, "lab-ph-01")
     check(
         chassis == (LAB_PHONE_CHASSIS, "networkAddress"),
@@ -535,6 +540,51 @@ def neighbour_chassis(body: dict, name: str) -> tuple[object, object] | None:
             value = (fields.get("remote_chassis_id") or {}).get("value")
             return value, item.get("chassis_subtype_name")
     return None
+
+
+def topology_summary(body: dict) -> dict[str, object]:
+    """What the stack test checks of GET /api/topology: managed devices, the
+    confirmed links as pairs of device ids, and the groups as (device, kind, size)."""
+    nodes = body.get("nodes", [])
+    devices = {n["id"]: n.get("device_id") for n in nodes if n.get("kind") == "managed"}
+    confirmed = sorted(
+        sorted(devices.get(end["node"]) for end in link.get("ends", []))
+        for link in body.get("links", [])
+        if link.get("class") == "confirmed"
+    )
+    groups = sorted(
+        (g.get("device_id"), g.get("kind"), len(g.get("members", [])))
+        for g in body.get("groups", [])
+    )
+    isolated = sorted(n.get("device_id") for n in nodes if n.get("isolated"))
+    return {
+        "managed": sorted(devices.values()),
+        "confirmed": confirmed,
+        "groups": groups,
+        "isolated": isolated,
+    }
+
+
+def lab_topology(stack: Stack, device_ids: dict[str, int]) -> None:
+    """add-topology-view 6.1: the topology of the lab through the web port."""
+    step("topology of the lab")
+    status, body = stack.api("GET", "/api/topology")
+    check(status == 200, "topology read")
+    summary = topology_summary(body)
+    check(
+        summary["managed"] == sorted(device_ids[a] for a in LAB_DEVICES),
+        f"the four lab devices are managed nodes: {summary['managed']}",
+    )
+    sw1, sw3 = device_ids[LAB_SW1], device_ids[LAB_SW3]
+    check(
+        summary["confirmed"] == [sorted([sw1, sw3])],
+        f"one confirmed link, lab-sw-01 to lab-sw-03: {summary['confirmed']}",
+    )
+    check(
+        summary["groups"] == [(sw3, "telephone", 4)],
+        f"one group of four phones on lab-sw-03: {summary['groups']}",
+    )
+    check(summary["isolated"] == [], "no lab device is isolated after the full run")
 
 
 def lab_polling(stack: Stack, device_ids: dict[str, int]) -> None:

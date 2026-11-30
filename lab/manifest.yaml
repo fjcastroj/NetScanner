@@ -107,6 +107,29 @@ devices:
         unit: octets
         wrap: true
 
+  - label: lab-sw-03
+    origin: synthetic
+    data: snmpsim/data/lab-sw-03.snmprec
+    generator: generate_synthetic.py
+    management_address: 10.99.0.4
+    models: >-
+      Juniper-like access switch (sysObjectID of an EX2300) with LLDP only, for the topology
+      (add-topology-view): reports lab-sw-01 back with coherent ports (a confirmed link),
+      lab-ap-01 with the chassis id lab-sw-01 also sees, and four phones lab-ph-02 to lab-ph-05
+      (capabilities bridge and telephone, no management address); no FDB and no IP-MAC table
+    derived_values: []
+    synthetic_variation:
+      - object: sysUpTime, so that restarting the container is seen as an agent restart
+        oid: 1.3.6.1.2.1.1.3.0
+        module: numeric
+        rate: 100
+        unit: hundredths of a second
+        wrap: false
+    synthetic_objects:
+      - object: ifCounterDiscontinuityTime of every interface, value 0
+        oid: 1.3.6.1.2.1.31.1.1.1.19
+        note: written by the same interface generator as lab-sw-01's; no interface of lab-sw-03 is polled in the lab
+
 unanswered:
   - address: 10.99.0.9
     note: in the lab range; no agent answers there; listed in lab-sw-01's IP-MAC table and advertised over LLDP by lab-ph-01 (seen from lab-sw-01), as its management address and inside its chassis id of subtype networkAddress (invented)

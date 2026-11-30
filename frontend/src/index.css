@@ -460,3 +460,105 @@ table.neighbors tr.stale td {
   margin: 0.25rem 0 0;
   padding-left: 1rem;
 }
+
+/* Topology page (add-topology-view D8) */
+.topology-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.topology-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .topology-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.topology-map {
+  height: 560px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.topology-panel {
+  max-height: 560px;
+  overflow-y: auto;
+}
+
+.topology-legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend-node,
+.legend-line {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.legend-node {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #374151;
+}
+
+.legend-managed {
+  background: #2563eb;
+  border-radius: 3px;
+}
+
+.legend-unmanaged {
+  background: #9ca3af;
+  border-radius: 50%;
+}
+
+.legend-ambiguous {
+  background: #f59e0b;
+  transform: rotate(45deg);
+}
+
+.legend-group {
+  background: #a78bfa;
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+}
+
+.legend-isolated {
+  background: #2563eb;
+  border: 2px dashed #dc2626;
+}
+
+.legend-stale {
+  background: #2563eb;
+  opacity: 0.45;
+}
+
+.legend-line {
+  width: 28px;
+  border-top: 2px solid #4b5563;
+}
+
+.legend-confirmed {
+  border-top: 3px solid #15803d;
+}
+
+.legend-one_sided {
+  border-top-style: dashed;
+}
+
+.legend-disagree {
+  border-top: 2px dotted #b45309;
+}

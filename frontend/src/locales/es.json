@@ -8,7 +8,8 @@
     "settings": "Configuración",
     "discovery": "Descubrimiento",
     "devices": "Dispositivos",
-    "monitoring": "Monitorización"
+    "monitoring": "Monitorización",
+    "topology": "Topología"
   },
   "language": {
     "label": "Idioma",
@@ -356,6 +357,102 @@
       "partial": "respuesta parcial",
       "error": "error",
       "never": "nunca consultada"
+    }
+  },
+  "topology": {
+    "title": "Topología",
+    "controls": "Controles de la topología",
+    "hide_stale": "Ocultar elementos obsoletos",
+    "expand_all": "Desplegar todos los grupos",
+    "collapse_all": "Plegar todos los grupos",
+    "zoom_in": "Acercar",
+    "zoom_out": "Alejar",
+    "fit": "Ajustar a la pantalla",
+    "map_label": "Mapa de topología: {{nodes}} nodos, {{links}} enlaces y {{groups}} grupos. Las tablas de debajo muestran los mismos elementos.",
+    "legend": "Leyenda",
+    "legend_node": {
+      "managed": "dispositivo gestionado",
+      "unmanaged": "vecino que no está en el inventario",
+      "ambiguous": "identidad ambigua",
+      "group": "grupo plegado",
+      "isolated": "dispositivo gestionado sin adyacencias conocidas (borde discontinuo)"
+    },
+    "legend_link": {
+      "confirmed": "confirmado: los dos extremos se anuncian mutuamente (línea gruesa continua)",
+      "one_sided": "visto desde un lado (línea discontinua)",
+      "disagree": "anuncio mutuo con puertos distintos (línea punteada)"
+    },
+    "legend_stale": "atenuado: obsoleto",
+    "isolated": "sin adyacencias conocidas",
+    "isolated_explanation": "Ningún equipo ha anunciado una adyacencia con él por LLDP o CDP. No significa que esté desconectado: puede que no emita LLDP (un cortafuegos, por ejemplo), que sus vecinos no estén en el inventario o que sus tablas de vecinos no hayan respondido. No se muestran enlaces deducidos de tablas MAC o ARP.",
+    "ambiguous_label": "{{name}} (ambiguo)",
+    "ambiguous_explanation": "Su identidad apunta a varios dispositivos, así que no se enlaza con ninguno.",
+    "group_label": "{{kind}} ({{count}})",
+    "group_of": "Colgados de {{device}}",
+    "expand_group": "Desplegar grupo",
+    "collapse_group": "Plegar grupo",
+    "select": "Ver detalle",
+    "select_hint": "Selecciona un nodo o un enlace en el mapa o en las tablas para ver su detalle.",
+    "open_device": "Abrir el detalle del dispositivo",
+    "management_address": "Dirección de gestión",
+    "neighbor_tables": "Tablas de vecinos",
+    "table": {
+      "lldp": "tabla remota LLDP",
+      "lldp_man_addr": "direcciones de gestión LLDP",
+      "cdp": "caché CDP"
+    },
+    "role": "Tipo",
+    "names": "Nombres anunciados",
+    "identity": "Identidad",
+    "single_report": "anunciado por una sola entrada",
+    "links_of_node": "Enlaces ({{count}})",
+    "adjacency": "Adyacencia",
+    "adjacency_explanation": "leída de los equipos que la anuncian",
+    "confirmation": "Confirmación",
+    "entries": "Anunciado por",
+    "show_evidence": "evidencia en el detalle del dispositivo",
+    "disagree_explanation": "Los dos equipos se anuncian mutuamente, pero con puertos distintos: revisa el cableado o la asociación de puertos.",
+    "limit": "La topología tiene {{count}} elementos, más que el límite de {{max}}. Pide al administrador que aumente NETSCANNER_TOPOLOGY_MAX_ELEMENTS.",
+    "nodes_table": "Nodos ({{count}})",
+    "links_table": "Enlaces ({{count}})",
+    "col": {
+      "name": "Nombre",
+      "kind": "Tipo",
+      "state": "Estado",
+      "detail": "Detalle",
+      "ends": "Extremos",
+      "class": "Clase"
+    },
+    "node_kind": {
+      "managed": "dispositivo gestionado",
+      "unmanaged": "vecino que no está en el inventario",
+      "ambiguous": "identidad ambigua",
+      "group": "grupo"
+    },
+    "kind": {
+      "telephone": "Teléfonos",
+      "wlan_access_point": "Puntos de acceso",
+      "router": "Routers",
+      "switch": "Switches",
+      "station": "Estaciones",
+      "other": "Otros",
+      "unknown": "Desconocidos"
+    },
+    "link_class": {
+      "confirmed": "Enlace confirmado",
+      "one_sided": "Visto desde un lado"
+    },
+    "identity_status": {
+      "linked": "dispositivo del inventario",
+      "conflict": "ambigua",
+      "not_in_inventory": "no está en el inventario"
+    },
+    "method": {
+      "neighbor-chassis-id": "mismo identificador de chasis",
+      "neighbor-management-address": "dirección de gestión conocida",
+      "neighbor-chassis-address": "identificador de chasis que es una dirección conocida",
+      "topology-same-chassis": "mismo identificador de chasis anunciado por varios equipos",
+      "topology-mutual-adjacency": "los dos extremos se anuncian con puertos coherentes"
     }
   }
 }
