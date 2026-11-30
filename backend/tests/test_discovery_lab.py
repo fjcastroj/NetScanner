@@ -383,6 +383,14 @@ async def test_neighbour_view_after_the_lab_run(lab: Lab) -> None:
     assert cam.man_addresses == []
     assert cam.candidacy is not None and cam.candidacy.reason == "no_management_address"
 
+    # Remote system description, stored from lldpRemSysDesc of the same query.
+    descriptions = {name: item.record.groups["entry"].values for name, item in n.items()}
+    assert descriptions["lab-cam-01"]["remote_sys_desc"] == "lab-cam-01, synthetic lab device"
+    assert descriptions["lab-dev-01"]["remote_sys_desc"].startswith(
+        "Juniper Networks, Inc. srx1500"
+    )
+    assert descriptions["lab-sw-02"]["remote_port_desc"] == "port1"
+
     # srx-01: no neighbours, and its remote table answered empty.
     srx_view = await device_neighbors(store, found[SRX]["device_id"])
     assert srx_view.items == []

@@ -188,6 +188,7 @@ class NeighborRow(_Row):
     remote_port_id: Name | None = None
     remote_sys_name: Name | None = None
     remote_port_desc: Text | None = None
+    remote_sys_desc: Text | None = None
     remote_capabilities: Name | None = None
     # CDP only: the address columns of the same cache row (add-device-neighbors D5).
     man_addresses: list[IPvAnyAddress] | None = None

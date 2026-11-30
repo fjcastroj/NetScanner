@@ -340,11 +340,36 @@ and `en.json`. The existing locale test enforces that both files have them.
   using its own Compose project name and lab data. It never touches the
   developer's running stack.
 
+### D12. Remote system description stored (migration 0007) — Decision
+Added during implementation, after groups 1 to 4 had been approved. The
+request asked to show the remote system's name and description. Discovery
+walks every column of `lldpRemTable`, `lldpRemSysDesc` included, but
+`neighbor_entries` had no column for it: only the remote *port*
+description (`lldpRemPortDesc`) was stored. This was found while building
+the web section. The author chose to add the column in this change rather
+than defer it.
+- Migration `0007` adds `remote_sys_desc` (1024 characters, like
+  `remote_port_desc`) to the `entry` group. `remote_rows` maps
+  `lldpRemSysDesc` to it, from the same query, so no query is added.
+- Rows stored before the migration get a "never retrieved" carried entry
+  for the new field. The group invariant would otherwise read the new
+  `NULL` as a confirmed absence. The next `lldpRemTable` query of the
+  device fills it.
+- CDP has no system description column (`cdpCacheVersion` is the software
+  version text, a different datum), so CDP entries leave it unknown.
+- Data minimisation: the field is the neighbour's own `sysDescr`
+  equivalent. `devices.sys_descr` is already stored for queried devices, so
+  this adds no new kind of datum. It is shown only to the administrator.
+
+Alternatives: leave it for a later change and show only the port
+description (discarded by the author); reuse `remote_port_desc` (discarded:
+a different datum, which the provenance would misdescribe).
+
 ## Data model and security impact
 
-- **No migration.** The CDP management addresses and the confirmed absence
-  use the existing `man_addr` columns. The registry gains
-  `cdpCacheTable` as a `man_addr` source, the two match methods and the two
+- **One migration, `0007` (D12):** `neighbor_entries.remote_sys_desc`. The
+  CDP management addresses and the confirmed absence use the existing
+  `man_addr` columns. The registry gains the two match methods and the two
   capability decodings.
 - **No new index.** The lookups use `devices` by chassis,
   `device_addresses` by address and `run_devices` by target address, and

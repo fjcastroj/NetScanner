@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: RF-05 RF-29 Neighbour entries of a device
-The system SHALL read, for one device, every LLDP and CDP neighbour entry it reported, stale ones included, without sending any SNMP query. Each entry SHALL carry its protocol, local port number, remote chassis identifier and subtype, remote port identifier and subtype, remote system name, remote description, advertised capabilities and advertised management addresses, each group with its origin, method, source table, query, run, first and last seen times, age, staleness and presence.
+The system SHALL read, for one device, every LLDP and CDP neighbour entry it reported, stale ones included, without sending any SNMP query. Each entry SHALL carry its protocol, local port number, remote chassis identifier and subtype, remote port identifier and subtype, remote port description, remote system name and description, advertised capabilities and advertised management addresses, each group with its origin, method, source table, query, run, first and last seen times, age, staleness and presence.
 
 #### Scenario: Neighbours of lab-sw-01
 - **WHEN** the neighbours of `lab-sw-01` are read after the lab run

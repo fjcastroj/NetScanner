@@ -113,8 +113,12 @@ the first record of an address, so the run report stays the same.
 
 ## Impact
 
-- No migration. The CDP management addresses use the existing `man_addr`
-  group of `neighbor_entries`.
+- Migration `0007`: the column `neighbor_entries.remote_sys_desc`, so that
+  the remote system description that discovery already walks
+  (`lldpRemSysDesc`) is stored. This was added during implementation,
+  because the description was walked but not stored (design D12). The CDP
+  management addresses use the existing `man_addr` group of
+  `neighbor_entries`.
 - Backend: a new reading module for neighbours, the matching and candidacy
   rules, capability decoding per protocol (LLDP in the generic mapping, CDP
   in `discovery/cdp.py`), small changes in `store_neighbors`,

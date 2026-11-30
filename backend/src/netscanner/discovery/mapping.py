@@ -281,6 +281,7 @@ def remote_rows(result: TableResult) -> Iterator[dict[str, Any]]:
                 "lldpRemPortIdSubtype": ("remote_port_id_subtype", _same),
                 "lldpRemSysName": ("remote_sys_name", text),
                 "lldpRemPortDesc": ("remote_port_desc", text),
+                "lldpRemSysDesc": ("remote_sys_desc", text),
                 "lldpRemSysCapEnabled": ("remote_capabilities", hexstr),
             },
         )

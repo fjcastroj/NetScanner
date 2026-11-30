@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Neighbour entries
-The system SHALL store each LLDP or CDP neighbour entry reported by a device as observed, with protocol, local port, remote chassis and port identifiers with their subtypes, remote system name, remote port description and capabilities, and the advertised management addresses as a separate group. LLDP management addresses SHALL come from `lldpRemManAddrTable`, and CDP management addresses from the address columns of the same `cdpCacheTable` query that gave the entry, with no further query. The absence of management addresses SHALL be recorded as a confirmed absence only when a complete query confirms that the entry advertises none; otherwise the addresses not retrieved SHALL stay unknown.
+The system SHALL store each LLDP or CDP neighbour entry reported by a device as observed, with protocol, local port, remote chassis and port identifiers with their subtypes, remote system name and description, remote port description and capabilities, and the advertised management addresses as a separate group. The remote system description of an LLDP entry SHALL come from `lldpRemSysDesc` of the same `lldpRemTable` query; CDP has no such column and leaves it unknown. LLDP management addresses SHALL come from `lldpRemManAddrTable`, and CDP management addresses from the address columns of the same `cdpCacheTable` query that gave the entry, with no further query. The absence of management addresses SHALL be recorded as a confirmed absence only when a complete query confirms that the entry advertises none; otherwise the addresses not retrieved SHALL stay unknown.
 
 #### Scenario: Neighbour seen from one side only
 - **WHEN** lab-sw-01 reports lab-sw-02 as a neighbour but lab-sw-02 does not report lab-sw-01
@@ -50,3 +50,11 @@ The system SHALL store each LLDP or CDP neighbour entry reported by a device as 
 #### Scenario: CDP cache not answered
 - **WHEN** the `cdpCacheTable` query has no response, is `not_available` or is `empty`
 - **THEN** no CDP entry or management address group is created or changed
+
+#### Scenario: Remote system description
+- **WHEN** `lab-sw-01`'s `lldpRemTable` is stored after the lab run
+- **THEN** the entry of `lab-cam-01` holds the remote system description `lab-cam-01, synthetic lab device` from `lldpRemSysDesc`, in the `entry` group with the same query as the other remote fields
+
+#### Scenario: Entry stored before the description was kept
+- **WHEN** an entry stored before migration 0007 is read after it
+- **THEN** its remote system description is reported as unknown (never retrieved), not as absent, until the next `lldpRemTable` query of its device
