@@ -25,11 +25,11 @@
 
 ## 5. Web
 
-- [ ] 5.1 Add `cytoscape` at exactly `3.35.0` to `package.json` and the lock file, imported dynamically by the topology page only. Check the separate chunk in the build output.
-- [ ] 5.2 `toElements(topology, {hideStale, expanded})`: node and link classes, groups collapsed by default and expanded, stale elements hidden or marked. Unit tests.
-- [ ] 5.3 Topology page (D8): route and navigation entry, controls (stale filter, expand and collapse all, zoom and fit), map with `role="img"` and a label with the counts, legend by shape and line style, detail panel for every element type with a link to the device detail and "show evidence" from the neighbour view, and a table of nodes and links synchronised with the map.
-- [ ] 5.4 Keys in `es.json` and `en.json` for every text, kind, class, state and method. The locale test passes.
-- [ ] 5.5 Vitest, with `cytoscape` mocked: an isolated managed node with "sin adyacencias conocidas" / "no known adjacencies" on the map, in the table and in its panel; confirmed and one-sided styles, managed node panel with its link, link panel, collapsed group and expansion, stale filter on the map and the table, keyboard focus order of the controls and table selection, the `topology_limit` message, and a language switch.
+- [x] 5.1 Add `cytoscape` at exactly `3.35.0` to `package.json` and the lock file, imported dynamically by the topology page only. Check the separate chunk in the build output. Done: one package, no dependencies; the build emits `cytoscape.esm-*.js` (441.7 kB, 139.7 kB gzip) apart from the main chunk.
+- [x] 5.2 `toElements(topology, {hideStale, expanded})`: node and link classes, groups collapsed by default and expanded, stale elements hidden or marked. Unit tests.
+- [x] 5.3 Topology page (D8): route and navigation entry, controls (stale filter, expand and collapse all, zoom and fit), map with `role="img"` and a label with the counts, legend by shape and line style, detail panel for every element type with a link to the device detail, and a table of nodes and links synchronised with the map. "Show evidence" is a link from each supporting entry to the detail page of the device that reported it, whose neighbours section already shows the full evidence, rather than a second copy of that view in the panel.
+- [x] 5.4 Keys in `es.json` and `en.json` for every text, kind, class, state and method. The locale test passes.
+- [x] 5.5 Vitest, with `cytoscape` mocked: an isolated managed node with "sin adyacencias conocidas" / "no known adjacencies" on the map, in the table and in its panel; confirmed and one-sided styles, managed node panel with its link, link panel, collapsed group and expansion, stale filter on the map and the table, keyboard focus order of the controls and table selection, the `topology_limit` message, and a language switch.
 
 ## 6. Stack test, documentation and final checks
 

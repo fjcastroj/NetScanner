@@ -8,7 +8,8 @@
     "settings": "Settings",
     "discovery": "Discovery",
     "devices": "Devices",
-    "monitoring": "Monitoring"
+    "monitoring": "Monitoring",
+    "topology": "Topology"
   },
   "language": {
     "label": "Language",
@@ -356,6 +357,102 @@
       "partial": "partial answer",
       "error": "error",
       "never": "never queried"
+    }
+  },
+  "topology": {
+    "title": "Topology",
+    "controls": "Topology controls",
+    "hide_stale": "Hide stale elements",
+    "expand_all": "Expand all groups",
+    "collapse_all": "Collapse all groups",
+    "zoom_in": "Zoom in",
+    "zoom_out": "Zoom out",
+    "fit": "Fit to screen",
+    "map_label": "Topology map: {{nodes}} nodes, {{links}} links and {{groups}} groups. The tables below list the same elements.",
+    "legend": "Legend",
+    "legend_node": {
+      "managed": "managed device",
+      "unmanaged": "neighbour not in the inventory",
+      "ambiguous": "ambiguous identity",
+      "group": "collapsed group",
+      "isolated": "managed device with no known adjacencies (dashed border)"
+    },
+    "legend_link": {
+      "confirmed": "confirmed: both ends report each other (thick solid line)",
+      "one_sided": "seen from one side (dashed line)",
+      "disagree": "mutual report with different ports (dotted line)"
+    },
+    "legend_stale": "faded: stale",
+    "isolated": "no known adjacencies",
+    "isolated_explanation": "No device has reported an adjacency with it over LLDP or CDP. This does not mean it is disconnected: it may not send LLDP (a firewall, for example), its neighbours may not be in the inventory, or its neighbour tables may not have answered. Links inferred from MAC or ARP tables are not shown.",
+    "ambiguous_label": "{{name}} (ambiguous)",
+    "ambiguous_explanation": "Its identity points to several devices, so it is not linked to any of them.",
+    "group_label": "{{kind}} ({{count}})",
+    "group_of": "Hanging from {{device}}",
+    "expand_group": "Expand group",
+    "collapse_group": "Collapse group",
+    "select": "Show detail",
+    "select_hint": "Select a node or a link on the map or in the tables to see its detail.",
+    "open_device": "Open the device detail",
+    "management_address": "Management address",
+    "neighbor_tables": "Neighbour tables",
+    "table": {
+      "lldp": "LLDP remote table",
+      "lldp_man_addr": "LLDP management addresses",
+      "cdp": "CDP cache"
+    },
+    "role": "Kind",
+    "names": "Reported names",
+    "identity": "Identity",
+    "single_report": "reported by one entry",
+    "links_of_node": "Links ({{count}})",
+    "adjacency": "Adjacency",
+    "adjacency_explanation": "read from the devices that report it",
+    "confirmation": "Confirmation",
+    "entries": "Reported by",
+    "show_evidence": "evidence in the device detail",
+    "disagree_explanation": "The two devices report each other, but with different ports: check the cabling or the port mapping.",
+    "limit": "The topology has {{count}} elements, more than the limit of {{max}}. Ask the administrator to raise NETSCANNER_TOPOLOGY_MAX_ELEMENTS.",
+    "nodes_table": "Nodes ({{count}})",
+    "links_table": "Links ({{count}})",
+    "col": {
+      "name": "Name",
+      "kind": "Kind",
+      "state": "State",
+      "detail": "Detail",
+      "ends": "Ends",
+      "class": "Class"
+    },
+    "node_kind": {
+      "managed": "managed device",
+      "unmanaged": "neighbour not in the inventory",
+      "ambiguous": "ambiguous identity",
+      "group": "group"
+    },
+    "kind": {
+      "telephone": "Phones",
+      "wlan_access_point": "Access points",
+      "router": "Routers",
+      "switch": "Switches",
+      "station": "Stations",
+      "other": "Other",
+      "unknown": "Unknown"
+    },
+    "link_class": {
+      "confirmed": "Confirmed link",
+      "one_sided": "Seen from one side"
+    },
+    "identity_status": {
+      "linked": "device of the inventory",
+      "conflict": "ambiguous",
+      "not_in_inventory": "not in the inventory"
+    },
+    "method": {
+      "neighbor-chassis-id": "same chassis id",
+      "neighbor-management-address": "known management address",
+      "neighbor-chassis-address": "chassis id that is a known address",
+      "topology-same-chassis": "same chassis id reported by several devices",
+      "topology-mutual-adjacency": "both ends report each other with coherent ports"
     }
   }
 }

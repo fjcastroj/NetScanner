@@ -32,12 +32,21 @@ export class ApiError extends Error {
   readonly status: number
   readonly problems: Problem[]
   readonly retryAfter: number | null
+  // Numbers a 422 answer may add next to its problems, such as the count and
+  // the ceiling of topology_limit (add-topology-view D6).
+  readonly numbers: Record<string, number>
 
-  constructor(status: number, problems: Problem[] = [], retryAfter: number | null = null) {
+  constructor(
+    status: number,
+    problems: Problem[] = [],
+    retryAfter: number | null = null,
+    numbers: Record<string, number> = {},
+  ) {
     super(`API error ${status}`)
     this.status = status
     this.problems = problems
     this.retryAfter = retryAfter
+    this.numbers = numbers
   }
 }
 
@@ -58,13 +67,19 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (!response.ok) {
     let problems: Problem[] = []
+    const numbers: Record<string, number> = {}
     if (response.status === 422) {
       try {
-        const detail = ((await response.json()) as { detail?: unknown }).detail
+        const body = (await response.json()) as Record<string, unknown>
+        const detail = body.detail
         if (Array.isArray(detail)) {
           problems = detail
             .filter((p): p is Problem => typeof p?.field === 'string' && typeof p?.reason === 'string')
             .map(({ field, reason }) => ({ field, reason }))
+        }
+        // Only numbers are kept: no text of the body reaches the screen.
+        for (const [key, value] of Object.entries(body)) {
+          if (typeof value === 'number' && Number.isFinite(value)) numbers[key] = value
         }
       } catch {
         // an unreadable body is reported by status only
@@ -74,7 +89,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       unauthorizedListeners.forEach((listener) => listener())
     }
     const retry = Number(response.headers.get('Retry-After'))
-    throw new ApiError(response.status, problems, response.status === 429 && retry > 0 ? retry : null)
+    throw new ApiError(response.status, problems, response.status === 429 && retry > 0 ? retry : null, numbers)
   }
   return (await response.json()) as T
 }
@@ -307,6 +322,72 @@ export type DeviceNeighbors = {
   device_id: number
   tables: Record<string, NeighborTable | null>
   items: NeighborItem[]
+}
+
+// --- Topology (add-topology-view D6) ------------------------------------------
+
+export type TopologyNodeKind = 'managed' | 'unmanaged' | 'ambiguous'
+
+export type TopologyEntry = {
+  id: number
+  device_id: number
+  protocol: 'lldp' | 'cdp'
+  last_seen_at: string | null
+  stale: boolean
+  presence: string | null
+}
+
+export type TopologyNode = {
+  id: string
+  kind: TopologyNodeKind
+  device_id: number | null
+  name: string | null
+  names: string[]
+  management_address: string | null
+  role: string | null
+  stale: boolean
+  last_seen_at: string | null
+  isolated: boolean
+  neighbor_tables: Record<string, string | null>
+  identity: { origin: string; method: string; version: number; evidence: unknown } | null
+  candidates: { device_id: number; name: string | null; methods: { method: string; version: number }[] }[]
+  entry_ids: number[]
+  self_reports: number[]
+  group: string | null
+}
+
+export type TopologyEnd = {
+  node: string
+  interface_id: number | null
+  if_name: string | null
+  port_id: string | null
+  port_subtype: string | null
+  local_port_num: number | null
+  local_failure: string | null
+}
+
+export type TopologyLink = {
+  id: string
+  class: 'confirmed' | 'one_sided'
+  ends: [TopologyEnd, TopologyEnd]
+  entries: TopologyEntry[]
+  identity: { end: number; origin: string | null; status: string; methods: { method: string; version: number }[] }[]
+  methods: string[]
+  mutual_ports_disagree: boolean
+  stale: boolean
+  origin: string
+}
+
+export type TopologyGroup = { id: string; device_id: number; kind: string; members: string[]; stale: boolean }
+
+export type Topology = {
+  generated_at: string
+  stale_after_seconds: number
+  counts: { nodes: number; links: number; groups: number }
+  max_elements: number
+  nodes: TopologyNode[]
+  links: TopologyLink[]
+  groups: TopologyGroup[]
 }
 
 export type Status = { authentication: boolean; admin_exists: boolean }

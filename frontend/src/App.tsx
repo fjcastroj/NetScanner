@@ -21,6 +21,7 @@ import { DiscoveryPage } from './pages/DiscoveryPage'
 import { LoginPage } from './pages/LoginPage'
 import { MonitoringPage } from './pages/MonitoringPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { TopologyPage } from './pages/TopologyPage'
 import { useApiStatus } from './useApiStatus'
 
 function LanguageSelector() {
@@ -74,6 +75,7 @@ const PAGES = [
   ['/discovery', 'nav.discovery'],
   ['/devices', 'nav.devices'],
   ['/monitoring', 'nav.monitoring'],
+  ['/topology', 'nav.topology'],
 ] as const
 
 export function Layout() {
@@ -136,6 +138,7 @@ function AppRouteTable() {
         <Route path="devices" element={<DevicesPage />} />
         <Route path="devices/:id" element={<DevicePage />} />
         <Route path="monitoring" element={<MonitoringPage />} />
+        <Route path="topology" element={<TopologyPage />} />
         <Route path="*" element={<Navigate to="/discovery" replace />} />
       </Route>
     </Routes>
