@@ -184,14 +184,16 @@ async def test_ip_mac_following_with_small_timeout(lab: Lab) -> None:
     elapsed = time.monotonic() - started
     assert run.status == "completed"
     found = await run.by_address()
-    assert found[SW2]["device_id"] and found[SW2]["reached_via"] == "lldp"  # LLDP comes first
-    assert found[SRX]["device_id"] and found[SRX]["reached_via"] == "ip-mac"
+    # LLDP candidates come before IP-MAC ones, and since add-device-neighbors
+    # lab-sw-01 also advertises srx-01 and the silent address over LLDP: the
+    # three lab addresses of its IP-MAC table are first recorded through LLDP.
+    # IP-MAC following is still exercised by srx-01's own entries at depth 2.
+    assert found[SW2]["device_id"] and found[SW2]["reached_via"] == "lldp"
+    assert found[SRX]["device_id"] and found[SRX]["reached_via"] == "lldp"
     assert (
         found[SRX]["depth"] == 1 and found[SRX]["found_from_device_id"] == found[SW1]["device_id"]
     )
-    assert (
-        found[SILENT]["skip_reason"] == "no_response" and found[SILENT]["reached_via"] == "ip-mac"
-    )
+    assert found[SILENT]["skip_reason"] == "no_response" and found[SILENT]["reached_via"] == "lldp"
     assert found[EXTERNAL]["skip_reason"] == "out_of_scope"
     # srx-01's IP-MAC entries are candidates at depth 2 and none is queried: those in
     # the lab range are all srx-01's own addresses (already_known); the others are
@@ -199,6 +201,7 @@ async def test_ip_mac_following_with_small_timeout(lab: Lab) -> None:
     devices = await run.devices()
     from_srx = [d for d in devices if d["found_from_device_id"] == found[SRX]["device_id"]]
     assert from_srx and all(d["depth"] == 2 and d["first_query_id"] is None for d in from_srx)
+    assert {d["reached_via"] for d in from_srx} == {"ip-mac"}
     lab_range = [d for d in from_srx if d["target_address"].startswith("10.99.0.")]
     assert lab_range and {d["skip_reason"] for d in lab_range} == {"already_known"}
     assert {d["skip_reason"] for d in from_srx} == {"already_known", "out_of_scope"}

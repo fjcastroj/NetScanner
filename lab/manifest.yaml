@@ -47,6 +47,18 @@ devices:
       - values: srx-01 MAC address in the ipNetToPhysicalTable entry for 10.99.0.13
         from: srx-01
         source: ifPhysAddress of the interface holding its management address
+      - values: LLDP neighbour on ge-0/0/23, chassis id subtype and chassis id
+        from: srx-01
+        source: lldpLocChassisIdSubtype and lldpLocChassisId
+      - values: LLDP neighbour on ge-0/0/23, system name and system description
+        from: srx-01
+        source: lldpLocSysName and lldpLocSysDesc
+      - values: LLDP neighbour on ge-0/0/23, port id (subtype interfaceName)
+        from: srx-01
+        source: ifName of the interface holding its management address
+      - values: LLDP neighbour on ge-0/0/23, management address 10.99.0.13
+        from: srx-01
+        source: its management address (see srx-01 above)
     synthetic_variation:
       - object: sysUpTime, so that restarting the container is seen as an agent restart
         oid: 1.3.6.1.2.1.1.3.0
@@ -97,7 +109,7 @@ devices:
 
 unanswered:
   - address: 10.99.0.9
-    note: in the lab range; no agent answers there; listed in lab-sw-01's IP-MAC table
+    note: in the lab range; no agent answers there; listed in lab-sw-01's IP-MAC table and advertised over LLDP by lab-ph-01 (seen from lab-sw-01)
 
 external:
   - address: 203.0.113.10

@@ -70,20 +70,42 @@ class Host:
 
 
 @dataclass(frozen=True)
+class SrxLldp:
+    """srx-01's own LLDP identity, advertised as lab-sw-01's uplink neighbour."""
+
+    chassis_subtype: int
+    chassis_id: str  # hex digits, as in the capture
+    sys_name: str
+    sys_desc: str
+    port_id: str  # ifName of the interface holding the management address
+
+
+@dataclass(frozen=True)
 class Srx:
     management_address: str
     mac: str
     hosts_by_interface: dict[int, list[Host]]
+    lldp: SrxLldp
+
+
+LLDP_LOC = "1.0.8802.1.1.2.1.3"
+IF_NAME = "1.3.6.1.2.1.31.1.1.1.1."
 
 
 def read_srx(path: Path) -> Srx:
     own: list[str] = []
     if_index_of: dict[str, int] = {}
     phys: dict[int, str] = {}
+    names: dict[int, str] = {}
+    local: dict[str, str] = {}
     hosts: dict[int, list[Host]] = defaultdict(list)
     for line in path.read_text(encoding="utf-8").splitlines():
         oid, _tag, value = line.split("|", 2)
-        if oid.startswith("1.3.6.1.2.1.4.20.1.1."):
+        if oid in (f"{LLDP_LOC}.1.0", f"{LLDP_LOC}.2.0", f"{LLDP_LOC}.3.0", f"{LLDP_LOC}.4.0"):
+            local[oid] = value
+        elif oid.startswith(IF_NAME):
+            names[int(oid[len(IF_NAME) :])] = value
+        elif oid.startswith("1.3.6.1.2.1.4.20.1.1."):
             own.append(value)
         elif oid.startswith("1.3.6.1.2.1.4.20.1.2."):
             if_index_of[oid[len("1.3.6.1.2.1.4.20.1.2.") :]] = int(value)
@@ -104,7 +126,14 @@ def read_srx(path: Path) -> Srx:
     if not candidates:
         raise SystemExit("srx-01 has no own lab address with a physical address")
     address, if_index = candidates[0]
-    return Srx(str(address), phys[if_index], dict(hosts))
+    lldp = SrxLldp(
+        chassis_subtype=int(local[f"{LLDP_LOC}.1.0"]),
+        chassis_id=local[f"{LLDP_LOC}.2.0"].lower(),
+        sys_name=local[f"{LLDP_LOC}.3.0"],
+        sys_desc=local[f"{LLDP_LOC}.4.0"],
+        port_id=names[if_index],
+    )
+    return Srx(str(address), phys[if_index], dict(hosts), lldp)
 
 
 def pick_hosts(srx: Srx, rng: random.Random) -> tuple[list[Host], list[Host]]:
@@ -249,6 +278,21 @@ LEARNED, SELF, MGMT = 3, 4, 5
 SW1_VLANS = {10: ("users", 3), 20: ("servers", 4)}
 
 
+@dataclass(frozen=True)
+class Neighbor:
+    """One LLDP remote entry of lab-sw-01 (lldpRemTable and lldpRemManAddrTable)."""
+
+    port: Port
+    index: int
+    chassis_subtype: int
+    chassis: str  # hex digits
+    port_id: str
+    name: str
+    capabilities: str  # hex digits of LldpSystemCapabilitiesMap
+    management_address: str | None
+    descr: str | None = None
+
+
 def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
     r = Records()
     system(
@@ -283,27 +327,51 @@ def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
         r.add(f"1.0.8802.1.1.2.1.3.7.1.2.{n}", "2", 5)
         r.add(f"1.0.8802.1.1.2.1.3.7.1.3.{n}", "4", p.name)
         r.add(f"1.0.8802.1.1.2.1.3.7.1.4.{n}", "4", p.descr)
-    # Remote entries: lab-sw-02, which has no LLDP-MIB of its own (one-sided
-    # view), and a device advertising a management address outside the lab.
+    # Remote entries (one-sided views: none of these devices reports lab-sw-01):
+    # - lab-sw-02, which has no LLDP-MIB of its own;
+    # - lab-ap-01, advertising a management address outside the lab;
+    # - srx-01 on the uplink, with its own LLDP identity read from its capture,
+    #   so a neighbour can be matched to a device by chassis identifier;
+    # - lab-ph-01, advertising the address where no agent answers;
+    # - lab-cam-01, advertising no management address at all.
+    # Capabilities follow LldpSystemCapabilitiesMap, bit 0 being the most
+    # significant bit: 20 bridge, 10 wlanAccessPoint, 08 router, 04 telephone,
+    # 01 stationOnly.
+    lldp = srx.lldp
     neighbors = [
-        (to_sw2, 1, "020000aa0200", "port1", "lab-sw-02", "4x|20", SW2_ADDRESS),
-        (ports[19], 2, "020000aa0300", "eth0", "lab-ap-01", "4x|04", EXTERNAL_NEIGHBOR_ADDRESS),
+        Neighbor(to_sw2, 1, 4, "020000aa0200", "port1", "lab-sw-02", "20", SW2_ADDRESS),
+        Neighbor(
+            ports[19], 2, 4, "020000aa0300", "eth0", "lab-ap-01", "10", EXTERNAL_NEIGHBOR_ADDRESS
+        ),
+        Neighbor(
+            uplink,
+            3,
+            lldp.chassis_subtype,
+            lldp.chassis_id,
+            lldp.port_id,
+            lldp.sys_name,
+            "08",
+            srx.management_address,
+            descr=lldp.sys_desc,
+        ),
+        Neighbor(ports[5], 4, 4, "020000aa0400", "eth0", "lab-ph-01", "04", SILENT_ADDRESS),
+        Neighbor(ports[6], 5, 4, "020000aa0500", "eth0", "lab-cam-01", "01", None),
     ]
     rem = "1.0.8802.1.1.2.1.4.1.1"
-    for port, index, chassis, port_id, name, caps, mgmt in neighbors:
-        key = f"0.{port.bridge_port}.{index}"
-        r.add(f"{rem}.4.{key}", "2", 4)
-        r.add(f"{rem}.5.{key}", "4x", chassis)
-        r.add(f"{rem}.6.{key}", "2", 5)
-        r.add(f"{rem}.7.{key}", "4", port_id)
-        r.add(f"{rem}.8.{key}", "4", port_id)
-        r.add(f"{rem}.9.{key}", "4", name)
-        r.add(f"{rem}.10.{key}", "4", f"{name}, synthetic lab device")
-        tag, value = caps.split("|")
-        r.add(f"{rem}.11.{key}", tag, value)
-        r.add(f"{rem}.12.{key}", tag, value)
-        man = f"1.0.8802.1.1.2.1.4.2.1.3.{key}.1.4.{mgmt}"
-        r.add(man, "2", 2)  # lldpRemManAddrIfSubtype ifIndex
+    for n in neighbors:
+        key = f"0.{n.port.bridge_port}.{n.index}"
+        r.add(f"{rem}.4.{key}", "2", n.chassis_subtype)
+        r.add(f"{rem}.5.{key}", "4x", n.chassis)
+        r.add(f"{rem}.6.{key}", "2", 5)  # port id subtype interfaceName
+        r.add(f"{rem}.7.{key}", "4", n.port_id)
+        r.add(f"{rem}.8.{key}", "4", n.port_id)
+        r.add(f"{rem}.9.{key}", "4", n.name)
+        r.add(f"{rem}.10.{key}", "4", n.descr or f"{n.name}, synthetic lab device")
+        r.add(f"{rem}.11.{key}", "4x", n.capabilities)
+        r.add(f"{rem}.12.{key}", "4x", n.capabilities)
+        if n.management_address is not None:
+            man = f"1.0.8802.1.1.2.1.4.2.1.3.{key}.1.4.{n.management_address}"
+            r.add(man, "2", 2)  # lldpRemManAddrIfSubtype ifIndex
 
     # Q-BRIDGE: VLANs and their FDB ids.
     for vlan, (name, fdb) in SW1_VLANS.items():

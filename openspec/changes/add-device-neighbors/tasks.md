@@ -1,9 +1,9 @@
 ## 1. Lab: new LLDP neighbours of lab-sw-01
 
-- [ ] 1.1 In `lab/generate_synthetic.py`, read from `srx-01.snmprec` its `lldpLocChassisIdSubtype`, `lldpLocChassisId`, `lldpLocSysName` and the `ifName` of the interface holding 10.99.0.13. Add the `srx-01` neighbour on `ge-0/0/23` with capabilities `08` and the management address 10.99.0.13 (design D9). Extend `scripts/tests/test_lab_generator.py` to check that these values equal the `srx-01` capture.
-- [ ] 1.2 Add `lab-ph-01` (`ge-0/0/5`, capabilities `04`, address 10.99.0.9) and `lab-cam-01` (`ge-0/0/6`, capabilities `01`, no `lldpRemManAddrTable` row). Change `lab-ap-01`'s capabilities to `10`. Generator test: the advertised set is {10.99.0.3, 203.0.113.10, 10.99.0.13, 10.99.0.9}, `lab-cam-01` has no address row, and every capability value decodes as in the snmp-lab spec.
-- [ ] 1.3 Regenerate `lab-sw-01.snmprec`, then run the reproducibility test (two runs byte-identical) and the test that `srx-01.snmprec` is unchanged.
-- [ ] 1.4 Update `lab/manifest.yaml`: the four `srx-01` derived values in `derived_values`, and the 10.99.0.9 note. Update `lab/README.md`: the new neighbours and what each one models. Extend the manifest test if it lists the derived values.
+- [x] 1.1 In `lab/generate_synthetic.py`, read from `srx-01.snmprec` its `lldpLocChassisIdSubtype`, `lldpLocChassisId`, `lldpLocSysName` and the `ifName` of the interface holding 10.99.0.13. Add the `srx-01` neighbour on `ge-0/0/23` with capabilities `08` and the management address 10.99.0.13 (design D9). Extend `scripts/tests/test_lab_generator.py` to check that these values equal the `srx-01` capture.
+- [x] 1.2 Add `lab-ph-01` (`ge-0/0/5`, capabilities `04`, address 10.99.0.9) and `lab-cam-01` (`ge-0/0/6`, capabilities `01`, no `lldpRemManAddrTable` row). Change `lab-ap-01`'s capabilities to `10`. Generator test: the advertised set is {10.99.0.3, 203.0.113.10, 10.99.0.13, 10.99.0.9}, `lab-cam-01` has no address row, and every capability value decodes as in the snmp-lab spec.
+- [x] 1.3 Regenerate `lab-sw-01.snmprec`, then run the reproducibility test (two runs byte-identical) and the test that `srx-01.snmprec` is unchanged.
+- [x] 1.4 Update `lab/manifest.yaml`: the four `srx-01` derived values in `derived_values`, and the 10.99.0.9 note. Update `lab/README.md`: the new neighbours and what each one models. Extend the manifest test if it lists the derived values.
 
 ## 2. Discovery: store what is already read (design D5)
 
