@@ -173,7 +173,9 @@ port, it checks that the protected routes answer 401, creates the
 administrator with `--password-stdin`, logs in, checks the cross-site
 protection, discovers the lab until the run completes and the four lab
 devices are listed, and reads the six LLDP neighbours of `lab-sw-01`, of
-which `srx-01`, `lab-sw-02` and `lab-sw-03` are linked to the inventory. It checks that `api` and `collector` get the same
+which `srx-01`, `lab-sw-02` and `lab-sw-03` are linked to the inventory, and
+the topology: four managed nodes, the confirmed link between `lab-sw-01` and
+`lab-sw-03`, and the group of four phones. It checks that `api` and `collector` get the same
 polling settings from Compose, monitors two interfaces of `lab-sw-01` and one
 of `lab-sw-02`, waits for two samples of each, and checks an observed rate
 above zero for `lab-sw-01` and an inferred, unreliable rate without
@@ -204,4 +206,9 @@ same checks plus all test suites, the stack test and
 ## Licence
 
 Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+
+Third-party code is not copied into the repository: dependencies are
+declared and installed by the package managers. The topology map uses
+[Cytoscape.js](https://js.cytoscape.org/) 3.35.0, MIT licence, pinned
+exactly in `frontend/package.json` (decision in `openspec/config.yaml`).
 Every source file carries an SPDX header with the authorship statement.

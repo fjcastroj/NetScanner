@@ -33,6 +33,6 @@
 
 ## 6. Stack test, documentation and final checks
 
-- [ ] 6.1 Stack test: four lab devices (`LAB_DEVICES`), the neighbours of `lab-sw-01` (six, three linked), and the topology through the web port (four managed nodes, the confirmed link `lab-sw-01`–`lab-sw-03`, the phone group of four). Own Compose project name and port, containers removed at the end. Update `scripts/tests/test_stack_test.py`.
-- [ ] 6.2 Docs: `docs/architecture.md` (topology package, rules, size and ceiling, hypothesis T1), `docs/provenance.md` (the two methods), `docs/vendors/README.md` (T1), `README.md` (the stack test step, and Cytoscape.js among the dependencies with its licence), and CHANGELOG.
-- [ ] 6.3 Full backend suite in Linux in one pass as in CI, frontend (`npm ci`, lint, tests, build), stack test, every hook on all files, `--all` confidentiality and header checks, and `npx @fission-ai/openspec@1.5.0 validate --all --strict`.
+- [x] 6.1 Stack test: four lab devices (`LAB_DEVICES`), the neighbours of `lab-sw-01` (six, three linked), and the topology through the web port (four managed nodes, the confirmed link `lab-sw-01`–`lab-sw-03`, the phone group of four). Own Compose project name and port, containers removed at the end. Update `scripts/tests/test_stack_test.py`.
+- [x] 6.2 Docs: `docs/architecture.md` (topology package, rules, size and ceiling, hypothesis T1), `docs/provenance.md` (the two methods), `docs/vendors/README.md` (T1), `README.md` (the stack test step, and Cytoscape.js among the dependencies with its licence), and CHANGELOG.
+- [x] 6.3 Full backend suite in Linux in one pass as in CI, frontend (`npm ci`, lint, tests, build), stack test, every hook on all files, `--all` confidentiality and header checks, and `npx @fission-ai/openspec@1.5.0 validate --all --strict`.
