@@ -15,9 +15,11 @@ Network `netscanner-lab`, 10.99.0.0/24, gateway 10.99.0.1.
 | 10.99.0.13 | `srx-01` | real, anonymised | Juniper SRX1500, JUNOS 19.4R3.11, captured 2026-11-03 |
 | 10.99.0.2 | `lab-sw-01` | synthetic | Juniper-like access switch with LLDP and Q-BRIDGE |
 | 10.99.0.3 | `lab-sw-02` | synthetic | Fortinet-like switch without LLDP-MIB or `ifXTable` |
+| 10.99.0.4 | `lab-sw-03` | synthetic | Juniper-like access switch with LLDP only, for the topology |
 | 10.99.0.9 | none | - | address in the lab range where nothing answers; advertised over LLDP by `lab-ph-01` |
 | 203.0.113.10 | `lab-ap-01` | synthetic | only advertised over LLDP; outside the lab range |
 | none | `lab-ph-01`, `lab-cam-01` | synthetic | LLDP neighbours of `lab-sw-01` only, with no agent |
+| none | `lab-ph-02` to `lab-ph-05` | synthetic | phones reported by `lab-sw-03` only, with no agent |
 
 Each device is a separate snmpsim container with its own address, started by
 the Compose override file `docker-compose.lab.yml`. The lab community is `netscanner-lab`; it is accepted
@@ -36,7 +38,9 @@ only by lab data.
   - bridge port `n` is `ifIndex 500+n` and LLDP port number `n`, so neither
     equals the `ifIndex`;
   - LLDP local ports use the interface name subtype;
-  - five LLDP neighbours, all one-sided (none of them reports `lab-sw-01`):
+  - six LLDP neighbours. `lab-sw-03` on `ge-0/0/22` reports `lab-sw-01` back
+    with coherent ports; the other five are one-sided (none of them reports
+    `lab-sw-01`):
     - `lab-sw-02` advertising 10.99.0.3: linked to the inventory by address
       only, because `lab-sw-02` has no LLDP chassis identifier;
     - `lab-ap-01` advertising an address in 203.0.113.0/24, outside the
@@ -69,6 +73,20 @@ only by lab data.
   - `dot1dTpFdbTable` with `lab-sw-01` and 5 hosts from `srx-01`;
   - those hosts also in `ipNetToMediaTable`, and an `ipNetToPhysicalTable`
     without rows (supported but empty).
+- **`lab-sw-03`** models a second access switch, only for the topology
+  (`add-topology-view`):
+  - 12 ports `ge-0/0/0` to `ge-0/0/11`, LLDP with the interface name subtype,
+    no FDB and no IP-MAC table;
+  - on `ge-0/0/0`, `lab-sw-01` with remote port `ge-0/0/22`: each switch
+    reports the other with the other's own local port id, a confirmed link;
+  - on `ge-0/0/1`, `lab-ap-01` with the same chassis id that `lab-sw-01`
+    sees: one neighbour reported by two switches;
+  - on `ge-0/0/2` to `ge-0/0/5`, the phones `lab-ph-02` to `lab-ph-05`
+    (capabilities bridge and telephone, no management address): a group of
+    phones of one switch;
+  - it is reached through LLDP from `lab-sw-01` at depth 1. Its neighbours'
+    addresses are already candidates of the run, so the run report keeps one
+    `no_response` and one `out_of_scope`.
 
 Synthetic devices carry real vendor `sysObjectID` values. Their `sysDescr`
 says "synthetic lab device", and the manifest marks them as synthetic.

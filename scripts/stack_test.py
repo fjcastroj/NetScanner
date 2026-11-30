@@ -13,7 +13,7 @@ The stack runs with the lab override file, as the snmp-lab spec delivers it
 authentication sequence of add-admin-authentication (task 7.1) through the
 web port: the protected routes answer 401, the administrator is created
 with ``--password-stdin``, login, the cross-site check, a lab discovery with
-the three lab devices in the list, logout, and 401 again.
+the four lab devices in the list, logout, and 401 again.
 
 Usage: python scripts/stack_test.py
 """
@@ -53,12 +53,13 @@ LAB_SETTINGS = {
     "max_devices": 256,
     "max_datagrams": 50000,
 }
-LAB_DEVICES = {"10.99.0.13", "10.99.0.2", "10.99.0.3"}
-# lab-sw-01's LLDP neighbours (add-device-neighbors): five, of which srx-01 and
-# lab-sw-02 are in the inventory; the others are lab-ap-01, lab-ph-01 and lab-cam-01.
+LAB_DEVICES = {"10.99.0.13", "10.99.0.2", "10.99.0.3", "10.99.0.4"}
+# lab-sw-01's LLDP neighbours (add-device-neighbors, add-topology-view): six, of which
+# srx-01, lab-sw-02 and lab-sw-03 are in the inventory; the others are lab-ap-01,
+# lab-ph-01 and lab-cam-01.
 LAB_SW1 = "10.99.0.2"
-LAB_SW1_NEIGHBOURS = 5
-LAB_LINKED = ("10.99.0.13", "10.99.0.3")
+LAB_SW1_NEIGHBOURS = 6
+LAB_LINKED = ("10.99.0.13", "10.99.0.3", "10.99.0.4")
 # lab-ph-01's chassis id has subtype networkAddress (fix-lldp-binary-identifiers).
 LAB_PHONE_CHASSIS = "10.99.0.9"
 STACK_ADMIN = "stack-admin"
@@ -473,7 +474,7 @@ def authenticated_lab_discovery(stack: Stack) -> None:
     addresses = {d.get("management_address") for d in devices.get("items", [])}
     check(
         status == 200 and devices.get("total") == 3 and addresses == LAB_DEVICES,
-        "the device list returns the three lab devices",
+        "the device list returns the four lab devices",
     )
     summary = (run.get("report") or {}).get("summary") or {}
     print(
@@ -518,7 +519,7 @@ def lab_neighbours(stack: Stack, device_ids: dict[str, int]) -> None:
     check(len(items) == LAB_SW1_NEIGHBOURS, f"lab-sw-01 has {len(items)} LLDP neighbours")
     linked = sorted(i for ids in linked_neighbours(body).values() for i in ids)
     expected = sorted(device_ids[a] for a in LAB_LINKED)
-    check(linked == expected, "srx-01 and lab-sw-02 are its linked neighbours")
+    check(linked == expected, "srx-01, lab-sw-02 and lab-sw-03 are its linked neighbours")
     chassis = neighbour_chassis(body, "lab-ph-01")
     check(
         chassis == (LAB_PHONE_CHASSIS, "networkAddress"),

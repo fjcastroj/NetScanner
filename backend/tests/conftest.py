@@ -415,7 +415,12 @@ def snmp_lab(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SnmpLab]:
 
 LAB_COMMUNITY = "netscanner-lab"
 # Lab devices by management address (lab/manifest.yaml).
-LAB_DEVICES = {"10.99.0.13": "srx-01", "10.99.0.2": "lab-sw-01", "10.99.0.3": "lab-sw-02"}
+LAB_DEVICES = {
+    "10.99.0.13": "srx-01",
+    "10.99.0.2": "lab-sw-01",
+    "10.99.0.3": "lab-sw-02",
+    "10.99.0.4": "lab-sw-03",  # add-topology-view D9
+}
 
 
 @dataclass(frozen=True)

@@ -171,9 +171,9 @@ name and a free host port. It checks health, exposure, non-root containers,
 recovery after a database outage and data persistence. Then, through the web
 port, it checks that the protected routes answer 401, creates the
 administrator with `--password-stdin`, logs in, checks the cross-site
-protection, discovers the lab until the run completes and the three lab
-devices are listed, and reads the five LLDP neighbours of `lab-sw-01`, of
-which `srx-01` and `lab-sw-02` are linked to the inventory. It checks that `api` and `collector` get the same
+protection, discovers the lab until the run completes and the four lab
+devices are listed, and reads the six LLDP neighbours of `lab-sw-01`, of
+which `srx-01`, `lab-sw-02` and `lab-sw-03` are linked to the inventory. It checks that `api` and `collector` get the same
 polling settings from Compose, monitors two interfaces of `lab-sw-01` and one
 of `lab-sw-02`, waits for two samples of each, and checks an observed rate
 above zero for `lab-sw-01` and an inferred, unreliable rate without

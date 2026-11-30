@@ -34,6 +34,7 @@ LAB = "10.99.0.0/24"
 SRX, SW1, SW2, SILENT, EXTERNAL = (
     "10.99.0.13", "10.99.0.2", "10.99.0.3", "10.99.0.9", "203.0.113.10"
 )  # fmt: skip
+SW3 = "10.99.0.4"  # add-topology-view D9
 LAB_SETTINGS = {
     "seeds": [SRX, SW1, SILENT], "allowed_ranges": [LAB], "exclusions": [], "max_depth": 1,
     "follow_ip_mac": False, "max_candidates": 4096, "max_devices": 256, "max_datagrams": 50000,
@@ -201,15 +202,15 @@ async def test_lab_run_devices_list_and_srx01_detail(
 
     detail = client.get(f"/api/runs/{run_id}").json()
     assert detail["status"] == "completed"
-    assert detail["progress"]["devices"] == 3 and detail["progress"]["candidates"] == 5
+    assert detail["progress"]["devices"] == 4 and detail["progress"]["candidates"] == 6
     assert detail["progress"]["reasons"] == {"no_response": 1, "out_of_scope": 1}
     assert detail["progress"]["queries"] == len(await run.queries())
-    assert detail["report"]["new_devices"] == 3
+    assert detail["report"]["new_devices"] == 4
 
     listed = client.get("/api/devices").json()
-    assert listed["total"] == 3 and listed["limit"] == 100
+    assert listed["total"] == 4 and listed["limit"] == 100
     by_address = {d["management_address"]: d for d in listed["items"]}
-    assert set(by_address) == {SRX, SW1, SW2}
+    assert set(by_address) == {SRX, SW1, SW2, SW3}
     srx = by_address[SRX]
     assert srx["name"]["value"] and srx["interface_count"] == 259
     assert srx["vendor"]["value"] == "Juniper" and srx["vendor"]["origin"] == "inferred"
@@ -220,9 +221,9 @@ async def test_lab_run_devices_list_and_srx01_detail(
 
     # Pagination.
     page = client.get("/api/devices?limit=1&offset=1").json()
-    assert (page["total"], page["limit"], page["offset"]) == (3, 1, 1)
+    assert (page["total"], page["limit"], page["offset"]) == (4, 1, 1)
     assert [d["id"] for d in page["items"]] == [listed["items"][1]["id"]]
-    assert client.get("/api/devices?offset=3").json()["items"] == []
+    assert client.get("/api/devices?offset=4").json()["items"] == []
 
     # Detail of srx-01: inferred model with method and fragments, observed interfaces.
     body = client.get(f"/api/devices/{srx['id']}").json()
@@ -251,7 +252,9 @@ async def test_lab_run_devices_list_and_srx01_detail(
     by_name = {
         n["groups"]["entry"]["fields"]["remote_sys_name"]["value"]: n for n in neighbours["items"]
     }
-    assert set(by_name) == {"lab-sw-02", "lab-ap-01", "lab-dev-01", "lab-ph-01", "lab-cam-01"}
+    assert set(by_name) == {
+        "lab-sw-02", "lab-ap-01", "lab-dev-01", "lab-ph-01", "lab-cam-01", "lab-sw-03"
+    }  # fmt: skip
     linked = {
         name: [(d["id"], d["name"]) for d in n["match"]["devices"]]
         for name, n in by_name.items()
@@ -260,6 +263,7 @@ async def test_lab_run_devices_list_and_srx01_detail(
     assert linked == {
         "lab-dev-01": [(srx["id"], srx["name"]["value"])],
         "lab-sw-02": [(by_address[SW2]["id"], by_address[SW2]["name"]["value"])],
+        "lab-sw-03": [(by_address[SW3]["id"], by_address[SW3]["name"]["value"])],
     }
     srx_n = by_name["lab-dev-01"]
     assert srx_n["match"]["origin"] == "inferred" and srx_n["candidacy"] is None

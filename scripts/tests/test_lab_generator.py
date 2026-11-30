@@ -24,7 +24,7 @@ import generate_synthetic as gen  # noqa: E402
 import check_confidentiality as cc  # noqa: E402
 
 DATA = REPO / "lab" / "snmpsim" / "data"
-OUTPUTS = ("lab-sw-01.snmprec", "lab-sw-02.snmprec")
+OUTPUTS = ("lab-sw-01.snmprec", "lab-sw-02.snmprec", "lab-sw-03.snmprec")
 MANIFEST = REPO / "lab" / "manifest.yaml"
 UPTIME = "1.3.6.1.2.1.1.3.0"
 DISCONTINUITY = "1.3.6.1.2.1.31.1.1.1.19"
@@ -79,7 +79,7 @@ def test_switches_are_consistent_with_srx01() -> None:
     srx = gen.read_srx(DATA / "srx-01.snmprec")
     srx_macs = {h.mac for hosts in srx.hosts_by_interface.values() for h in hosts}
     srx_ips = {h.ip for hosts in srx.hosts_by_interface.values() for h in hosts}
-    sw1, sw2 = (records(DATA / name) for name in OUTPUTS)
+    sw1, sw2, _ = (records(DATA / name) for name in OUTPUTS)
 
     # FDB of lab-sw-01: learned entries are srx-01's hosts, srx-01 itself
     # (uplink) or lab-sw-02; the rest are the switch's own self/mgmt entries.
@@ -101,6 +101,7 @@ def test_switches_are_consistent_with_srx01() -> None:
         gen.EXTERNAL_NEIGHBOR_ADDRESS,
         srx.management_address,
         gen.SILENT_ADDRESS,
+        gen.SW3_ADDRESS,
     }
     assert sw2[f"1.3.6.1.2.1.4.20.1.1.{gen.SW2_ADDRESS}"] == ("64", gen.SW2_ADDRESS)
 
@@ -175,6 +176,7 @@ def test_lldp_neighbours_of_lab_sw_01() -> None:
         srx.lldp.sys_name,
         "lab-ph-01",
         "lab-cam-01",
+        "lab-sw-03",
     }
 
     # The uplink neighbour carries srx-01's own LLDP identity, read from its capture.
@@ -196,6 +198,7 @@ def test_lldp_neighbours_of_lab_sw_01() -> None:
         "lab-ap-01": gen.EXTERNAL_NEIGHBOR_ADDRESS,
         srx.lldp.sys_name: srx.management_address,
         "lab-ph-01": gen.SILENT_ADDRESS,
+        "lab-sw-03": gen.SW3_ADDRESS,
     }
     assert {name: keyed.get(n["key"]) for name, n in neighbors.items()} == {
         **expected,
@@ -209,6 +212,7 @@ def test_lldp_neighbours_of_lab_sw_01() -> None:
         srx.lldp.sys_name: ["router"],
         "lab-ph-01": ["telephone"],
         "lab-cam-01": ["stationOnly"],
+        "lab-sw-03": ["bridge"],
     }
     for name, entry in neighbors.items():
         assert entry["11"] == entry["12"]
@@ -256,7 +260,7 @@ def test_manifest_lists_every_variation_as_synthetic() -> None:
             unit = "hundredths of a second" if oid == UPTIME else "octets"
             assert listed[oid]["unit"] == unit
     counts = {d["label"]: len(d.get("synthetic_variation", [])) for d in manifest["devices"]}
-    assert counts == {"srx-01": 0, "lab-sw-01": 3, "lab-sw-02": 2}
+    assert counts == {"srx-01": 0, "lab-sw-01": 3, "lab-sw-02": 2, "lab-sw-03": 1}
 
 
 def test_manifest_lists_the_invented_discontinuity_time() -> None:
@@ -273,7 +277,7 @@ def test_manifest_lists_the_invented_discontinuity_time() -> None:
 def test_variation_keeps_the_constant_value_as_initial(lab_copy: Path) -> None:
     """The counters grow from the value they had as constants: nothing else moved."""
     gen.generate(lab_copy)
-    sw1, sw2 = (numeric_entries(lab_copy / name) for name in OUTPUTS)
+    sw1, sw2, _ = (numeric_entries(lab_copy / name) for name in OUTPUTS)
     assert sw1["1.3.6.1.2.1.31.1.1.1.6.524"] == {"rate": "1250000", "initial": "497223098487"}
     assert sw1["1.3.6.1.2.1.31.1.1.1.6.525"] == {"rate": "250000", "initial": "982983819974"}
     assert sw1[UPTIME] == {"rate": "100", "initial": "528273298"}
@@ -287,3 +291,50 @@ def test_synthetic_devices_say_so() -> None:
     for name in OUTPUTS:
         descr = records(DATA / name)["1.3.6.1.2.1.1.1.0"][1]
         assert "synthetic lab device" in descr
+
+
+def local_ports(path: Path) -> dict[str, tuple[str, str]]:
+    """LLDP local port number -> (port id subtype, port id)."""
+    recs = records(path)
+    loc = "1.0.8802.1.1.2.1.3.7.1"
+    return {
+        o.rsplit(".", 1)[1]: (recs[o][1], recs[f"{loc}.3.{o.rsplit('.', 1)[1]}"][1])
+        for o in recs
+        if o.startswith(f"{loc}.2.")
+    }
+
+
+def test_lab_sw_03_for_the_topology() -> None:
+    """add-topology-view D9: a mutual link, a shared neighbour and a group of phones."""
+    sw1, sw3 = records(DATA / "lab-sw-01.snmprec"), records(DATA / "lab-sw-03.snmprec")
+    n1, n3 = lldp_neighbors(sw1), lldp_neighbors(sw3)
+    assert set(n3) == {"lab-sw-01", "lab-ap-01", "lab-ph-02", "lab-ph-03", "lab-ph-04", "lab-ph-05"}
+
+    # Mutual reports with coherent ports: each side's remote port id and
+    # subtype are the other side's local port id and subtype.
+    sw1_ports, sw3_ports = (
+        local_ports(DATA / "lab-sw-01.snmprec"),
+        local_ports(DATA / "lab-sw-03.snmprec"),
+    )
+    to_sw3, to_sw1 = n1["lab-sw-03"], n3["lab-sw-01"]
+    assert (to_sw3["6"], to_sw3["7"]) == sw3_ports[to_sw1["key"].split(".")[1]]
+    assert (to_sw1["6"], to_sw1["7"]) == sw1_ports[to_sw3["key"].split(".")[1]]
+    assert (to_sw3["7"], to_sw1["7"]) == ("ge-0/0/0", "ge-0/0/22")
+    # Each side reports the other's own LLDP chassis id.
+    assert to_sw3["5"] == sw3["1.0.8802.1.1.2.1.3.2.0"][1]
+    assert to_sw1["5"] == sw1["1.0.8802.1.1.2.1.3.2.0"][1]
+
+    # lab-ap-01 is seen with the same chassis id from both switches.
+    assert (n3["lab-ap-01"]["4"], n3["lab-ap-01"]["5"]) == (
+        n1["lab-ap-01"]["4"],
+        n1["lab-ap-01"]["5"],
+    )
+
+    # Four phones: bridge and telephone, no management address.
+    man = {
+        ".".join(o[len(MAN_ADDR) + 1 :].split(".")[:3]) for o in sw3 if o.startswith(f"{MAN_ADDR}.")
+    }
+    for name in ("lab-ph-02", "lab-ph-03", "lab-ph-04", "lab-ph-05"):
+        assert decode_capabilities(n3[name]["12"]) == ["bridge", "telephone"], name
+        assert n3[name]["key"] not in man, name
+    assert sw3[f"1.3.6.1.2.1.4.20.1.1.{gen.SW3_ADDRESS}"] == ("64", gen.SW3_ADDRESS)

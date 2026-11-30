@@ -39,6 +39,7 @@ SRX, SW1, SW2, SILENT, EXTERNAL = (
     "10.99.0.9",
     "203.0.113.10",
 )
+SW3 = "10.99.0.4"  # add-topology-view D9
 LAB_CREDENTIAL = {"version": "2c", "community": "netscanner-lab"}
 REASONS = {
     "out_of_scope", "excluded", "special_address", "already_known", "max_depth",
@@ -124,13 +125,18 @@ async def test_end_to_end_lab_run(lab: Lab) -> None:
     assert (
         found[SW2]["depth"] == 1 and found[SW2]["found_from_device_id"] == found[SW1]["device_id"]
     )
+    # lab-sw-03 (add-topology-view) is reached through LLDP from lab-sw-01; its
+    # own neighbours' addresses are already candidates, so they add no record.
+    assert found[SW3]["device_id"] and found[SW3]["reached_via"] == "lldp"
+    assert found[SW3]["depth"] == 1
     assert found[EXTERNAL]["skip_reason"] == "out_of_scope"
     assert found[SILENT]["skip_reason"] == "no_response"
-    assert len({found[a]["device_id"] for a in (SRX, SW1, SW2)}) == 3
+    assert len({found[a]["device_id"] for a in (SRX, SW1, SW2, SW3)}) == 4
     assert_one_device_or_reason(await run.devices())
+    assert len(await run.devices()) == 6
     report = await assert_report_matches(run)
     assert report["reasons"] == {"no_response": 1, "out_of_scope": 1}
-    assert report["devices"] == report["new_devices"] == 3
+    assert report["devices"] == report["new_devices"] == 4
 
     # srx-01: its 259 interfaces, its addresses and its IP-MAC entries.
     srx = found[SRX]["device_id"]
@@ -186,6 +192,7 @@ async def test_end_to_end_lab_run(lab: Lab) -> None:
         "lab-dev-01": [SRX],  # srx-01's own LLDP system name, derived from its capture
         "lab-ph-01": [SILENT],
         "lab-cam-01": [],
+        "lab-sw-03": [SW3],
     }
     cam = neighbours["lab-cam-01"]
     man_q = [
@@ -252,7 +259,7 @@ async def test_ip_mac_following_with_small_timeout(lab: Lab) -> None:
     assert {d["skip_reason"] for d in from_srx} == {"already_known", "out_of_scope"}
     assert_one_device_or_reason(devices)
     report = await assert_report_matches(run)
-    assert report["devices"] == 3
+    assert report["devices"] == 4  # lab-sw-03 too, through LLDP
     silent = [q for q in await run.queries() if q["outcome"] == "no_response"]
     assert [q["target_address"] for q in silent] == [SILENT]
     assert lab.silent.requests == 1  # one attempt at 0.2 s, no retries
@@ -329,7 +336,9 @@ async def test_neighbour_view_after_the_lab_run(lab: Lab) -> None:
     view = await device_neighbors(store, found[SW1]["device_id"])
     assert await scalar(lab.engine, "SELECT count(*) FROM snmp_queries") == before
     n = _neighbours_by_name(view)
-    assert set(n) == {"lab-sw-02", "lab-ap-01", "lab-dev-01", "lab-ph-01", "lab-cam-01"}
+    assert set(n) == {
+        "lab-sw-02", "lab-ap-01", "lab-dev-01", "lab-ph-01", "lab-cam-01", "lab-sw-03"
+    }  # fmt: skip
     for item in view.items:
         entry = item.record.groups["entry"]
         assert (item.protocol, entry.mib_object, entry.run_id) == (
