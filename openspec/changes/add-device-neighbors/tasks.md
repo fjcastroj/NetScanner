@@ -23,8 +23,8 @@
 
 ## 4. API
 
-- [ ] 4.1 `GET /api/devices/{device_id}/neighbors` in the inventory router, with the D8 shape and the existing `group_body`. The device detail response stays unchanged. API tests: 200 for `lab-sw-01` (five entries, two linked with id and name) and for `srx-01` (empty list with table states), 404 with the detail's message for an unknown device, and 401 without a session.
-- [ ] 4.2 Check that the route enumeration test in `test_auth.py` lists and protects the new route without being edited, and add an assertion that it is included.
+- [x] 4.1 `GET /api/devices/{device_id}/neighbors` in the inventory router, with the D8 shape and the existing `group_body`. The device detail response stays unchanged. API tests: 200 for `lab-sw-01` (five entries, two linked with id and name) and for `srx-01` (empty list with table states), 404 with the detail's message for an unknown device, 401 without a session, no query sent by the reads, and the canary credential absent from the neighbour responses. The lab run of these tests uses the stack test's settings, and its count of candidates per reason stays {`no_response`: 1, `out_of_scope`: 1}.
+- [x] 4.2 The route enumeration test in `test_auth.py` lists and protects the new route with no change to its route list. An assertion now checks that the route is included.
 
 ## 5. Web interface
 

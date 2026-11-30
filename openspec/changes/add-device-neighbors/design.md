@@ -240,16 +240,17 @@ the view: an empty list means something different after `empty`,
 ```
 {
   "device_id": 2,
-  "tables": {"lldpRemTable": {"outcome": "ok", "indicator": null, "at": "...", "run_id": 1, "query_id": 40}, ...},
+  "tables": {"LLDP-MIB::lldpRemTable": {"outcome": "ok", "indicator": null, "at": "...", "run_id": 1, "query_id": 40}, ...},
   "items": [{
     "id": 7, "protocol": "lldp", "local_port_num": 24, "remote_index": 3,
     "groups": {"entry": <group_body>, "man_addr": <group_body>, "local_map": <group_body>},
-    "local_port": {"state": "mapped|unmapped|not_evaluated", "interface": {"id": 31, "if_index": 524, "if_name": "ge-0/0/23"}, "failure": null},
+    "local_port": {"state": "mapped|unmapped|not_evaluated", "interface_id": 31, "if_index": 524, "if_name": "ge-0/0/23", "failure": null},
     "chassis_subtype_name": "macAddress", "port_subtype_name": "interfaceName",
     "capabilities": {"raw": "08", "names": ["router"], "origin": "observed", "method": "lldp-capabilities-bits"},
     "match": {"status": "linked|conflict|none", "origin": "inferred",
               "devices": [{"id": 1, "name": "...", "methods": [{"method": "neighbor-chassis-id", "version": 1, "evidence": {...}}]}]},
-    "candidacy": null | {"addresses": [{"address": "10.99.0.9", "run_id": 1, "run_status": "completed", "reached_via": "seed", "depth": 0, "found_from_device_id": null, "result": "no_response", "device_id": null}], "reason": null | "no_management_address" | ...}
+    "man_addresses": ["10.99.0.13"] | [] | null,
+    "candidacy": null | {"addresses": [{"address": "10.99.0.9", "result": "no_response", "run_id": 1, "run_status": "completed", "run_requested_at": "...", "reached_via": "seed", "depth": 0, "found_from": null | {"id": 2, "name": "..."}, "device": null | {"id": 3, "name": "..."}}], "reason": null | "no_management_address" | ...}
   }]
 }
 ```
