@@ -18,6 +18,40 @@ from netscanner.discovery.mapping import hexstr, text
 from netscanner.snmp import TableResult
 
 CDP_ADDRESS_IP = 1
+# cdpCacheCapabilities: the CDP capability bits, least significant first.
+CDP_CAPABILITIES = (
+    "router",
+    "transparentBridge",
+    "sourceRouteBridge",
+    "switch",
+    "host",
+    "igmp",
+    "repeater",
+)
+
+
+def capabilities(raw: str | None) -> list[str] | None:
+    """Names of the set bits of a stored ``cdpCacheCapabilities`` value (hex digits).
+
+    The octets form one big-endian value of up to 32 bits; a set bit with no
+    name is returned as ``bit-N``, N counted from the least significant bit.
+    A value that is not hexadecimal or is longer than 4 octets decodes to
+    nothing (``None``).
+    """
+    if raw is None:
+        return None
+    try:
+        octets = bytes.fromhex(raw)
+    except ValueError:
+        return None
+    if len(octets) > 4:
+        return None
+    value = int.from_bytes(octets, "big")
+    names = []
+    for bit in range(len(octets) * 8):
+        if value >> bit & 1:
+            names.append(CDP_CAPABILITIES[bit] if bit < len(CDP_CAPABILITIES) else f"bit-{bit}")
+    return names
 
 
 def neighbor_rows(result: TableResult) -> Iterator[dict[str, Any]]:

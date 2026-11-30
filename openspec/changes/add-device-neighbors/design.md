@@ -64,9 +64,12 @@ times their neighbours, and LLDP keeps few entries per port. This is
 revisited if the evaluation shows devices with hundreds of entries.
 
 ### D2. Match and candidacy computed when reading, not stored — Decision
-A new module `store/neighbors.py` builds the view from one read
-transaction: `read_neighbors` (existing), then batched lookups. Nothing is
-written.
+A new package `netscanner/neighbors` (`view.py`) builds the view from one
+read transaction (`REPEATABLE READ`): `read_neighbors` (existing), then
+batched lookups. Nothing is written. It sits outside `netscanner.store`
+because it uses the protocol decodings of `netscanner.discovery` (D6), and
+the store depends on neither `discovery` nor `snmp`. The precedent is
+`netscanner.polling.series`, which the monitoring routes call the same way.
 
 Reasons:
 - The match depends on the current inventory. A device discovered
