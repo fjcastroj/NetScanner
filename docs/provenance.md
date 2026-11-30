@@ -232,6 +232,7 @@ method with its origin and version.
 | `address` | inferred | 1 | Observations attached to the device already known at the queried address | The address still belongs to the same device |
 | `neighbor-chassis-id` | inferred | 1 | Neighbour entry matched to the device whose stored chassis id subtype and value equal the entry's remote ones; computed when reading, never stored (`add-device-neighbors` D3) | Chassis ids are unique and a device advertises its own `lldpLocChassisId` (hypotheses H3, N1) |
 | `neighbor-management-address` | inferred | 1 | Neighbour entry matched to the device that has one of the entry's advertised management addresses; computed when reading, never stored | The address still belongs to the same device and is one of its own (N2) |
+| `neighbor-chassis-address` | inferred | 1 | Neighbour entry matched to the device that has, among its stored addresses, the address decoded from the entry's networkAddress chassis id; computed when reading, never stored (`fix-lldp-binary-identifiers` D5) | The address that identifies the chassis belongs to that device (N3) |
 | `lldp-capabilities-bits` | observed | 1 | LLDP capabilities decoded from `LldpSystemCapabilitiesMap`, bit 0 being the most significant bit; computed when reading | None beyond LLDP-MIB |
 | `cdp-capabilities-bits` | observed | 1 | CDP capabilities decoded from `cdpCacheCapabilities` as a 32-bit value, least significant bit first (`netscanner.discovery.cdp`); computed when reading | None beyond CISCO-CDP-MIB |
 

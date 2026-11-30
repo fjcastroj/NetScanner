@@ -32,6 +32,7 @@ from .store_lab import Lab
 
 pytestmark = pytest.mark.db
 
+REPLACEMENT = chr(0xFFFD)
 CHASSIS_A = Chassis(4, "02:00:00:00:00:01")
 CHASSIS_B = Chassis(4, "02:00:00:00:00:02")
 
@@ -134,6 +135,31 @@ async def test_address_reported_by_another_chassis_is_a_conflict(lab: Lab) -> No
     )
     assert conflict["needs_review"] and conflict["query_id"] == lldp
     assert conflict["evidence"]["inputs"][1]["snapshot"]["chassis_id"] == CHASSIS_A.key
+
+
+async def test_chassis_stored_by_the_old_decoding_is_replaced(lab: Lab) -> None:
+    # fix-lldp-binary-identifiers D4: a chassis id stored with U+FFFD before the
+    # fix counts as not reported, so the correct value does not split the device.
+    await lab.run()
+    # What the old rule stored for 01 0a 63 ff 09: the family octet, a line feed,
+    # "c" and U+FFFD for the 0xff octet, whose value is lost. (An octet 0x00
+    # never got stored: PostgreSQL refuses NUL in text, which failed the run.)
+    first = await lab.device("10.99.0.11", chassis=Chassis(5, "\x01\nc" + REPLACEMENT + "\t"))
+    lldp = await lab.query(
+        "LLDP-MIB::lldpLocalSystemData", run=await lab.run(), at=timedelta(hours=1)
+    )
+    resolution = await lab.store.resolve_device(lldp, chassis=Chassis(5, "10.99.0.12"))
+    assert (resolution.device_id, resolution.created, resolution.conflicts) == (first, False, [])
+    assert len(await lab.rows(devices)) == 1
+    assert await lab.rows(identity_conflicts) == []
+    row = await lab.one(devices, id=first)
+    assert (row["chassis_id_subtype"], row["chassis_id"], row["chassis_last_query_id"]) == (
+        5,
+        "10.99.0.12",
+        lldp,
+    )
+    methods = {(r["method"], r["key_value"]) for r in await lab.rows(identity_resolutions)}
+    assert ("chassis-id", "5:10.99.0.12") in methods and ("address", "10.99.0.11") in methods
 
 
 async def test_same_chassis_with_incompatible_data_is_a_conflict(lab: Lab) -> None:

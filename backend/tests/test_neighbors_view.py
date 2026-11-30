@@ -365,3 +365,83 @@ async def test_absent_entry_is_still_returned(lab: Lab) -> None:
     assert set(items) == {1, 2}
     assert items[1].record.groups["entry"].presence.state == "present"
     assert items[2].record.groups["entry"].presence.state == "absent"
+
+
+# --- Network-address chassis id (fix-lldp-binary-identifiers D5) ---------------
+
+
+async def _phone(lab: Lab, chassis: str, addresses: list[str] | None = None) -> int:
+    """lab-sw-40 with one LLDP neighbour whose chassis id has subtype networkAddress."""
+    sw = await lab.device("10.99.0.40", name="lab-sw-40")
+    rem = await lldp_entries(
+        lab,
+        sw,
+        [
+            entry(
+                1,
+                remote_chassis_id_subtype=5,
+                remote_chassis_id=chassis,
+                remote_sys_name="lab-ph-42",
+            )
+        ],
+        address="10.99.0.40",
+    )
+    rows = [address(1, a) for a in addresses or []]
+    await lldp_addresses(
+        lab, sw, rem, rows, address="10.99.0.40", outcome="ok" if rows else "empty",
+        indicator=None if rows else "end_of_subtree",
+    )  # fmt: skip
+    return sw
+
+
+async def test_linked_by_a_network_address_chassis_alone(lab: Lab) -> None:
+    await lab.run()
+    phone = await lab.device("10.99.0.42", name="lab-ph-42")
+    sw = await _phone(lab, "10.99.0.42")
+    (n,) = (await neighbours_of(lab, sw)).items
+    assert n.man_addresses == [] and n.match.status == "linked"
+    (linked,) = n.match.devices
+    assert linked.device.id == phone
+    (support,) = linked.methods
+    assert (support.method, support.version) == ("neighbor-chassis-address", 1)
+    entry_input, address_input = support.evidence["inputs"]
+    assert entry_input["snapshot"] == {
+        "remote_chassis_id_subtype": 5,
+        "remote_chassis_id": "10.99.0.42",
+    }
+    assert address_input["table"] == "device_addresses"
+    assert address_input["snapshot"] == {"address": "10.99.0.42", "source": "management"}
+
+
+async def test_chassis_address_and_management_address_agree(lab: Lab) -> None:
+    await lab.run()
+    phone = await lab.device("10.99.0.42", name="lab-ph-42")
+    sw = await _phone(lab, "10.99.0.42", ["10.99.0.42"])
+    (n,) = (await neighbours_of(lab, sw)).items
+    assert n.match.status == "linked" and [d.device.id for d in n.match.devices] == [phone]
+    assert {m.method for m in n.match.devices[0].methods} == {
+        "neighbor-chassis-address",
+        "neighbor-management-address",
+    }
+
+
+async def test_chassis_address_and_management_address_disagree(lab: Lab) -> None:
+    await lab.run()
+    one = await lab.device("10.99.0.42", name="lab-ph-42")
+    other = await lab.device("10.99.0.43", name="lab-sw-43")
+    sw = await _phone(lab, "10.99.0.42", ["10.99.0.43"])
+    (n,) = (await neighbours_of(lab, sw)).items
+    assert n.match.status == "conflict"
+    assert {d.device.id: [m.method for m in d.methods] for d in n.match.devices} == {
+        one: ["neighbor-chassis-address"],
+        other: ["neighbor-management-address"],
+    }
+
+
+async def test_network_address_chassis_stored_as_hexadecimal_is_not_an_address(lab: Lab) -> None:
+    await lab.run()
+    await lab.device("10.99.0.42", name="lab-ph-42")
+    sw = await _phone(lab, "06:02:00:00:00:00:01")
+    (n,) = (await neighbours_of(lab, sw)).items
+    assert n.match.status == "none"
+    assert n.candidacy is not None and n.candidacy.reason == "no_management_address"

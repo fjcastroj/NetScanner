@@ -227,6 +227,16 @@ _NEIGHBOR_METHODS = (
         "address is one of the device's own (N2); addresses are not identities.",
     ),
     Method(
+        "neighbor-chassis-address",
+        Origin.INFERRED,
+        1,
+        "LLDP neighbour entry matched to the device that has, among its stored addresses, "
+        "the address decoded from the entry's networkAddress chassis id "
+        "(fix-lldp-binary-identifiers D5).",
+        "Assumes the address that identifies the neighbour's chassis belongs to that "
+        "device; a chassis id is an identifier, not an address to manage it (N3).",
+    ),
+    Method(
         "lldp-capabilities-bits",
         Origin.OBSERVED,
         1,
