@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from netscanner.discovery import cdp, mapping
@@ -175,8 +176,30 @@ async def device_neighbors(store: Store, device_id: int) -> DeviceNeighbors:
 async def read_device_neighbors(
     conn: AsyncConnection, device_id: int, now: datetime, stale_after: timedelta
 ) -> DeviceNeighbors:
+    """The neighbours of one device: :func:`read_all_neighbors` limited to it."""
+    views = await read_all_neighbors(conn, now, stale_after, device_id=device_id)
+    return views[device_id]
+
+
+async def read_all_neighbors(
+    conn: AsyncConnection,
+    now: datetime,
+    stale_after: timedelta,
+    *,
+    device_id: int | None = None,
+) -> dict[int, DeviceNeighbors]:
+    """The neighbour view of every device (or one), with batched lookups (add-topology-view D1).
+
+    Every inventoried device gets a view, with no items when it reported no
+    neighbour. The match, candidacy and decodings are the same rules for one
+    device and for all.
+    """
+    if device_id is None:
+        device_ids = sorted((await conn.execute(select(devices.c.id))).scalars())
+    else:
+        device_ids = [device_id]
     records = await reading.read_neighbors(conn, device_id, now, stale_after)
-    tables = {name: await _latest_query(conn, device_id, name) for name in NEIGHBOR_TABLES}
+    tables = await _latest_queries(conn, device_ids)
     entries = [_Entry.of(record) for record in records]
 
     ifaces = await _interfaces(conn, {e.local_interface_id for e in entries} - {None})
@@ -212,7 +235,13 @@ async def read_device_neighbors(
         )
         for e in entries
     ]
-    return DeviceNeighbors(device_id=device_id, tables=tables, items=items)
+    by_device: dict[int, list[NeighborView]] = {d: [] for d in device_ids}
+    for item in items:
+        by_device.setdefault(item.record.device_id, []).append(item)
+    return {
+        d: DeviceNeighbors(device_id=d, tables=tables.get(d, _no_tables()), items=views)
+        for d, views in by_device.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -266,26 +295,44 @@ def _address_or_none(value: str) -> str | None:
         return None
 
 
-async def _latest_query(
-    conn: AsyncConnection, device_id: int, mib_object: str
-) -> TableState | None:
-    row = (
-        await conn.execute(
-            select(
-                snmp_queries.c.id,
-                snmp_queries.c.run_id,
-                snmp_queries.c.outcome,
-                snmp_queries.c.indicator,
-                snmp_queries.c.started_at,
-            )
-            .where(snmp_queries.c.device_id == device_id, snmp_queries.c.mib_object == mib_object)
-            .order_by(snmp_queries.c.started_at.desc(), snmp_queries.c.id.desc())
-            .limit(1)
+def _no_tables() -> dict[str, TableState | None]:
+    return dict.fromkeys(NEIGHBOR_TABLES)
+
+
+async def _latest_queries(
+    conn: AsyncConnection, device_ids: list[int]
+) -> dict[int, dict[str, TableState | None]]:
+    """The latest query of each neighbour table on each device, in one query."""
+    found = {d: _no_tables() for d in device_ids}
+    if not device_ids:
+        return found
+    rows = await conn.execute(
+        select(
+            snmp_queries.c.device_id,
+            snmp_queries.c.mib_object,
+            snmp_queries.c.id,
+            snmp_queries.c.run_id,
+            snmp_queries.c.outcome,
+            snmp_queries.c.indicator,
+            snmp_queries.c.started_at,
         )
-    ).first()
-    if row is None:
-        return None
-    return TableState(row.id, row.run_id, row.outcome, row.indicator, row.started_at)
+        .ext(distinct_on(snmp_queries.c.device_id, snmp_queries.c.mib_object))
+        .where(
+            snmp_queries.c.device_id.in_(device_ids),
+            snmp_queries.c.mib_object.in_(NEIGHBOR_TABLES),
+        )
+        .order_by(
+            snmp_queries.c.device_id,
+            snmp_queries.c.mib_object,
+            snmp_queries.c.started_at.desc(),
+            snmp_queries.c.id.desc(),
+        )
+    )
+    for r in rows:
+        found[r.device_id][r.mib_object] = TableState(
+            r.id, r.run_id, r.outcome, r.indicator, r.started_at
+        )
+    return found
 
 
 # --- Local port and decodings -----------------------------------------------

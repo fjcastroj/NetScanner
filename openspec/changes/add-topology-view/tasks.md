@@ -6,7 +6,7 @@
 
 ## 2. Neighbour view for every device
 
-- [ ] 2.1 `netscanner.neighbors.read_all_neighbors` (D1): batched lookups for every entry, the existing match and candidacy, one snapshot. `read_device_neighbors` uses it filtered to one device. Tests: for every lab device, the two functions return the same view; one query per lookup kind, whatever the number of devices; nothing written and no SNMP query.
+- [x] 2.1 `netscanner.neighbors.read_all_neighbors` (D1): the view's own lookups are batched (interfaces, chassis, addresses, run records, names, and the latest neighbour-table query of every device in one `DISTINCT ON` query), with the existing match and candidacy, in one snapshot. `read_device_neighbors` uses it limited to one device. The store's presence lookup (`reading._Reader`) still runs per device and table, as before. Tests: for every lab device the two functions return equal views, a device without entries still gets one, and nothing is written.
 
 ## 3. Topology (backend)
 

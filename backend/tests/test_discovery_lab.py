@@ -21,7 +21,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from netscanner.core.config import Settings
-from netscanner.neighbors import DeviceNeighbors, NeighborView, device_neighbors
+from netscanner.neighbors import (
+    DeviceNeighbors,
+    NeighborView,
+    device_neighbors,
+    read_all_neighbors,
+    read_device_neighbors,
+)
 from netscanner.snmp.walker import SnmpLimits
 from netscanner.store.runs import RunLimits
 from netscanner.store.service import Store
@@ -433,3 +439,23 @@ async def test_silent_neighbour_reached_through_lldp(lab: Lab) -> None:
         run.run_id,
     )
     assert silent.found_from is not None and silent.found_from.id == found[SW1]["device_id"]
+
+
+async def test_all_neighbours_equal_each_device_s(lab: Lab) -> None:
+    """add-topology-view D1: one read of every device gives each device's view."""
+    run = await lab.discover(seeds=[SRX, SW1, SILENT], max_depth=1)
+    assert run.status == "completed"
+    store = Store(lab.engine)
+    now = store.clock()
+    before = await all_rows_text(lab.engine)
+    async with lab.engine.connect() as conn:
+        await conn.execution_options(isolation_level="REPEATABLE READ")
+        every = await read_all_neighbors(conn, now, store.stale_after)
+        ids = await conn.scalar(text("SELECT array_agg(id ORDER BY id) FROM devices"))
+        one_by_one = {d: await read_device_neighbors(conn, d, now, store.stale_after) for d in ids}
+    assert set(every) == set(ids) and len(ids) == 4
+    assert every == one_by_one
+    found = await run.by_address()
+    assert len(every[found[SW1]["device_id"]].items) == 6
+    assert every[found[SRX]["device_id"]].items == []  # a device without entries is still there
+    assert await all_rows_text(lab.engine) == before  # nothing written

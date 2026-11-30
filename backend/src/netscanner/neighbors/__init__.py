@@ -24,6 +24,7 @@ from netscanner.neighbors.view import (
     NeighborView,
     TableState,
     device_neighbors,
+    read_all_neighbors,
     read_device_neighbors,
 )
 
@@ -41,5 +42,6 @@ __all__ = [
     "NeighborView",
     "TableState",
     "device_neighbors",
+    "read_all_neighbors",
     "read_device_neighbors",
 ]

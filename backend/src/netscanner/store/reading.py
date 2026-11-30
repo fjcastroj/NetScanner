@@ -313,13 +313,15 @@ async def read_addresses(
 
 
 async def read_neighbors(
-    conn: AsyncConnection, device_id: int, now: datetime, stale_after: timedelta
+    conn: AsyncConnection, device_id: int | None, now: datetime, stale_after: timedelta
 ) -> list[RecordView]:
+    """Neighbour entries of one device, or of every device with ``None`` (add-topology-view D1)."""
+    conditions = [] if device_id is None else [neighbor_entries.c.device_id == device_id]
     return await _Reader(conn, now, stale_after).records(
         neighbor_entries,
         NEIGHBOR_GROUPS,
         ("protocol", "local_port_num", "remote_index"),
-        neighbor_entries.c.device_id == device_id,
+        *conditions,
     )
 
 
