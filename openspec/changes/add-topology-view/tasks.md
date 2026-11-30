@@ -10,13 +10,13 @@
 
 ## 3. Topology (backend)
 
-- [ ] 3.1 `topology-same-chassis` and `topology-mutual-adjacency` in the registry and in `docs/provenance.md`.
-- [ ] 3.2 `netscanner.topology.build` nodes (D2): managed, unmanaged by LLDP chassis key or CDP device id, by entry without a chassis id, ambiguous on a conflict, no link for a self-match, and LLDP and CDP never merged. Fixture tests for each case.
-- [ ] 3.3 Links (D3): ends, merging reports from the same side, confirmed by mutual coherent ports (LLDP port id and subtype, CDP interface name), one-sided links, `mutual_ports_disagree`, local port not mapped, observed existence and inferred remote identity. Fixture tests for each case.
-- [ ] 3.4 Staleness (D4) and groups (D5): staleness of links, nodes, managed nodes and groups; group criterion, kind order (telephone before switch), threshold 3, nodes of two devices excluded, ambiguous nodes excluded. Fixture tests.
-- [ ] 3.5 Neighbour table states on managed nodes (`ok`, `empty`, `not_available`, `no_response`, never queried). Tests: `srx-01` empty in the lab, and `not_available` and `no_response` from fixtures and the scripted agent.
-- [ ] 3.6 Lab end to end: the five cases of D9, including the stale case with a second run that excludes `lab-sw-03` and a short staleness period, and no query sent by the read.
-- [ ] 3.7 Managed devices without adjacencies (D2): every device is a node, marked `isolated` when no link touches it. Tests: `srx-01` discovered alone (only seed, depth 0) is isolated with LLDP state `empty`; in the end-to-end run it is not isolated, because `lab-sw-01` reports it.
+- [x] 3.1 `topology-same-chassis` and `topology-mutual-adjacency` in the registry and in `docs/provenance.md`.
+- [x] 3.2 `netscanner.topology.build` nodes (D2): managed, unmanaged by LLDP chassis key or CDP device id, by entry without a chassis id, ambiguous on a conflict, no link for a self-match, and LLDP and CDP never merged. Fixture tests for each case: they store entries through the store and read real neighbour views, instead of the database-free fixtures of D10, so the topology rules run on the same views as in production.
+- [x] 3.3 Links (D3): ends, merging reports from the same side, confirmed by mutual coherent ports (LLDP port id and subtype, CDP interface name), one-sided links, `mutual_ports_disagree`, local port not mapped, observed existence and inferred remote identity. Fixture tests for each case.
+- [x] 3.4 Staleness (D4) and groups (D5): staleness of links, nodes, managed nodes and groups; group criterion, kind order (telephone before switch), threshold 3, nodes of two devices excluded, ambiguous nodes excluded. Fixture tests.
+- [x] 3.5 Neighbour table states on managed nodes (`ok`, `empty`, `not_available`, `no_response`, never queried). Tests: `srx-01` empty in the lab, and `not_available` and `no_response` from fixtures and the scripted agent.
+- [x] 3.6 Lab end to end: the five cases of D9, including the stale case with a second run that excludes `lab-sw-03` and a short staleness period, and no query sent by the read.
+- [x] 3.7 Managed devices without adjacencies (D2): every device is a node, marked `isolated` when no link touches it. Tests: `srx-01` discovered alone (only seed, depth 0) is isolated with LLDP state `empty`; in the end-to-end run it is not isolated, because `lab-sw-01` reports it.
 
 ## 4. API
 

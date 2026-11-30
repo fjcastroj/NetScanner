@@ -12,6 +12,7 @@ datagram.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -30,7 +31,8 @@ from netscanner.neighbors import (
 )
 from netscanner.snmp.walker import SnmpLimits
 from netscanner.store.runs import RunLimits
-from netscanner.store.service import Store
+from netscanner.store.service import Store, utcnow
+from netscanner.topology import Link, Node, Topology, read_topology
 
 from .conftest import DiscoveryLab, all_rows_text
 from .discovery_run import Network, Run, discover
@@ -459,3 +461,104 @@ async def test_all_neighbours_equal_each_device_s(lab: Lab) -> None:
     assert len(every[found[SW1]["device_id"]].items) == 6
     assert every[found[SRX]["device_id"]].items == []  # a device without entries is still there
     assert await all_rows_text(lab.engine) == before  # nothing written
+
+
+# --- Topology over the lab (add-topology-view D9, topology-view spec) ------------
+
+
+def _by_name(topology: Topology) -> dict[str, Node]:
+    return {n.name or n.id: n for n in topology.nodes}
+
+
+async def test_topology_of_the_lab(lab: Lab) -> None:
+    run = await lab.discover(seeds=[SRX, SW1, SILENT], max_depth=1)
+    assert run.status == "completed"
+    found = await run.by_address()
+    queries = await scalar(lab.engine, "SELECT count(*) FROM snmp_queries")
+    topology = await read_topology(Store(lab.engine))
+    assert await scalar(lab.engine, "SELECT count(*) FROM snmp_queries") == queries
+    nodes = _by_name(topology)
+    managed = {n.device_id for n in topology.nodes if n.kind == "managed"}
+    assert managed == {found[a]["device_id"] for a in (SRX, SW1, SW2, SW3)}
+    unmanaged = sorted(n.name for n in topology.nodes if n.kind == "unmanaged")
+    assert unmanaged == [
+        "lab-ap-01", "lab-cam-01", "lab-ph-01", "lab-ph-02", "lab-ph-03", "lab-ph-04", "lab-ph-05"
+    ]  # fmt: skip
+    assert [n for n in topology.nodes if n.kind == "ambiguous"] == []
+    assert (len(topology.nodes), len(topology.links)) == (11, 11)
+
+    sw1, sw2, sw3 = (f"device:{found[a]['device_id']}" for a in (SW1, SW2, SW3))
+    srx = f"device:{found[SRX]['device_id']}"
+
+    def between(a: str, b: str) -> list[Link]:
+        return [x for x in topology.links if {e.node for e in x.ends} == {a, b}]
+
+    # Confirmed: lab-sw-01 ge-0/0/22 <-> lab-sw-03 ge-0/0/0.
+    (confirmed,) = between(sw1, sw3)
+    assert confirmed.link_class == "confirmed" and confirmed.methods == [
+        "topology-mutual-adjacency"
+    ]
+    assert {(e.node, e.if_name) for e in confirmed.ends} == {(sw1, "ge-0/0/22"), (sw3, "ge-0/0/0")}
+    # Seen from one side: lab-sw-02 has no LLDP-MIB, srx-01 reports no neighbours.
+    for other in (sw2, srx):
+        (link,) = between(sw1, other)
+        assert link.link_class == "one_sided" and not link.mutual_ports_disagree
+        assert link.identity[0]["status"] == "linked" and link.identity[0]["origin"] == "inferred"
+    # lab-ap-01, reported by both switches, is one node.
+    ap = nodes["lab-ap-01"]
+    assert ap.identity is not None and ap.identity["method"] == "topology-same-chassis"
+    assert len(between(sw1, ap.id)) == len(between(sw3, ap.id)) == 1
+    # The four phones of lab-sw-03 form one group; lab-ph-01 alone does not.
+    (group,) = topology.groups
+    assert (group.kind, group.device_id, len(group.members)) == (
+        "telephone",
+        found[SW3]["device_id"],
+        4,
+    )
+    assert nodes["lab-ph-01"].group is None and nodes["lab-ph-01"].role == "telephone"
+    # srx-01 reports nothing but lab-sw-01 reports it: not isolated.
+    assert not _node(topology, srx).isolated
+    assert _node(topology, srx).neighbor_tables["lldp"] == "empty"
+    assert not any(n.isolated for n in topology.nodes)
+    assert not any(n.stale for n in topology.nodes) and not any(x.stale for x in topology.links)
+
+
+def _node(topology: Topology, node_id: str) -> Node:
+    return next(n for n in topology.nodes if n.id == node_id)
+
+
+async def test_topology_stale_after_a_run_without_lab_sw_03(lab: Lab) -> None:
+    first = await lab.discover(seeds=[SRX, SW1, SILENT], max_depth=1)
+    assert first.status == "completed"
+    sw3 = f"device:{(await first.by_address())[SW3]['device_id']}"
+    await asyncio.sleep(1)
+    between_runs = utcnow()
+    await asyncio.sleep(1)
+    second = await lab.discover(seeds=[SRX, SW1, SILENT], max_depth=1, exclusions=[f"{SW3}/32"])
+    assert second.status == "completed"
+    assert (await second.by_address())[SW3]["skip_reason"] == "excluded"
+    # Stale: older than the moment between the two runs.
+    topology = await read_topology(Store(lab.engine, stale_after=utcnow() - between_runs))
+    sw1 = f"device:{(await second.by_address())[SW1]['device_id']}"
+    links = {frozenset(e.node for e in x.ends): x for x in topology.links}
+    confirmed = links[frozenset({sw1, sw3})]
+    assert (
+        confirmed.link_class == "confirmed" and not confirmed.stale
+    )  # lab-sw-01's side is current
+    assert {e.stale for e in confirmed.entries} == {True, False}
+    only_sw3 = [x for x in topology.links if sw3 in {e.node for e in x.ends} and x is not confirmed]
+    assert len(only_sw3) == 5 and all(x.stale for x in only_sw3)  # lab-ap-01 and four phones
+    (group,) = topology.groups
+    assert group.stale
+    nodes = _by_name(topology)
+    assert not nodes["lab-ap-01"].stale  # lab-sw-01 still reports it
+    assert _node(topology, sw3).stale and not _node(topology, sw1).stale
+
+
+async def test_firewall_discovered_alone_is_isolated(lab: Lab) -> None:
+    run = await lab.discover(seeds=[SRX], max_depth=0)
+    assert run.status == "completed"
+    topology = await read_topology(Store(lab.engine))
+    (srx,) = topology.nodes
+    assert (srx.kind, srx.isolated, topology.links) == ("managed", True, [])
+    assert srx.neighbor_tables["lldp"] == "empty"

@@ -237,6 +237,26 @@ _NEIGHBOR_METHODS = (
         "device; a chassis id is an identifier, not an address to manage it (N3).",
     ),
     Method(
+        "topology-same-chassis",
+        Origin.INFERRED,
+        1,
+        "Neighbour entries of several devices shown as one unmanaged node because they "
+        "report the same LLDP chassis id subtype and value, or the same CDP device id "
+        "(add-topology-view D2).",
+        "Assumes a chassis or device id identifies one device (H3); never applied across "
+        "LLDP and CDP, nor to entries without an identifier.",
+    ),
+    Method(
+        "topology-mutual-adjacency",
+        Origin.INFERRED,
+        1,
+        "Two managed devices that report each other, each reporting as remote port the "
+        "other's own local port id (LLDP) or interface name (CDP), shown as one confirmed "
+        "link (add-topology-view D3).",
+        "Assumes two coherent reports describe the same cable; the identity of each end is "
+        "the neighbour view's inferred match (T1 for the port formats).",
+    ),
+    Method(
         "lldp-capabilities-bits",
         Origin.OBSERVED,
         1,

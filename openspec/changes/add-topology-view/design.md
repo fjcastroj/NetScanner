@@ -110,8 +110,9 @@ device A and entry `e_B` of device B satisfy all of these:
    that B advertises for `e_B`'s local port (LLDP `local_map.local_port_id`);
 3. the same holds the other way round.
 
-For CDP, the remote port (`cdpCacheDevicePort`) must equal the `ifName` or
-`ifDescr` of the other side's local interface. The two entries become one
+For CDP, the remote port (`cdpCacheDevicePort`) must equal the `ifName` of
+the other side's mapped local interface. CDP carries no port subtype, and
+`ifName` is what the neighbour view exposes. The two entries become one
 link with both as supporting entries. The confirmation is inferred: it
 assumes that two coherent reports describe the same cable.
 
