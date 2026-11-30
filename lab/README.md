@@ -172,6 +172,8 @@ community, which is the data file name.
 | H2 | `ifIndex` values persist across reboots | Needs two comparable captures around a reboot; there is one capture |
 | H3 | Chassis identifiers are unique and stable | One real device cannot show uniqueness or stability; HA clusters such as `srx-01`'s chassis cluster may share identifiers |
 | H6 | A FortiSwitch in FortiLink mode answers SNMP on its own address, and with which tables | No managed FortiSwitch has been captured; `lab-sw-02` is synthetic and proves nothing about it |
+| N1 | A device advertises its own `lldpLocChassisId` to its LLDP neighbours | `lab-sw-01` advertising `srx-01`'s identifier is synthetic: the generator copies it, so the lab proves the matching code, not the behaviour |
+| N2 | The management address advertised over LLDP is one of the device's own addresses | Same reason: the lab's advertised addresses are chosen by the generator |
 
 H4 (`noSuchObject` versus `noSuchInstance` on a column probe) and H5
 (GETBULK with 25 repetitions) were confirmed for `srx-01`'s model and

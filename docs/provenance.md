@@ -76,7 +76,7 @@ foreign keys, so no table can forget them. Its check constraints are:
 |-------|--------|
 | `devices` | `system` (system group and enterprise number), `chassis` (LLDP chassis identifier), `vendor` (inferred vendor name), `model` (model and software version) |
 | `interfaces` | `base` (`ifTable`), `ext` (`ifXTable`), `speed` (observed derivation with sources from both tables) |
-| `neighbor_entries` | `entry` (`lldpRemTable` or CDP cache), `man_addr` (`lldpRemManAddrTable`), `local_map` (mapping to a local interface, with its own verification times and queries, plus a failure reason) |
+| `neighbor_entries` | `entry` (`lldpRemTable`, remote system description included, or CDP cache), `man_addr` (`lldpRemManAddrTable`, or the address columns of the same CDP cache row; a confirmed absence only when a complete `lldpRemManAddrTable` answer has no row for an entry confirmed by the `lldpRemTable` query of the same run, `add-device-neighbors` D5), `local_map` (mapping to a local interface, with its own verification times and queries, plus a failure reason) |
 | `device_addresses`, `ip_mac_entries`, `identity_resolutions` | one group each |
 
 ### Storing a datum again
