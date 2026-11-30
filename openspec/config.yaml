@@ -118,7 +118,12 @@ context: |
   - SNMP library: PySNMP vs Net-SNMP is an OPEN decision, to be settled
     with measurements against real devices. All SNMP access goes through a
     project-owned client interface so the library can be swapped.
-  - sFlow: sflowtool vs own parser is an OPEN decision.
+  - sFlow: DECIDED in add-sflow-analysis (iteration 4): own sFlow v5
+    parser in Python, standard library only, with explicit bounds checks,
+    in a separate `sflow` service. sflowtool was not chosen: it is an
+    external C binary whose text output would have to be parsed again, and
+    it would not let the service validate every field it stores. Validated
+    with synthetic sFlow only; real devices are a documented limitation.
   - Frontend: React, TypeScript, Vite, react-i18next.
   - Topology map library: DECIDED in add-topology-view (iteration 3):
     Cytoscape.js 3.35.0, exact version, MIT licence, no runtime
@@ -127,7 +132,10 @@ context: |
     The backend still exposes topology as plain nodes and links with their
     provenance, so the API and data model never depend on a visualisation
     library.
-  - Chart library: OPEN decision, taken in the iteration that needs it.
+  - Chart library: DECIDED in add-sflow-analysis (iteration 4): uPlot
+    1.6.32, exact version, MIT licence, no runtime dependencies, its own
+    TypeScript types, loaded only by the pages that draw charts. Rankings
+    and tables stay plain HTML.
   - Database: PostgreSQL. Workers coordinate through the database (no
     message broker in the TFE scope).
   - Deployment: Docker Compose on a single server.
