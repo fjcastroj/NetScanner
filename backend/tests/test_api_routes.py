@@ -289,7 +289,10 @@ async def test_lab_run_devices_list_and_srx01_detail(
     assert entry["source"] == "LLDP-MIB::lldpRemTable" and entry["presence"] == "present"
     assert entry["fields"]["remote_chassis_id"]["run_id"] == run_id
     assert entry["first_seen_at"] and entry["last_seen_at"] and entry["stale"] is False
-    ph = by_name["lab-ph-01"]["candidacy"]
+    phone = by_name["lab-ph-01"]
+    assert phone["groups"]["entry"]["fields"]["remote_chassis_id"]["value"] == SILENT
+    assert phone["chassis_subtype_name"] == "networkAddress"  # fix-lldp-binary-identifiers
+    ph = phone["candidacy"]
     assert ph["reason"] is None
     assert [(a["address"], a["result"], a["run_id"]) for a in ph["addresses"]] == [
         (SILENT, "no_response", run_id)

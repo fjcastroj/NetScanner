@@ -59,6 +59,8 @@ LAB_DEVICES = {"10.99.0.13", "10.99.0.2", "10.99.0.3"}
 LAB_SW1 = "10.99.0.2"
 LAB_SW1_NEIGHBOURS = 5
 LAB_LINKED = ("10.99.0.13", "10.99.0.3")
+# lab-ph-01's chassis id has subtype networkAddress (fix-lldp-binary-identifiers).
+LAB_PHONE_CHASSIS = "10.99.0.9"
 STACK_ADMIN = "stack-admin"
 SESSION_COOKIE = "netscanner_session"
 RUN_SECONDS = 180
@@ -517,7 +519,22 @@ def lab_neighbours(stack: Stack, device_ids: dict[str, int]) -> None:
     linked = sorted(i for ids in linked_neighbours(body).values() for i in ids)
     expected = sorted(device_ids[a] for a in LAB_LINKED)
     check(linked == expected, "srx-01 and lab-sw-02 are its linked neighbours")
+    chassis = neighbour_chassis(body, "lab-ph-01")
+    check(
+        chassis == (LAB_PHONE_CHASSIS, "networkAddress"),
+        f"lab-ph-01's network-address chassis id read as an address: {chassis}",
+    )
     check(stack.api("GET", "/api/devices/999999/neighbors")[0] == 404, "unknown device: 404")
+
+
+def neighbour_chassis(body: dict, name: str) -> tuple[object, object] | None:
+    """Chassis id value and subtype name of the neighbour with that system name."""
+    for item in body.get("items", []):
+        fields = ((item.get("groups") or {}).get("entry") or {}).get("fields") or {}
+        if (fields.get("remote_sys_name") or {}).get("value") == name:
+            value = (fields.get("remote_chassis_id") or {}).get("value")
+            return value, item.get("chassis_subtype_name")
+    return None
 
 
 def lab_polling(stack: Stack, device_ids: dict[str, int]) -> None:

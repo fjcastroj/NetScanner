@@ -50,3 +50,23 @@ def test_linked_neighbours_reads_names_and_device_ids() -> None:
     }
     assert stack_test.linked_neighbours(body) == {"lab-sw-02": [3], "lab-dev-01": [1]}
     assert stack_test.linked_neighbours({}) == {}
+
+
+def test_neighbour_chassis_reads_value_and_subtype_name() -> None:
+    body = {
+        "items": [
+            {
+                "groups": {
+                    "entry": {
+                        "fields": {
+                            "remote_sys_name": {"value": "lab-ph-01"},
+                            "remote_chassis_id": {"value": "10.99.0.9"},
+                        }
+                    }
+                },
+                "chassis_subtype_name": "networkAddress",
+            }
+        ]
+    }
+    assert stack_test.neighbour_chassis(body, "lab-ph-01") == ("10.99.0.9", "networkAddress")
+    assert stack_test.neighbour_chassis(body, "lab-cam-01") is None

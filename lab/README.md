@@ -45,7 +45,9 @@ only by lab data.
       identifier, system name and description, the `ifName` of its
       management interface as port, and 10.99.0.13 (all derived from
       `srx-01`): linked by chassis identifier and by address;
-    - `lab-ph-01` advertising 10.99.0.9, where nothing answers;
+    - `lab-ph-01` advertising 10.99.0.9, where nothing answers, with a chassis
+      id of subtype networkAddress (5) holding that same IPv4 address, as IP
+      phones often identify themselves (`fix-lldp-binary-identifiers`);
     - `lab-cam-01` advertising no management address.
 
     Their capabilities follow `LldpSystemCapabilitiesMap` (bit 0 most
@@ -174,6 +176,7 @@ community, which is the data file name.
 | H6 | A FortiSwitch in FortiLink mode answers SNMP on its own address, and with which tables | No managed FortiSwitch has been captured; `lab-sw-02` is synthetic and proves nothing about it |
 | N1 | A device advertises its own `lldpLocChassisId` to its LLDP neighbours | `lab-sw-01` advertising `srx-01`'s identifier is synthetic: the generator copies it, so the lab proves the matching code, not the behaviour |
 | N2 | The management address advertised over LLDP is one of the device's own addresses | Same reason: the lab's advertised addresses are chosen by the generator |
+| N3 | A device with a networkAddress chassis id has that address among its own | `lab-ph-01`'s chassis id is invented, and no agent answers on it |
 
 H4 (`noSuchObject` versus `noSuchInstance` on a column probe) and H5
 (GETBULK with 25 repetitions) were confirmed for `srx-01`'s model and
