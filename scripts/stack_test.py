@@ -473,8 +473,9 @@ def authenticated_lab_discovery(stack: Stack) -> None:
     status, devices = stack.api("GET", "/api/devices")
     addresses = {d.get("management_address") for d in devices.get("items", [])}
     check(
-        status == 200 and devices.get("total") == 3 and addresses == LAB_DEVICES,
-        "the device list returns the four lab devices",
+        status == 200 and devices.get("total") == len(LAB_DEVICES) and addresses == LAB_DEVICES,
+        f"the device list returns the four lab devices (total {devices.get('total')},"
+        f" management addresses {sorted(str(a) for a in addresses)})",
     )
     summary = (run.get("report") or {}).get("summary") or {}
     print(
