@@ -54,6 +54,11 @@ LAB_SETTINGS = {
     "max_datagrams": 50000,
 }
 LAB_DEVICES = {"10.99.0.13", "10.99.0.2", "10.99.0.3"}
+# lab-sw-01's LLDP neighbours (add-device-neighbors): five, of which srx-01 and
+# lab-sw-02 are in the inventory; the others are lab-ap-01, lab-ph-01 and lab-cam-01.
+LAB_SW1 = "10.99.0.2"
+LAB_SW1_NEIGHBOURS = 5
+LAB_LINKED = ("10.99.0.13", "10.99.0.3")
 STACK_ADMIN = "stack-admin"
 SESSION_COOKIE = "netscanner_session"
 RUN_SECONDS = 180
@@ -388,6 +393,7 @@ PROTECTED = (
     ("GET", "/api/runs", None),
     ("POST", "/api/runs", None),
     ("GET", "/api/devices", None),
+    ("GET", "/api/devices/1/neighbors", None),
     ("GET", "/api/auth/session", None),
 )
 
@@ -474,7 +480,9 @@ def authenticated_lab_discovery(stack: Stack) -> None:
         f"datagrams, limits reached {summary.get('limits_reached')}",
         flush=True,
     )
-    lab_polling(stack, {d["management_address"]: d["id"] for d in devices["items"]})
+    device_ids = {d["management_address"]: d["id"] for d in devices["items"]}
+    lab_neighbours(stack, device_ids)
+    lab_polling(stack, device_ids)
 
     step("logout")
     old = stack.cookie
@@ -484,6 +492,32 @@ def authenticated_lab_discovery(stack: Stack) -> None:
     stack.cookie = old
     check(stack.api("GET", "/api/devices")[0] == 401, "the old session token is refused")
     stack.cookie = None
+
+
+def linked_neighbours(body: dict) -> dict[str, list[int]]:
+    """Remote system name -> ids of the devices each linked neighbour points to."""
+    linked = {}
+    for item in body.get("items", []):
+        match = item.get("match") or {}
+        if match.get("status") != "linked":
+            continue
+        entry = ((item.get("groups") or {}).get("entry") or {}).get("fields") or {}
+        name = (entry.get("remote_sys_name") or {}).get("value")
+        linked[name] = [d.get("id") for d in match.get("devices", [])]
+    return linked
+
+
+def lab_neighbours(stack: Stack, device_ids: dict[str, int]) -> None:
+    """add-device-neighbors 6.1: lab-sw-01's neighbours through the web port."""
+    step("neighbours of lab-sw-01")
+    status, body = stack.api("GET", f"/api/devices/{device_ids[LAB_SW1]}/neighbors")
+    check(status == 200, "neighbours of lab-sw-01 read")
+    items = body.get("items", [])
+    check(len(items) == LAB_SW1_NEIGHBOURS, f"lab-sw-01 has {len(items)} LLDP neighbours")
+    linked = sorted(i for ids in linked_neighbours(body).values() for i in ids)
+    expected = sorted(device_ids[a] for a in LAB_LINKED)
+    check(linked == expected, "srx-01 and lab-sw-02 are its linked neighbours")
+    check(stack.api("GET", "/api/devices/999999/neighbors")[0] == 404, "unknown device: 404")
 
 
 def lab_polling(stack: Stack, device_ids: dict[str, int]) -> None:

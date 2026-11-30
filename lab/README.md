@@ -15,8 +15,9 @@ Network `netscanner-lab`, 10.99.0.0/24, gateway 10.99.0.1.
 | 10.99.0.13 | `srx-01` | real, anonymised | Juniper SRX1500, JUNOS 19.4R3.11, captured 2026-11-03 |
 | 10.99.0.2 | `lab-sw-01` | synthetic | Juniper-like access switch with LLDP and Q-BRIDGE |
 | 10.99.0.3 | `lab-sw-02` | synthetic | Fortinet-like switch without LLDP-MIB or `ifXTable` |
-| 10.99.0.9 | none | - | address in the lab range where nothing answers |
+| 10.99.0.9 | none | - | address in the lab range where nothing answers; advertised over LLDP by `lab-ph-01` |
 | 203.0.113.10 | `lab-ap-01` | synthetic | only advertised over LLDP; outside the lab range |
+| none | `lab-ph-01`, `lab-cam-01` | synthetic | LLDP neighbours of `lab-sw-01` only, with no agent |
 
 Each device is a separate snmpsim container with its own address, started by
 the Compose override file `docker-compose.lab.yml`. The lab community is `netscanner-lab`; it is accepted
@@ -35,17 +36,31 @@ only by lab data.
   - bridge port `n` is `ifIndex 500+n` and LLDP port number `n`, so neither
     equals the `ifIndex`;
   - LLDP local ports use the interface name subtype;
-  - two LLDP neighbours: `lab-sw-02` advertising 10.99.0.3, and `lab-ap-01`
-    advertising an address in 203.0.113.0/24;
+  - five LLDP neighbours, all one-sided (none of them reports `lab-sw-01`):
+    - `lab-sw-02` advertising 10.99.0.3: linked to the inventory by address
+      only, because `lab-sw-02` has no LLDP chassis identifier;
+    - `lab-ap-01` advertising an address in 203.0.113.0/24, outside the
+      scope;
+    - `srx-01` on the uplink ge-0/0/23, with `srx-01`'s own chassis
+      identifier, system name and description, the `ifName` of its
+      management interface as port, and 10.99.0.13 (all derived from
+      `srx-01`): linked by chassis identifier and by address;
+    - `lab-ph-01` advertising 10.99.0.9, where nothing answers;
+    - `lab-cam-01` advertising no management address.
+
+    Their capabilities follow `LldpSystemCapabilitiesMap` (bit 0 most
+    significant): bridge, WLAN access point, router, telephone and station
+    only. `srx-01` itself still reports no neighbour;
   - `dot1qTpFdbTable` with FDB ids 3 and 4 mapped to VLANs 10 and 20 through
     `dot1qVlanFdbId`, so FDB ids differ from VLAN ids;
   - 30 host MAC addresses from `srx-01` learned on access ports, `srx-01`'s
     MAC on the uplink, `self` entries and a `mgmt` entry.
   - a small `ipNetToPhysicalTable` on `irb.0` with three entries: 10.99.0.13
     with `srx-01`'s MAC address (derived), 10.99.0.3 with `lab-sw-02`'s MAC
-    address and 10.99.0.9 with an invented MAC address. With IP-MAC following
-    on, they lead discovery to `srx-01`, to `lab-sw-02` (already found over
-    LLDP) and to the silent address.
+    address and 10.99.0.9 with an invented MAC address. The same three
+    addresses are also advertised over LLDP, and LLDP candidates come first,
+    so with `lab-sw-01` as the only seed discovery reaches them through LLDP.
+    IP-MAC following is then seen in `srx-01`'s entries, at depth 2.
 - **`lab-sw-02`** models a smaller switch:
   - no LLDP-MIB, so it is seen from `lab-sw-01` only, a one-sided neighbour;
   - no `ifXTable`, so only 32-bit counters;
@@ -157,6 +172,8 @@ community, which is the data file name.
 | H2 | `ifIndex` values persist across reboots | Needs two comparable captures around a reboot; there is one capture |
 | H3 | Chassis identifiers are unique and stable | One real device cannot show uniqueness or stability; HA clusters such as `srx-01`'s chassis cluster may share identifiers |
 | H6 | A FortiSwitch in FortiLink mode answers SNMP on its own address, and with which tables | No managed FortiSwitch has been captured; `lab-sw-02` is synthetic and proves nothing about it |
+| N1 | A device advertises its own `lldpLocChassisId` to its LLDP neighbours | `lab-sw-01` advertising `srx-01`'s identifier is synthetic: the generator copies it, so the lab proves the matching code, not the behaviour |
+| N2 | The management address advertised over LLDP is one of the device's own addresses | Same reason: the lab's advertised addresses are chosen by the generator |
 
 H4 (`noSuchObject` versus `noSuchInstance` on a column probe) and H5
 (GETBULK with 25 repetitions) were confirmed for `srx-01`'s model and

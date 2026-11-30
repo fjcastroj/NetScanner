@@ -92,10 +92,16 @@ def test_switches_are_consistent_with_srx01() -> None:
     hosts = learned_macs - {srx.mac, "020000aa0200"}
     assert len(hosts) == gen.SW1_HOSTS and hosts <= srx_macs
 
-    # The LLDP neighbour lab-sw-02 advertises lab-sw-02's own address.
+    # LLDP neighbours: lab-sw-02 advertises lab-sw-02's own address, srx-01 its
+    # management address, lab-ph-01 the silent address, lab-ap-01 an external one.
     man = [o for o in sw1 if o.startswith("1.0.8802.1.1.2.1.4.2.1.3.")]
     advertised = {".".join(o.split(".")[-4:]) for o in man}
-    assert advertised == {gen.SW2_ADDRESS, gen.EXTERNAL_NEIGHBOR_ADDRESS}
+    assert advertised == {
+        gen.SW2_ADDRESS,
+        gen.EXTERNAL_NEIGHBOR_ADDRESS,
+        srx.management_address,
+        gen.SILENT_ADDRESS,
+    }
     assert sw2[f"1.3.6.1.2.1.4.20.1.1.{gen.SW2_ADDRESS}"] == ("64", gen.SW2_ADDRESS)
 
     # lab-sw-02: no LLDP-MIB, no ifXTable, hosts with srx-01's MAC and IP pairs.
@@ -125,6 +131,88 @@ def test_switches_are_consistent_with_srx01() -> None:
     # Every lab address is distinct and no device holds the silent one.
     used = {srx.management_address, gen.SW1_ADDRESS, gen.SW2_ADDRESS}
     assert len(used) == 3 and gen.SILENT_ADDRESS not in used | srx_ips
+
+
+REM = "1.0.8802.1.1.2.1.4.1.1"
+MAN_ADDR = "1.0.8802.1.1.2.1.4.2.1.3"
+# LldpSystemCapabilitiesMap, bit 0 being the most significant bit of the first octet.
+LLDP_CAPABILITIES = (
+    "other",
+    "repeater",
+    "bridge",
+    "wlanAccessPoint",
+    "router",
+    "telephone",
+    "docsisCableDevice",
+    "stationOnly",
+)
+
+
+def lldp_neighbors(sw1: dict[str, tuple[str, str]]) -> dict[str, dict[str, str]]:
+    """lab-sw-01's remote entries by system name: column number -> value, and key."""
+    by_key: dict[str, dict[str, str]] = {}
+    for oid, (_, value) in sw1.items():
+        if oid.startswith(f"{REM}."):
+            column, key = oid[len(REM) + 1 :].split(".", 1)
+            by_key.setdefault(key, {"key": key})[column] = value
+    return {entry["9"]: entry for entry in by_key.values()}
+
+
+def decode_capabilities(value: str) -> list[str]:
+    bits = int(value, 16)
+    width = len(value) * 4
+    return [name for i, name in enumerate(LLDP_CAPABILITIES) if bits >> (width - 1 - i) & 1]
+
+
+def test_lldp_neighbours_of_lab_sw_01() -> None:
+    srx = gen.read_srx(DATA / "srx-01.snmprec")
+    sw1 = records(DATA / "lab-sw-01.snmprec")
+    srx_records = records(DATA / "srx-01.snmprec")
+    neighbors = lldp_neighbors(sw1)
+    assert set(neighbors) == {
+        "lab-sw-02",
+        "lab-ap-01",
+        srx.lldp.sys_name,
+        "lab-ph-01",
+        "lab-cam-01",
+    }
+
+    # The uplink neighbour carries srx-01's own LLDP identity, read from its capture.
+    uplink = neighbors[srx.lldp.sys_name]
+    assert uplink["key"].split(".")[1] == "24"  # bridge port 24: ge-0/0/23
+    assert uplink["4"] == srx_records["1.0.8802.1.1.2.1.3.1.0"][1]
+    assert uplink["5"] == srx_records["1.0.8802.1.1.2.1.3.2.0"][1].lower()
+    assert uplink["9"] == srx_records["1.0.8802.1.1.2.1.3.3.0"][1]
+    assert uplink["10"] == srx_records["1.0.8802.1.1.2.1.3.4.0"][1]
+    if_index = srx_records[f"1.3.6.1.2.1.4.20.1.2.{srx.management_address}"][1]
+    assert uplink["6"] == "5"
+    assert uplink["7"] == srx_records[f"1.3.6.1.2.1.31.1.1.1.1.{if_index}"][1]
+
+    # Management addresses: every neighbour but lab-cam-01 has one row.
+    rows = {o[len(MAN_ADDR) + 1 :] for o in sw1 if o.startswith(f"{MAN_ADDR}.")}
+    keyed = {".".join(r.split(".")[:3]): ".".join(r.split(".")[-4:]) for r in rows}
+    expected = {
+        "lab-sw-02": gen.SW2_ADDRESS,
+        "lab-ap-01": gen.EXTERNAL_NEIGHBOR_ADDRESS,
+        srx.lldp.sys_name: srx.management_address,
+        "lab-ph-01": gen.SILENT_ADDRESS,
+    }
+    assert {name: keyed.get(n["key"]) for name, n in neighbors.items()} == {
+        **expected,
+        "lab-cam-01": None,
+    }
+
+    # Capabilities decode to each device's role (supported and enabled alike).
+    roles = {
+        "lab-sw-02": ["bridge"],
+        "lab-ap-01": ["wlanAccessPoint"],
+        srx.lldp.sys_name: ["router"],
+        "lab-ph-01": ["telephone"],
+        "lab-cam-01": ["stationOnly"],
+    }
+    for name, entry in neighbors.items():
+        assert entry["11"] == entry["12"]
+        assert decode_capabilities(entry["12"]) == roles[name], name
 
 
 def test_srx01_data_unchanged(lab_copy: Path) -> None:

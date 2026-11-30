@@ -183,6 +183,65 @@ def lldp_chassis(result: TableResult) -> tuple[int, str] | None:
     return subtype, lldp_id(subtype, value, "chassis")
 
 
+# LLDP-MIB textual conventions, used when neighbours are read (add-device-neighbors D6).
+LLDP_CHASSIS_SUBTYPES = {
+    1: "chassisComponent",
+    2: "interfaceAlias",
+    3: "portComponent",
+    4: "macAddress",
+    5: "networkAddress",
+    6: "interfaceName",
+    7: "local",
+}
+LLDP_PORT_SUBTYPES = {
+    1: "interfaceAlias",
+    2: "portComponent",
+    3: "macAddress",
+    4: "networkAddress",
+    5: "interfaceName",
+    6: "agentCircuitId",
+    7: "local",
+}
+# LldpSystemCapabilitiesMap (BITS): position 0 is the most significant bit of
+# the first octet.
+LLDP_CAPABILITIES = (
+    "other",
+    "repeater",
+    "bridge",
+    "wlanAccessPoint",
+    "router",
+    "telephone",
+    "docsisCableDevice",
+    "stationOnly",
+)
+
+
+def lldp_capabilities(raw: str | None) -> list[str] | None:
+    """Names of the set bits of a stored capabilities value (hex digits).
+
+    A set bit with no name is returned as ``bit-N`` by its BITS position; a
+    value that is not hexadecimal decodes to nothing (``None``).
+    """
+    octets = _octets(raw)
+    if octets is None:
+        return None
+    names = []
+    for position in range(len(octets) * 8):
+        if octets[position // 8] >> (7 - position % 8) & 1:
+            known = position < len(LLDP_CAPABILITIES)
+            names.append(LLDP_CAPABILITIES[position] if known else f"bit-{position}")
+    return names
+
+
+def _octets(raw: str | None) -> bytes | None:
+    if raw is None:
+        return None
+    try:
+        return bytes.fromhex(raw)
+    except ValueError:
+        return None
+
+
 def lldp_id(subtype: Any, value: Any, kind: str) -> Any:
     """Chassis or port identifier as text: MAC subtypes in colon notation."""
     if subtype == LLDP_SUBTYPE_MAC[kind] and isinstance(value, bytes) and len(value) == 6:
@@ -222,6 +281,7 @@ def remote_rows(result: TableResult) -> Iterator[dict[str, Any]]:
                 "lldpRemPortIdSubtype": ("remote_port_id_subtype", _same),
                 "lldpRemSysName": ("remote_sys_name", text),
                 "lldpRemPortDesc": ("remote_port_desc", text),
+                "lldpRemSysDesc": ("remote_sys_desc", text),
                 "lldpRemSysCapEnabled": ("remote_capabilities", hexstr),
             },
         )

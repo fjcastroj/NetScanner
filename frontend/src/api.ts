@@ -248,6 +248,67 @@ export type Monitoring = {
   max_interfaces: number
 }
 
+// --- Neighbours of a device (add-device-neighbors D8) --------------------------
+
+export type NeighborTable = { outcome: string; indicator: string | null; at: string; run_id: number; query_id: number }
+
+export type DeviceRef = { id: number; name: string | null }
+
+export type MatchMethod = {
+  method: string
+  version: number
+  evidence: { origin?: string; inputs?: EvidenceInput[] }
+}
+
+export type NeighborMatch = {
+  status: 'linked' | 'conflict' | 'none'
+  origin: Origin
+  devices: (DeviceRef & { methods: MatchMethod[] })[]
+}
+
+export type AddressCandidacy = {
+  address: string
+  // "device", a skip reason, "unresolved" or "not_recorded"
+  result: string
+  run_id: number | null
+  run_status: RunStatus | null
+  run_requested_at: string | null
+  reached_via: string | null
+  depth: number | null
+  found_from: DeviceRef | null
+  device: DeviceRef | null
+}
+
+export type NeighborCandidacy = {
+  reason: 'no_management_address' | 'management_addresses_unknown' | 'not_recorded' | null
+  addresses: AddressCandidacy[]
+}
+
+export type NeighborItem = RecordItem & {
+  protocol: 'lldp' | 'cdp'
+  local_port_num: number
+  remote_index: number
+  local_port: {
+    state: 'mapped' | 'unmapped' | 'not_evaluated'
+    interface_id: number | null
+    if_index: number | null
+    if_name: string | null
+    failure: string | null
+  }
+  chassis_subtype_name: string | null
+  port_subtype_name: string | null
+  capabilities: { raw: string | null; names: string[] | null; method: string; origin: Origin } | null
+  man_addresses: string[] | null
+  match: NeighborMatch
+  candidacy: NeighborCandidacy | null
+}
+
+export type DeviceNeighbors = {
+  device_id: number
+  tables: Record<string, NeighborTable | null>
+  items: NeighborItem[]
+}
+
 export type Status = { authentication: boolean; admin_exists: boolean }
 export type SessionInfo = { username: string; expires_at: string }
 

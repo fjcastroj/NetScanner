@@ -239,6 +239,75 @@ async def test_lab_run_devices_list_and_srx01_detail(
     assert descr["origin"] == "observed" and descr["source"] == "IF-MIB::ifTable"
     assert descr["age_seconds"] >= 0 and descr["stale"] is False and descr["seen_at"]
     assert body["addresses"] and client.get("/api/devices/999999").status_code == 404
+    assert "neighbors" not in body  # the detail does not change (add-device-neighbors D1)
+
+    # Neighbours of lab-sw-01 (device-neighbors spec, add-device-neighbors D8).
+    queries_before = len(await run.queries())
+    response = client.get(f"/api/devices/{by_address[SW1]['id']}/neighbors")
+    assert response.status_code == 200, response.text
+    neighbours = response.json()
+    assert neighbours["device_id"] == by_address[SW1]["id"]
+    assert neighbours["tables"]["LLDP-MIB::lldpRemTable"]["outcome"] == "ok"
+    by_name = {
+        n["groups"]["entry"]["fields"]["remote_sys_name"]["value"]: n for n in neighbours["items"]
+    }
+    assert set(by_name) == {"lab-sw-02", "lab-ap-01", "lab-dev-01", "lab-ph-01", "lab-cam-01"}
+    linked = {
+        name: [(d["id"], d["name"]) for d in n["match"]["devices"]]
+        for name, n in by_name.items()
+        if n["match"]["status"] == "linked"
+    }
+    assert linked == {
+        "lab-dev-01": [(srx["id"], srx["name"]["value"])],
+        "lab-sw-02": [(by_address[SW2]["id"], by_address[SW2]["name"]["value"])],
+    }
+    srx_n = by_name["lab-dev-01"]
+    assert srx_n["match"]["origin"] == "inferred" and srx_n["candidacy"] is None
+    assert {m["method"] for m in srx_n["match"]["devices"][0]["methods"]} == {
+        "neighbor-chassis-id",
+        "neighbor-management-address",
+    }
+    assert all(m["version"] == 1 for m in srx_n["match"]["devices"][0]["methods"])
+    assert srx_n["local_port"] == {
+        "state": "mapped",
+        "interface_id": srx_n["local_port"]["interface_id"],
+        "if_index": 524,
+        "if_name": "ge-0/0/23",
+        "failure": None,
+    }
+    assert srx_n["capabilities"] == {
+        "raw": "08",
+        "names": ["router"],
+        "method": "lldp-capabilities-bits",
+        "origin": "observed",
+    }
+    assert (srx_n["chassis_subtype_name"], srx_n["port_subtype_name"]) == (
+        "macAddress",
+        "interfaceName",
+    )
+    entry = srx_n["groups"]["entry"]
+    assert entry["source"] == "LLDP-MIB::lldpRemTable" and entry["presence"] == "present"
+    assert entry["fields"]["remote_chassis_id"]["run_id"] == run_id
+    assert entry["first_seen_at"] and entry["last_seen_at"] and entry["stale"] is False
+    ph = by_name["lab-ph-01"]["candidacy"]
+    assert ph["reason"] is None
+    assert [(a["address"], a["result"], a["run_id"]) for a in ph["addresses"]] == [
+        (SILENT, "no_response", run_id)
+    ]
+    assert by_name["lab-ap-01"]["candidacy"]["addresses"][0]["result"] == "out_of_scope"
+    assert by_name["lab-cam-01"]["candidacy"] == {
+        "reason": "no_management_address",
+        "addresses": [],
+    }
+    assert by_name["lab-cam-01"]["man_addresses"] == []
+    # srx-01: none, with the state of its tables; unknown device: 404.
+    srx_neighbours = client.get(f"/api/devices/{srx['id']}/neighbors").json()
+    assert srx_neighbours["items"] == []
+    assert srx_neighbours["tables"]["LLDP-MIB::lldpRemTable"]["outcome"] == "empty"
+    missing = client.get("/api/devices/999999/neighbors")
+    assert missing.status_code == 404
+    assert missing.json() == client.get("/api/devices/999999").json()
+    assert len(await run.queries()) == queries_before  # reading sends no query
 
 
 # --- Task 5.7: canary credentials never in an API response --------------------------
@@ -274,6 +343,7 @@ async def test_canary_credential_absent_from_every_api_response(
     devices = client.get("/api/devices").json()["items"]
     assert devices
     responses += [client.get(f"/api/devices/{d['id']}") for d in devices]
+    responses += [client.get(f"/api/devices/{d['id']}/neighbors") for d in devices]
     # Errors and timeouts were part of the run.
     assert {q["outcome"] for q in await run.queries()} >= {"ok", "error", "no_response"}
     for response in responses:

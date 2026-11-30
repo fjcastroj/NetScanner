@@ -9,7 +9,8 @@
 // every value with its origin, age and staleness, method and source on demand.
 // Each interface has a monitoring switch (RF-07): its state comes from the
 // monitoring list, and a refusal at the ceiling turns it back off with the
-// maximum number of monitored interfaces.
+// maximum number of monitored interfaces. The neighbours section loads on
+// its own (add-device-neighbors D10).
 import { useEffect, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
@@ -25,6 +26,7 @@ import {
   type Value,
 } from '../api'
 import { displayValue, Provenance } from '../Provenance'
+import { NeighborsSection } from './NeighborsSection'
 
 const DEVICE_GROUPS = ['system', 'chassis', 'vendor', 'model'] as const
 const INTERFACE_COLUMNS: [string, string][] = [
@@ -210,6 +212,7 @@ export function DevicePage() {
           </tbody>
         </table>
       </div>
+      <NeighborsSection key={device.id} deviceId={String(device.id)} />
       <div className="card">
         <h3>{t('device.interfaces', { count: device.interfaces.length })}</h3>
         {monitoringError && (

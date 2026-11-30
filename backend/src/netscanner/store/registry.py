@@ -205,7 +205,47 @@ _RATE_METHODS = (
     ),
 )
 
-METHODS: dict[str, Method] = {m.name: m for m in (*_METHODS, *_RATE_METHODS)}
+# Neighbour view (add-device-neighbors D3, D6): computed when reading, never
+# stored. A match is always inferred; a capability decoding follows the MIB.
+_NEIGHBOR_METHODS = (
+    Method(
+        "neighbor-chassis-id",
+        Origin.INFERRED,
+        1,
+        "LLDP neighbour entry matched to the device whose stored chassis id subtype and "
+        "value equal the entry's remote chassis id subtype and value.",
+        "Assumes chassis ids are unique and that a device advertises its own "
+        "lldpLocChassisId to its neighbours; neither is guaranteed (H3, N1).",
+    ),
+    Method(
+        "neighbor-management-address",
+        Origin.INFERRED,
+        1,
+        "Neighbour entry matched to the device that has one of the entry's advertised "
+        "management addresses among its stored addresses.",
+        "Assumes the address still belongs to the same device and that the advertised "
+        "address is one of the device's own (N2); addresses are not identities.",
+    ),
+    Method(
+        "lldp-capabilities-bits",
+        Origin.OBSERVED,
+        1,
+        "LLDP system capabilities decoded from LldpSystemCapabilitiesMap, bit 0 being the "
+        "most significant bit of the first octet.",
+        "None beyond LLDP-MIB: the BITS definition names each position.",
+    ),
+    Method(
+        "cdp-capabilities-bits",
+        Origin.OBSERVED,
+        1,
+        "CDP capabilities decoded from cdpCacheCapabilities as a 32-bit value, the least "
+        "significant bit being router.",
+        "None beyond CISCO-CDP-MIB and the CDP capability bits it refers to.",
+    ),
+)
+
+METHODS: dict[str, Method] = {m.name: m for m in (*_METHODS, *_RATE_METHODS, *_NEIGHBOR_METHODS)}
+MATCH_METHODS = ("neighbor-chassis-id", "neighbor-management-address")
 IDENTITY_METHODS = frozenset({"chassis-id", "address"})
 
 

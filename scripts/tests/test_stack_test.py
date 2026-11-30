@@ -2,7 +2,7 @@
 # Copyright 2026 Francisco Javier Castro Jiménez
 # Developed as part of the Final Degree Project (TFE), Bachelor's Degree in
 # Computer Engineering, Universidad Internacional de La Rioja (UNIR).
-"""Tests for scripts/stack_test.py: reading `docker compose port` output."""
+"""Tests for scripts/stack_test.py: `docker compose port` output and neighbour checks."""
 
 from __future__ import annotations
 
@@ -31,3 +31,22 @@ def test_unpublished_port_forms(output: str) -> None:
 )
 def test_published_port_fails(output: str) -> None:
     assert not stack_test.port_unpublished(output)
+
+
+def test_linked_neighbours_reads_names_and_device_ids() -> None:
+    def item(name: str, status: str, ids: list[int]) -> dict:
+        return {
+            "groups": {"entry": {"fields": {"remote_sys_name": {"value": name}}}},
+            "match": {"status": status, "devices": [{"id": i} for i in ids]},
+        }
+
+    body = {
+        "items": [
+            item("lab-sw-02", "linked", [3]),
+            item("lab-ap-01", "none", []),
+            item("lab-sw-09", "conflict", [1, 3]),
+            item("lab-dev-01", "linked", [1]),
+        ]
+    }
+    assert stack_test.linked_neighbours(body) == {"lab-sw-02": [3], "lab-dev-01": [1]}
+    assert stack_test.linked_neighbours({}) == {}

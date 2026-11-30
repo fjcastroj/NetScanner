@@ -266,5 +266,95 @@
       "interface_not_available": "el dispositivo ya no informa de la interfaz",
       "other": "las dos muestras no se pueden comparar"
     }
+  },
+  "neighbors": {
+    "title": "Vecinos ({{count}})",
+    "load_error": "No se han podido cargar los vecinos. El resto del detalle del dispositivo se sigue mostrando.",
+    "none": "No hay vecinos LLDP ni CDP guardados para este dispositivo.",
+    "absent": "no está en la última consulta completa",
+    "col": {
+      "protocol": "Protocolo",
+      "local_port": "Puerto local",
+      "system": "Sistema remoto",
+      "chassis": "Identificador de chasis",
+      "remote_port": "Puerto remoto",
+      "capabilities": "Capacidades",
+      "addresses": "Direcciones de gestión",
+      "match": "En el inventario"
+    },
+    "protocol": {
+      "lldp": "LLDP",
+      "cdp": "CDP"
+    },
+    "local_not_evaluated": "puerto {{port}} (aún sin asociar)",
+    "local_failure": {
+      "no-rule-matched": "puerto {{port}}: ninguna regla lo asocia a una interfaz",
+      "no-interface-with-ifindex": "ifIndex {{port}}: no hay esa interfaz en el inventario",
+      "other": "puerto {{port}}: sin asociar"
+    },
+    "subtype": {
+      "chassisComponent": "componente del chasis",
+      "interfaceAlias": "alias de interfaz",
+      "portComponent": "componente de puerto",
+      "macAddress": "dirección MAC",
+      "networkAddress": "dirección de red",
+      "interfaceName": "nombre de interfaz",
+      "agentCircuitId": "identificador de circuito del agente",
+      "local": "local"
+    },
+    "capability": {
+      "other": "otro",
+      "repeater": "repetidor",
+      "bridge": "switch (puente)",
+      "wlanAccessPoint": "punto de acceso WLAN",
+      "router": "router",
+      "telephone": "teléfono",
+      "docsisCableDevice": "dispositivo de cable DOCSIS",
+      "stationOnly": "solo estación",
+      "transparentBridge": "puente transparente",
+      "sourceRouteBridge": "puente con encaminamiento en origen",
+      "switch": "switch",
+      "host": "equipo final",
+      "igmp": "IGMP"
+    },
+    "capability_bit": "bit {{n}}",
+    "no_capabilities": "no anuncia ninguna",
+    "no_addresses": "no anuncia ninguna",
+    "method": {
+      "neighbor-chassis-id": "mismo identificador de chasis",
+      "neighbor-management-address": "dirección de gestión conocida"
+    },
+    "match_details": "por qué",
+    "inferred_notice": "Inferido: un identificador de chasis o una dirección no prueban que sea el mismo dispositivo.",
+    "conflict": "Ambiguo: los métodos apuntan a dispositivos distintos, así que no se enlaza.",
+    "not_linked": "No está en el inventario.",
+    "never": {
+      "no_management_address": "Nunca fue candidato: no anuncia ninguna dirección de gestión.",
+      "management_addresses_unknown": "Nunca fue candidato: sus direcciones de gestión nunca se obtuvieron.",
+      "not_recorded": "Nunca fue candidato: ninguna ejecución de descubrimiento registró sus direcciones (por ejemplo, porque se alcanzó el límite de candidatos)."
+    },
+    "result": {
+      "device": "llevó a {{device}}",
+      "unresolved": "la ejecución terminó antes de dar un resultado",
+      "not_recorded": "ninguna ejecución la registró"
+    },
+    "in_run": "ejecución {{run}} ({{status}}, {{time}})",
+    "via_seed": "considerada como semilla",
+    "via": "alcanzada por {{protocol}} desde {{device}} a profundidad {{depth}}",
+    "reached": {
+      "lldp": "LLDP",
+      "cdp": "CDP",
+      "ip-mac": "IP-MAC"
+    },
+    "table_state": "{{outcome}} ({{time}}, ejecución {{run}})",
+    "outcome": {
+      "ok": "respondió",
+      "empty": "admitida pero vacía",
+      "not_available": "no admitida",
+      "no_response": "sin respuesta",
+      "partial": "respuesta parcial",
+      "error": "error",
+      "never": "nunca consultada"
+    }
   }
 }

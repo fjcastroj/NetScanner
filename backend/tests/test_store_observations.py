@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from netscanner.store.errors import StoreError
 from netscanner.store.identity import Chassis
 from netscanner.store.models import (
     device_addresses,
@@ -503,6 +504,157 @@ async def test_cdp_entry_mapped_by_its_ifindex(lab: Lab) -> None:
     row = await lab.one(neighbor_entries, protocol="cdp")
     assert (row["local_map_method"], row["local_map_origin"]) == ("cdp-cache-ifindex", "observed")
     assert [i["id"] for i in row["local_map_evidence"]["inputs"]] == [cdp, base]
+
+
+# --- Management addresses: confirmed absence and CDP (add-device-neighbors D5) --
+
+TWO_ENTRIES = [
+    {"local_port_num": 1, "remote_index": 1, "remote_sys_name": "lab-sw-02"},
+    {"local_port_num": 2, "remote_index": 1, "remote_sys_name": "lab-cam-01"},
+]
+ONE_ADDRESS = [{"local_port_num": 1, "remote_index": 1, "address": "10.99.0.12"}]
+
+
+async def _two_lldp_entries(lab: Lab) -> tuple[int, int]:
+    await lab.run()
+    device = await lab.device()
+    rem = await lab.query("LLDP-MIB::lldpRemTable", device=device, rows=2)
+    await lab.store.store_neighbors(rem, device, TWO_ENTRIES)
+    return device, rem
+
+
+async def test_complete_address_table_confirms_entries_without_address(lab: Lab) -> None:
+    device, rem = await _two_lldp_entries(lab)
+    man = await lab.query("LLDP-MIB::lldpRemManAddrTable", device=device, at=timedelta(seconds=1))
+    await lab.store.store_neighbor_man_addresses(man, device, ONE_ADDRESS, rem)
+    entries = {r["local_port_num"]: r for r in await lab.rows(neighbor_entries)}
+    assert [str(a) for a in entries[1]["man_addresses"]] == ["10.99.0.12"]
+    cam = entries[2]
+    assert (cam["man_addresses"], cam["man_addr_origin"], cam["man_addr_last_query_id"]) == (
+        None,
+        "observed",
+        man,
+    )
+    assert cam["man_addr_last_complete_query_id"] == man and cam["man_addr_carried"] == {}
+    reads = {n.key["local_port_num"]: n for n in await lab.store.read_neighbors(device)}
+    assert reads[2].groups["man_addr"].field_state("man_addresses") == "absent"
+
+
+async def test_empty_address_table_confirms_every_entry_of_the_run(lab: Lab) -> None:
+    device, rem = await _two_lldp_entries(lab)
+    man = await lab.query(
+        "LLDP-MIB::lldpRemManAddrTable",
+        device=device,
+        outcome="empty",
+        rows=0,
+        indicator="end_of_subtree",
+    )
+    await lab.store.store_neighbor_man_addresses(man, device, [], rem)
+    for row in await lab.rows(neighbor_entries):
+        assert (row["man_addresses"], row["man_addr_last_query_id"]) == (None, man)
+
+
+@pytest.mark.parametrize("incomplete", ["partial", "rejected"])
+async def test_incomplete_address_table_confirms_no_absence(lab: Lab, incomplete: str) -> None:
+    device, rem = await _two_lldp_entries(lab)
+    if incomplete == "partial":
+        man = await lab.query(
+            "LLDP-MIB::lldpRemManAddrTable", device=device, outcome="partial", rows=1
+        )
+        rows = ONE_ADDRESS
+    else:
+        man = await lab.query("LLDP-MIB::lldpRemManAddrTable", device=device, rows=2)
+        rows = [*ONE_ADDRESS, {"local_port_num": 2, "remote_index": 1, "address": "not-an-ip"}]
+    await lab.store.store_neighbor_man_addresses(man, device, rows, rem)
+    entries = {r["local_port_num"]: r for r in await lab.rows(neighbor_entries)}
+    assert [str(a) for a in entries[1]["man_addresses"]] == ["10.99.0.12"]
+    assert entries[2]["man_addr_origin"] is None  # still unknown, not absent
+    reads = {n.key["local_port_num"]: n for n in await lab.store.read_neighbors(device)}
+    assert reads[2].groups["man_addr"] is None
+
+
+async def test_entry_not_confirmed_in_the_run_keeps_its_addresses(lab: Lab) -> None:
+    device, old_rem = await _two_lldp_entries(lab)
+    old_man = await lab.query("LLDP-MIB::lldpRemManAddrTable", device=device)
+    two = [*ONE_ADDRESS, {"local_port_num": 2, "remote_index": 1, "address": "10.99.0.30"}]
+    await lab.store.store_neighbor_man_addresses(old_man, device, two, old_rem)
+    # A later run confirms only the first entry and finds no address row at all.
+    run = await lab.run()
+    rem = await lab.query("LLDP-MIB::lldpRemTable", device=device, run=run, at=timedelta(days=1))
+    await lab.store.store_neighbors(rem, device, TWO_ENTRIES[:1])
+    man = await lab.query(
+        "LLDP-MIB::lldpRemManAddrTable",
+        device=device,
+        run=run,
+        at=timedelta(days=1, seconds=1),
+        outcome="empty",
+        rows=0,
+        indicator="end_of_subtree",
+    )
+    await lab.store.store_neighbor_man_addresses(man, device, [], rem)
+    entries = {r["local_port_num"]: r for r in await lab.rows(neighbor_entries)}
+    assert (entries[1]["man_addresses"], entries[1]["man_addr_last_query_id"]) == (None, man)
+    assert [str(a) for a in entries[2]["man_addresses"]] == ["10.99.0.30"]
+    assert entries[2]["man_addr_last_query_id"] == old_man
+
+
+async def test_entries_query_of_another_run_is_refused(lab: Lab) -> None:
+    device, rem = await _two_lldp_entries(lab)
+    other_run = await lab.run()
+    man = await lab.query("LLDP-MIB::lldpRemManAddrTable", device=device, run=other_run)
+    with pytest.raises(StoreError):
+        await lab.store.store_neighbor_man_addresses(man, device, [], rem)
+    assert all(r["man_addr_origin"] is None for r in await lab.rows(neighbor_entries))
+
+
+async def test_without_entries_query_no_absence_is_recorded(lab: Lab) -> None:
+    device, _ = await _two_lldp_entries(lab)
+    man = await lab.query("LLDP-MIB::lldpRemManAddrTable", device=device)
+    await lab.store.store_neighbor_man_addresses(man, device, ONE_ADDRESS)
+    entries = {r["local_port_num"]: r for r in await lab.rows(neighbor_entries)}
+    assert entries[2]["man_addr_origin"] is None
+
+
+async def test_cdp_management_address_from_the_cache_row(lab: Lab) -> None:
+    await lab.run()
+    device = await lab.device()
+    cache = await lab.query("CISCO-CDP-MIB::cdpCacheTable", device=device, rows=3)
+    await lab.store.store_neighbors(
+        cache,
+        device,
+        [
+            {"local_port_num": 10, "remote_index": 1, "man_addresses": ["192.0.2.20"]},
+            {"local_port_num": 10, "remote_index": 2, "man_addresses": None},
+            {"local_port_num": 10, "remote_index": 3, "remote_chassis_id": "lab-sw-05"},
+        ],
+    )
+    entries = {r["remote_index"]: r for r in await lab.rows(neighbor_entries, protocol="cdp")}
+    with_address = entries[1]
+    assert [str(a) for a in with_address["man_addresses"]] == ["192.0.2.20"]
+    assert (with_address["man_addr_origin"], with_address["man_addr_last_query_id"]) == (
+        "observed",
+        cache,
+    )
+    assert (entries[2]["man_addresses"], entries[2]["man_addr_last_query_id"]) == (None, cache)
+    assert entries[3]["man_addr_origin"] is None  # another type, or not retrieved: unknown
+    reads = {n.key["remote_index"]: n for n in await lab.store.read_neighbors(device)}
+    assert reads[2].groups["man_addr"].field_state("man_addresses") == "absent"
+    assert reads[3].groups["man_addr"] is None
+
+
+async def test_cdp_invalid_management_address_rejects_the_row(lab: Lab) -> None:
+    await lab.run()
+    device = await lab.device()
+    cache = await lab.query("CISCO-CDP-MIB::cdpCacheTable", device=device, rows=2)
+    result = await lab.store.store_neighbors(
+        cache,
+        device,
+        [
+            {"local_port_num": 10, "remote_index": 1, "man_addresses": ["not-an-ip"]},
+            {"local_port_num": 10, "remote_index": 2, "man_addresses": ["192.0.2.21"]},
+        ],
+    )
+    assert (result.stored, result.rejected) == (1, 1)
 
 
 # --- IP-MAC -----------------------------------------------------------------

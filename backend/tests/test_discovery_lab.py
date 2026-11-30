@@ -21,8 +21,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from netscanner.core.config import Settings
+from netscanner.neighbors import DeviceNeighbors, NeighborView, device_neighbors
 from netscanner.snmp.walker import SnmpLimits
 from netscanner.store.runs import RunLimits
+from netscanner.store.service import Store
 
 from .conftest import DiscoveryLab
 from .discovery_run import Network, Run, discover
@@ -41,6 +43,14 @@ LAB_CREDENTIAL = {"version": "2c", "community": "netscanner-lab"}
 REASONS = {
     "out_of_scope", "excluded", "special_address", "already_known", "max_depth",
     "limit_reached", "no_response", "auth_failed", "query_error",
+}  # fmt: skip
+# Every table discovery may query on a device (design D8 and its fallbacks).
+DISCOVERY_OBJECTS = {
+    "SNMPv2-MIB::system", "LLDP-MIB::lldpLocalSystemData", "IP-MIB::ipAddressTable",
+    "IP-MIB::ipAddrTable", "IF-MIB::ifTable", "IF-MIB::ifXTable",
+    "ENTITY-MIB::entPhysicalTable", "LLDP-MIB::lldpLocPortTable", "LLDP-MIB::lldpRemTable",
+    "LLDP-MIB::lldpRemManAddrTable", "CISCO-CDP-MIB::cdpCacheTable",
+    "IP-MIB::ipNetToPhysicalTable", "IP-MIB::ipNetToMediaTable",
 }  # fmt: skip
 
 
@@ -148,11 +158,46 @@ async def test_end_to_end_lab_run(lab: Lab) -> None:
         d=found[SW2]["device_id"],
     )
     assert sources == ["IP-MIB::ipNetToMediaTable"]
-    # Every query of a reached device is recorded with its outcome.
+    # Every query of a reached device is recorded with its outcome, and only the
+    # tables of discovery are queried (add-device-neighbors adds no query).
     queries = await run.queries()
     for address in (SRX, SW1, SW2):
         objects = {q["mib_object"] for q in queries if q["target_address"] == address}
         assert {"SNMPv2-MIB::system", "IF-MIB::ifTable", "LLDP-MIB::lldpRemTable"} <= objects
+        assert objects <= DISCOVERY_OBJECTS, objects - DISCOVERY_OBJECTS
+    # lab-sw-01's five LLDP neighbours; lab-cam-01 advertises no management
+    # address, confirmed by the complete lldpRemManAddrTable query of the run.
+    async with lab.engine.connect() as conn:
+        neighbours = {
+            r["remote_sys_name"]: r
+            for r in (
+                await conn.execute(
+                    text(
+                        "SELECT remote_sys_name, man_addresses, man_addr_origin,"
+                        " man_addr_last_query_id FROM neighbor_entries WHERE device_id = :d"
+                    ),
+                    {"d": found[SW1]["device_id"]},
+                )
+            ).mappings()
+        }
+    assert {n: [str(a) for a in r["man_addresses"] or []] for n, r in neighbours.items()} == {
+        "lab-sw-02": [SW2],
+        "lab-ap-01": [EXTERNAL],
+        "lab-dev-01": [SRX],  # srx-01's own LLDP system name, derived from its capture
+        "lab-ph-01": [SILENT],
+        "lab-cam-01": [],
+    }
+    cam = neighbours["lab-cam-01"]
+    man_q = [
+        q["id"]
+        for q in queries
+        if q["target_address"] == SW1 and q["mib_object"] == "LLDP-MIB::lldpRemManAddrTable"
+    ]
+    assert (cam["man_addresses"], cam["man_addr_origin"], [cam["man_addr_last_query_id"]]) == (
+        None,
+        "observed",
+        man_q,
+    )
     print("\nlab end-to-end run", f"{elapsed:.1f} s", report, await run.devices(), sep="\n")
 
 
@@ -184,14 +229,16 @@ async def test_ip_mac_following_with_small_timeout(lab: Lab) -> None:
     elapsed = time.monotonic() - started
     assert run.status == "completed"
     found = await run.by_address()
-    assert found[SW2]["device_id"] and found[SW2]["reached_via"] == "lldp"  # LLDP comes first
-    assert found[SRX]["device_id"] and found[SRX]["reached_via"] == "ip-mac"
+    # LLDP candidates come before IP-MAC ones, and since add-device-neighbors
+    # lab-sw-01 also advertises srx-01 and the silent address over LLDP: the
+    # three lab addresses of its IP-MAC table are first recorded through LLDP.
+    # IP-MAC following is still exercised by srx-01's own entries at depth 2.
+    assert found[SW2]["device_id"] and found[SW2]["reached_via"] == "lldp"
+    assert found[SRX]["device_id"] and found[SRX]["reached_via"] == "lldp"
     assert (
         found[SRX]["depth"] == 1 and found[SRX]["found_from_device_id"] == found[SW1]["device_id"]
     )
-    assert (
-        found[SILENT]["skip_reason"] == "no_response" and found[SILENT]["reached_via"] == "ip-mac"
-    )
+    assert found[SILENT]["skip_reason"] == "no_response" and found[SILENT]["reached_via"] == "lldp"
     assert found[EXTERNAL]["skip_reason"] == "out_of_scope"
     # srx-01's IP-MAC entries are candidates at depth 2 and none is queried: those in
     # the lab range are all srx-01's own addresses (already_known); the others are
@@ -199,6 +246,7 @@ async def test_ip_mac_following_with_small_timeout(lab: Lab) -> None:
     devices = await run.devices()
     from_srx = [d for d in devices if d["found_from_device_id"] == found[SRX]["device_id"]]
     assert from_srx and all(d["depth"] == 2 and d["first_query_id"] is None for d in from_srx)
+    assert {d["reached_via"] for d in from_srx} == {"ip-mac"}
     lab_range = [d for d in from_srx if d["target_address"].startswith("10.99.0.")]
     assert lab_range and {d["skip_reason"] for d in lab_range} == {"already_known"}
     assert {d["skip_reason"] for d in from_srx} == {"already_known", "out_of_scope"}
@@ -263,3 +311,105 @@ async def test_max_datagrams_gives_limit_reached(lab: Lab) -> None:
     assert_one_device_or_reason(devices)
     await assert_report_matches(run)
     print("\nmax_datagrams run", summary, devices, sep="\n")
+
+
+# --- Neighbour view over the lab (add-device-neighbors, device-neighbors spec) --
+
+
+def _neighbours_by_name(view: DeviceNeighbors) -> dict[str, NeighborView]:
+    return {n.record.groups["entry"].values["remote_sys_name"]: n for n in view.items}
+
+
+async def test_neighbour_view_after_the_lab_run(lab: Lab) -> None:
+    run = await lab.discover(seeds=[SRX, SW1, SILENT], max_depth=1)
+    assert run.status == "completed"
+    found = await run.by_address()
+    store = Store(lab.engine)
+    before = await scalar(lab.engine, "SELECT count(*) FROM snmp_queries")
+    view = await device_neighbors(store, found[SW1]["device_id"])
+    assert await scalar(lab.engine, "SELECT count(*) FROM snmp_queries") == before
+    n = _neighbours_by_name(view)
+    assert set(n) == {"lab-sw-02", "lab-ap-01", "lab-dev-01", "lab-ph-01", "lab-cam-01"}
+    for item in view.items:
+        entry = item.record.groups["entry"]
+        assert (item.protocol, entry.mib_object, entry.run_id) == (
+            "lldp",
+            "LLDP-MIB::lldpRemTable",
+            run.run_id,
+        )
+        assert entry.presence.state == "present" and not entry.stale
+
+    # srx-01 (seen as lab-dev-01, its anonymised LLDP name): linked by both methods.
+    srx = n["lab-dev-01"]
+    assert srx.match.status == "linked" and srx.match.origin == "inferred"
+    (linked,) = srx.match.devices
+    assert linked.device.id == found[SRX]["device_id"]
+    methods = {m.method: m.evidence for m in linked.methods}
+    assert set(methods) == {"neighbor-chassis-id", "neighbor-management-address"}
+    assert methods["neighbor-chassis-id"]["inputs"][1]["snapshot"] == {
+        "chassis_id_subtype": 4,
+        "chassis_id": "02:00:00:00:00:16",
+    }
+    assert methods["neighbor-management-address"]["inputs"][0]["snapshot"] == {
+        "man_addresses": [SRX]
+    }
+    assert (srx.local_port.state, srx.local_port.if_name) == ("mapped", "ge-0/0/23")
+    assert srx.capabilities is not None and srx.capabilities.names == ["router"]
+
+    # lab-sw-02 reports no chassis id: linked by its address only.
+    sw2 = n["lab-sw-02"]
+    assert [d.device.id for d in sw2.match.devices] == [found[SW2]["device_id"]]
+    assert [m.method for m in sw2.match.devices[0].methods] == ["neighbor-management-address"]
+    assert sw2.local_port.state == "mapped" and sw2.local_port.if_name == "ge-0/0/24"
+    assert sw2.local_port.failure is None
+    assert sw2.capabilities is not None and sw2.capabilities.names == ["bridge"]
+
+    # Unlinked ones explain themselves.
+    ap = n["lab-ap-01"]
+    assert ap.match.status == "none" and ap.candidacy is not None
+    assert [(a.address, a.result, a.run_id) for a in ap.candidacy.addresses] == [
+        (EXTERNAL, "out_of_scope", run.run_id)
+    ]
+    assert ap.capabilities is not None and ap.capabilities.names == ["wlanAccessPoint"]
+    ph = n["lab-ph-01"]
+    (silent,) = ph.candidacy.addresses  # type: ignore[union-attr]
+    assert (silent.address, silent.result, silent.reached_via, silent.depth) == (
+        SILENT,
+        "no_response",
+        "seed",  # 10.99.0.9 is a seed of this run: its single record is that one
+        0,
+    )
+    cam = n["lab-cam-01"]
+    assert cam.man_addresses == []
+    assert cam.candidacy is not None and cam.candidacy.reason == "no_management_address"
+
+    # Remote system description, stored from lldpRemSysDesc of the same query.
+    descriptions = {name: item.record.groups["entry"].values for name, item in n.items()}
+    assert descriptions["lab-cam-01"]["remote_sys_desc"] == "lab-cam-01, synthetic lab device"
+    assert descriptions["lab-dev-01"]["remote_sys_desc"].startswith(
+        "Juniper Networks, Inc. srx1500"
+    )
+    assert descriptions["lab-sw-02"]["remote_port_desc"] == "port1"
+
+    # srx-01: no neighbours, and its remote table answered empty.
+    srx_view = await device_neighbors(store, found[SRX]["device_id"])
+    assert srx_view.items == []
+    remote = srx_view.tables["LLDP-MIB::lldpRemTable"]
+    assert remote is not None and (remote.outcome, remote.run_id) == ("empty", run.run_id)
+
+
+async def test_silent_neighbour_reached_through_lldp(lab: Lab) -> None:
+    run = await lab.discover(seeds=[SW1], max_depth=1)
+    assert run.status == "completed"
+    found = await run.by_address()
+    assert found[SRX]["device_id"] and found[SRX]["reached_via"] == "lldp"
+    view = await device_neighbors(Store(lab.engine), found[SW1]["device_id"])
+    ph = _neighbours_by_name(view)["lab-ph-01"]
+    (silent,) = ph.candidacy.addresses  # type: ignore[union-attr]
+    assert (silent.result, silent.reached_via, silent.depth, silent.run_id) == (
+        "no_response",
+        "lldp",
+        1,
+        run.run_id,
+    )
+    assert silent.found_from is not None and silent.found_from.id == found[SW1]["device_id"]

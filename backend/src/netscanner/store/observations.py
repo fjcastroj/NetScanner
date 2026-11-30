@@ -188,7 +188,10 @@ class NeighborRow(_Row):
     remote_port_id: Name | None = None
     remote_sys_name: Name | None = None
     remote_port_desc: Text | None = None
+    remote_sys_desc: Text | None = None
     remote_capabilities: Name | None = None
+    # CDP only: the address columns of the same cache row (add-device-neighbors D5).
+    man_addresses: list[IPvAnyAddress] | None = None
 
 
 class ManAddrRow(_Row):
@@ -581,6 +584,9 @@ async def store_neighbors(
 
     The local port mapping of LLDP entries is a separate group, evaluated by
     :func:`map_local_ports`; a CDP entry names its local ``ifIndex`` directly.
+    A CDP entry also carries its management address from the same row, stored
+    in the ``man_addr`` group when the row retrieved it or a complete query
+    confirmed its absence. LLDP management addresses come from their own table.
     """
     q, valid, rejected = await _prepare(
         conn, query_id, device_id, set(registry.NEIGHBOR_TABLES), NeighborRow, rows
@@ -591,8 +597,20 @@ async def store_neighbors(
         updates = [GroupUpdate(ENTRY, row.reported(ENTRY.fields), confirms_row=True)]
         if protocol == "cdp":
             updates.append(_cdp_local_map(row, q, ifaces))
+            if "man_addresses" in row.model_fields_set:
+                addresses = row.man_addresses
+                values = {"man_addresses": None if addresses is None else _unique(addresses)}
+                updates.append(GroupUpdate(MAN_ADDR, values))
         await upsert(conn, neighbor_entries, _neighbor_key(device_id, protocol, row), updates, q)
     return StoreResult(stored=len(valid), rejected=rejected)
+
+
+def _unique(addresses: list[Any]) -> list[str]:
+    out: list[str] = []
+    for address in addresses:
+        if str(address) not in out:
+            out.append(str(address))
+    return out
 
 
 def _cdp_local_map(row: NeighborRow, q: QueryInfo, ifaces: dict[int, _Iface]) -> GroupUpdate:
@@ -605,11 +623,21 @@ def _cdp_local_map(row: NeighborRow, q: QueryInfo, ifaces: dict[int, _Iface]) ->
 
 
 async def store_neighbor_man_addresses(
-    conn: AsyncConnection, query_id: int, device_id: int, rows: list[dict[str, Any]]
+    conn: AsyncConnection,
+    query_id: int,
+    device_id: int,
+    rows: list[dict[str, Any]],
+    entries_query_id: int | None = None,
 ) -> StoreResult:
     """Management addresses from ``lldpRemManAddrTable`` (the ``man_addr`` group).
 
     Addresses are stored whatever their range; storing never triggers a query.
+
+    ``entries_query_id`` is the ``lldpRemTable`` query of the same run and
+    device. When it is given and this query is complete (ok or empty, no
+    rejected rows), every LLDP entry that query confirmed and that has no
+    address row gets a confirmed absence: it advertises no management address
+    (add-device-neighbors D5). Entries it did not confirm are not touched.
     """
     q, valid, rejected = await _prepare(
         conn, query_id, device_id, {"LLDP-MIB::lldpRemManAddrTable"}, ManAddrRow, rows
@@ -633,7 +661,36 @@ async def store_neighbor_man_addresses(
             [GroupUpdate(MAN_ADDR, {"man_addresses": addresses}, confirms_row=True)],
             q,
         )
+    if entries_query_id is not None and q.complete:
+        await _confirm_no_man_addresses(conn, q, entries_query_id, set(by_entry))
     return StoreResult(stored=len(valid), rejected=rejected)
+
+
+async def _confirm_no_man_addresses(
+    conn: AsyncConnection, q: QueryInfo, entries_query_id: int, with_rows: set[tuple[int, int]]
+) -> None:
+    entries_q = await get_query(conn, entries_query_id)
+    if (
+        entries_q.mib_object != "LLDP-MIB::lldpRemTable"
+        or entries_q.device_id != q.device_id
+        or entries_q.run_id != q.run_id
+    ):
+        raise StoreError("the entries query must be the lldpRemTable query of the same run")
+    confirmed = await conn.execute(
+        select(
+            neighbor_entries.c.id,
+            neighbor_entries.c.local_port_num,
+            neighbor_entries.c.remote_index,
+        ).where(
+            neighbor_entries.c.device_id == q.device_id,
+            neighbor_entries.c.protocol == "lldp",
+            neighbor_entries.c[ENTRY.col("last_query_id")] == entries_query_id,
+        )
+    )
+    for entry in confirmed.all():
+        if (entry.local_port_num, entry.remote_index) not in with_rows:
+            update_ = GroupUpdate(MAN_ADDR, {"man_addresses": None})
+            await apply_updates(conn, neighbor_entries, entry.id, [update_], q)
 
 
 async def map_local_ports(

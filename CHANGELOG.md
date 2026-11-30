@@ -8,6 +8,33 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Neighbours of a device (`add-device-neighbors`, RF-05, RF-06, RF-11,
+  RF-28, RF-29):
+  - `GET /api/devices/{id}/neighbors`, behind the session, built when
+    reading from stored data with no SNMP query: each LLDP and CDP entry
+    with its provenance, local port (mapped interface, failure reason or
+    not evaluated), subtype names, capabilities decoded per protocol, and
+    advertised management addresses;
+  - match with the inventory by LLDP chassis id or by a known management
+    address, always inferred, with methods `neighbor-chassis-id` and
+    `neighbor-management-address` and their evidence; a conflict when they
+    point to different devices, never a link;
+  - for an unlinked neighbour, the result of each advertised address in the
+    latest discovery run that recorded it, or why it was never a candidate;
+    the state of the neighbour tables when there is none;
+  - discovery now stores, from queries it already made, the IPv4
+    management address of CDP entries, the confirmed absence of LLDP
+    management addresses, and the remote system description
+    (`lldpRemSysDesc`, migration `0007`);
+  - web interface: neighbours section in the device detail, in Spanish and
+    English, with capabilities as readable names, a link to the matched
+    device marked as inferred, conflicts and candidacy results;
+  - lab: `lab-sw-01` gets three more LLDP neighbours (`srx-01` from values
+    derived from its capture, `lab-ph-01` advertising the silent address,
+    `lab-cam-01` without management address); `lab-ap-01` capabilities
+    corrected to WLAN access point; the stack test reads the neighbours of
+    `lab-sw-01`.
+
 - Interface monitoring (`add-interface-polling`, RF-07, RF-28, RF-29):
   - selection of the interfaces to monitor (`monitored_interfaces`, one
     active period per interface, ceiling `NETSCANNER_MONITOR_MAX_INTERFACES`);

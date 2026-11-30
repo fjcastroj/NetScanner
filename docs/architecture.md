@@ -19,6 +19,7 @@ request is sent without both.
 | `netscanner.snmp` | Client interface and walker; `pysnmp_client` is the only module importing PySNMP | take a plain address |
 | `netscanner.discovery` | Run engine, mapping to the store, CDP parsing | import PySNMP or decrypt credentials |
 | `netscanner.vendors` | Vendor rules, one module per vendor (only Juniper's `sysDescr` model rule today) | apply to a vendor without a verified capture |
+| `netscanner.neighbors` | Neighbour view of a device, computed when reading from stored data: local port, decoded capabilities, inferred match with the inventory, candidacy result (`add-device-neighbors`) | write anything or send an SNMP query |
 | `netscanner.collector` | Claims pending runs and runs them | — |
 | `netscanner.api` | Settings, credential, runs, inventory, status | obtain an SNMP client |
 
@@ -340,3 +341,70 @@ the reason of the latest gap.
 | HP5 | Counters are updated often enough that a 300 s interval gives a stable rate | Consecutive rates of a stable link over one hour |
 | HP6 | The load per cycle is acceptable for production devices | Agreed with the network administrators before the first poll, with the base worst case of the actual selection, and checked with the datagrams recorded per cycle |
 | HP7 | `ifSpeed`/`ifHighSpeed` of Ethernet and LAG interfaces is their real capacity (for a LAG, the sum of its active members) | Compared with the configuration the network administrators provide; a mismatch removes that type from the speed bound |
+
+## Neighbours of a device
+
+From `add-device-neighbors` (RF-05, RF-06, RF-11, RF-28, RF-29). The device
+detail has a neighbours section, which reads `GET
+/api/devices/{device_id}/neighbors`. The route is behind the session like
+every other route, and the route enumeration test checks it.
+
+### What it is and what it is not
+
+- **A read-only view.** `netscanner.neighbors` builds it from one
+  `REPEATABLE READ` snapshot: the stored LLDP and CDP entries of the device,
+  their local interface, the devices and addresses they may match, the
+  discovery records of their advertised addresses, and the latest query of
+  `lldpRemTable`, `lldpRemManAddrTable` and `cdpCacheTable`. It writes
+  nothing and sends no SNMP query. It lives outside `netscanner.store`
+  because it uses the protocol decodings of `netscanner.discovery` (LLDP in
+  `mapping`, CDP in `cdp`), and the store depends on neither.
+- **A match is never stored and never a fact.** An entry is linked to a
+  device when its LLDP chassis id equals the device's stored one
+  (`neighbor-chassis-id`), or when one of its advertised addresses is a
+  stored address of the device (`neighbor-management-address`). The origin
+  is always `inferred`, with evidence that names the records compared. When
+  the methods point to different devices, the view reports a conflict and
+  links nothing. A CDP device identifier is never compared with names.
+- **Not topology.** A match links one entry to one device. Links between
+  devices, one-sided links and the map belong to the topology iteration
+  (RF-19 to RF-21).
+- **Candidacy, per advertised address.** For an unlinked entry, the latest
+  discovery run that recorded the address gives the result: the device it
+  led to, a skip reason, or `unresolved`. The view also says how the address
+  was reached (seed, LLDP, CDP, IP-MAC) and from which device, because a
+  run records an address once, at its first appearance. When no run
+  recorded any address, the view says why: `no_management_address`,
+  `management_addresses_unknown` or `not_recorded`.
+
+### What discovery stores for it
+
+No query was added. Two values that discovery already read and dropped are
+now stored, and one column was added:
+- the IPv4 management address of each CDP cache row, in the `man_addr`
+  group;
+- the confirmed absence of LLDP management addresses, when a complete
+  `lldpRemManAddrTable` answer (`ok` or `empty`, no rejected rows) has no row
+  for an entry that the `lldpRemTable` query of the same run confirmed;
+- the remote system description (`lldpRemSysDesc`), with migration `0007`.
+  Rows stored before it read the description as unknown until the next
+  query.
+
+### How it is tested
+
+| Guarantee | Test |
+|-----------|------|
+| The five neighbours of `lab-sw-01`, `srx-01` linked by both methods, `lab-sw-02` by address, `out_of_scope`, `no_response`, no address | `backend/tests/test_discovery_lab.py`, `backend/tests/test_api_routes.py` |
+| Conflict, latest run wins, `unresolved`, `auth_failed`, never retrieved, not recorded, stale and absent entries, nothing written | `backend/tests/test_neighbors_view.py` |
+| CDP addresses and the confirmed absence of LLDP addresses | `backend/tests/test_store_observations.py`, `backend/tests/test_cdp_rows.py` |
+| Capability decoding per protocol | `backend/tests/test_neighbor_capabilities.py` |
+| Migration `0007` up, down and up with a stored entry | `backend/tests/test_neighbor_schema.py` |
+| Web section in both languages, capabilities as names, conflict, load error | `frontend/src/neighbors.test.tsx` |
+| Through the web port in Compose | `scripts/stack_test.py` |
+
+### Hypotheses to verify on real devices
+
+| Id | Hypothesis | How it will be verified |
+|----|------------|-------------------------|
+| N1 | A device advertises to its neighbours the same chassis id subtype and value as its own `lldpLocChassisId` | For each pair of discovered devices that see each other, compare the neighbour's `remote_chassis_id` with the device's stored chassis id, per model and firmware. Until then, a missing chassis match is not evidence against a link |
+| N2 | The management address a FortiSwitch or a Juniper device advertises over LLDP is one of its own addresses (its address table, or the one discovery reached it on) | List linked and unlinked neighbours whose advertised address answered, and check whether the address appears in the device's address table |

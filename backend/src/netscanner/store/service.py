@@ -201,11 +201,16 @@ class Store:
         return await self._rows(observations.store_neighbors, query_id, device_id, rows)
 
     async def store_neighbor_man_addresses(
-        self, query_id: int, device_id: int, rows: list[dict]
+        self,
+        query_id: int,
+        device_id: int,
+        rows: list[dict],
+        entries_query_id: int | None = None,
     ) -> StoreResult:
-        return await self._rows(
-            observations.store_neighbor_man_addresses, query_id, device_id, rows
-        )
+        async with self.engine.begin() as conn:
+            return await observations.store_neighbor_man_addresses(
+                conn, query_id, device_id, rows, entries_query_id
+            )
 
     async def map_local_ports(self, query_id: int, device_id: int, rows: list[dict]) -> StoreResult:
         return await self._rows(observations.map_local_ports, query_id, device_id, rows)

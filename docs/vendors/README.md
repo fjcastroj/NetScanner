@@ -42,6 +42,8 @@ listed; every other model stays pending until it is captured.
 | H4 | The agent distinguishes `noSuchObject` from `noSuchInstance` on a column probe | GET on columns of implemented and unimplemented objects, without index | Confirmed for Juniper SRX1500, JUNOS 19.4R3.11; pending elsewhere |
 | H5 | GETBULK works, is faster than GETNEXT, and its limits on repetitions | Walk times and errors with 10, 25 and 50 repetitions against GETNEXT | Confirmed for Juniper SRX1500, JUNOS 19.4R3.11 (no errors up to 50); pending elsewhere |
 | H6 | A FortiSwitch in FortiLink mode answers SNMP on its own address, and with which tables | Capture of a managed FortiSwitch on its own address | Pending: no FortiSwitch captured (not applicable to the SRX1500) |
+| N1 | A device advertises to its LLDP neighbours the same chassis id subtype and value as its own `lldpLocChassisId` | For each pair of discovered devices that see each other, compare the neighbour's remote chassis id with the device's stored one | Pending: the SRX1500 capture has no LLDP neighbours (`add-device-neighbors` D3) |
+| N2 | The management address advertised over LLDP is one of the device's own addresses | For linked and unlinked neighbours whose advertised address answered, check the device's address table | Pending: no capture with LLDP neighbours (`add-device-neighbors` D3) |
 
 Verified models: [Juniper SRX1500, JUNOS 19.4R3.11](juniper-srx1500.md).
 

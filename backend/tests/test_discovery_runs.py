@@ -147,11 +147,36 @@ async def test_cdp_neighbour_becomes_candidate(
     assert found["192.0.2.5"]["skip_reason"] == "out_of_scope"
     cache = await rows(
         engine,
-        "SELECT remote_sys_name, remote_port_id, local_port_num FROM neighbor_entries"
+        "SELECT remote_sys_name, remote_port_id, local_port_num, host(man_addresses[1]) AS man,"
+        " man_addr_origin FROM neighbor_entries"
         " WHERE device_id = :d AND protocol = 'cdp' ORDER BY local_port_num",
         d=found[A]["device_id"],
     )
-    assert cache[0] == {"remote_sys_name": "sw-b", "remote_port_id": "Gi0/1", "local_port_num": 1}
+    # The advertised address is stored from the same cache row (add-device-neighbors D5).
+    assert cache == [
+        {
+            "remote_sys_name": "sw-b",
+            "remote_port_id": "Gi0/1",
+            "local_port_num": 1,
+            "man": B,
+            "man_addr_origin": "observed",
+        },
+        {
+            "remote_sys_name": "x",
+            "remote_port_id": "Gi0/1",
+            "local_port_num": 2,
+            "man": "192.0.2.5",
+            "man_addr_origin": "observed",
+        },
+    ]
+    # sw-a answers noSuchObject for LLDP-MIB: no LLDP entry nor address group.
+    queries = {q["mib_object"]: q for q in await run.queries() if q["target_address"] == A}
+    assert queries["LLDP-MIB::lldpRemManAddrTable"]["outcome"] == "not_available"
+    assert not await rows(
+        engine,
+        "SELECT id FROM neighbor_entries WHERE device_id = :d AND protocol = 'lldp'",
+        d=found[A]["device_id"],
+    )
 
 
 async def test_device_stopping_mid_run_gives_partial_and_run_continues(

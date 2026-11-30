@@ -76,7 +76,7 @@ foreign keys, so no table can forget them. Its check constraints are:
 |-------|--------|
 | `devices` | `system` (system group and enterprise number), `chassis` (LLDP chassis identifier), `vendor` (inferred vendor name), `model` (model and software version) |
 | `interfaces` | `base` (`ifTable`), `ext` (`ifXTable`), `speed` (observed derivation with sources from both tables) |
-| `neighbor_entries` | `entry` (`lldpRemTable` or CDP cache), `man_addr` (`lldpRemManAddrTable`), `local_map` (mapping to a local interface, with its own verification times and queries, plus a failure reason) |
+| `neighbor_entries` | `entry` (`lldpRemTable`, remote system description included, or CDP cache), `man_addr` (`lldpRemManAddrTable`, or the address columns of the same CDP cache row; a confirmed absence only when a complete `lldpRemManAddrTable` answer has no row for an entry confirmed by the `lldpRemTable` query of the same run, `add-device-neighbors` D5), `local_map` (mapping to a local interface, with its own verification times and queries, plus a failure reason) |
 | `device_addresses`, `ip_mac_entries`, `identity_resolutions` | one group each |
 
 ### Storing a datum again
@@ -230,6 +230,10 @@ method with its origin and version.
 | `counter32-minimum-increment` | inferred | 1 | Smallest increment compatible with two 32-bit values, `(B - A) mod 2^32`, when the number of wraps is not determined by the data | No further wrap happened; octet rates are flagged `unreliable` unless the speed rules it out |
 | `chassis-id` | inferred | 1 | Observations attached to the device that reported the same LLDP chassis id | Chassis ids are unique and stable (hypothesis H3) |
 | `address` | inferred | 1 | Observations attached to the device already known at the queried address | The address still belongs to the same device |
+| `neighbor-chassis-id` | inferred | 1 | Neighbour entry matched to the device whose stored chassis id subtype and value equal the entry's remote ones; computed when reading, never stored (`add-device-neighbors` D3) | Chassis ids are unique and a device advertises its own `lldpLocChassisId` (hypotheses H3, N1) |
+| `neighbor-management-address` | inferred | 1 | Neighbour entry matched to the device that has one of the entry's advertised management addresses; computed when reading, never stored | The address still belongs to the same device and is one of its own (N2) |
+| `lldp-capabilities-bits` | observed | 1 | LLDP capabilities decoded from `LldpSystemCapabilitiesMap`, bit 0 being the most significant bit; computed when reading | None beyond LLDP-MIB |
+| `cdp-capabilities-bits` | observed | 1 | CDP capabilities decoded from `cdpCacheCapabilities` as a 32-bit value, least significant bit first (`netscanner.discovery.cdp`); computed when reading | None beyond CISCO-CDP-MIB |
 
 The LLDP local port mapping tries the rules in this order: name (observed),
 description, then port number. If none applies, the entry keeps no local

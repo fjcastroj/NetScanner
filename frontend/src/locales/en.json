@@ -266,5 +266,95 @@
       "interface_not_available": "the device no longer reports the interface",
       "other": "the two samples cannot be compared"
     }
+  },
+  "neighbors": {
+    "title": "Neighbours ({{count}})",
+    "load_error": "The neighbours could not be loaded. The rest of the device detail is still shown.",
+    "none": "No LLDP or CDP neighbour is stored for this device.",
+    "absent": "not in the latest complete query",
+    "col": {
+      "protocol": "Protocol",
+      "local_port": "Local port",
+      "system": "Remote system",
+      "chassis": "Chassis id",
+      "remote_port": "Remote port",
+      "capabilities": "Capabilities",
+      "addresses": "Management addresses",
+      "match": "In the inventory"
+    },
+    "protocol": {
+      "lldp": "LLDP",
+      "cdp": "CDP"
+    },
+    "local_not_evaluated": "port {{port}} (not mapped yet)",
+    "local_failure": {
+      "no-rule-matched": "port {{port}}: no rule maps it to an interface",
+      "no-interface-with-ifindex": "ifIndex {{port}}: no such interface in the inventory",
+      "other": "port {{port}}: not mapped"
+    },
+    "subtype": {
+      "chassisComponent": "chassis component",
+      "interfaceAlias": "interface alias",
+      "portComponent": "port component",
+      "macAddress": "MAC address",
+      "networkAddress": "network address",
+      "interfaceName": "interface name",
+      "agentCircuitId": "agent circuit id",
+      "local": "local"
+    },
+    "capability": {
+      "other": "other",
+      "repeater": "repeater",
+      "bridge": "switch (bridge)",
+      "wlanAccessPoint": "WLAN access point",
+      "router": "router",
+      "telephone": "telephone",
+      "docsisCableDevice": "DOCSIS cable device",
+      "stationOnly": "station only",
+      "transparentBridge": "transparent bridge",
+      "sourceRouteBridge": "source-route bridge",
+      "switch": "switch",
+      "host": "host",
+      "igmp": "IGMP"
+    },
+    "capability_bit": "bit {{n}}",
+    "no_capabilities": "none advertised",
+    "no_addresses": "none advertised",
+    "method": {
+      "neighbor-chassis-id": "same chassis id",
+      "neighbor-management-address": "known management address"
+    },
+    "match_details": "why",
+    "inferred_notice": "Inferred: a chassis id or an address does not prove that it is the same device.",
+    "conflict": "Ambiguous: the methods point to different devices, so no link is made.",
+    "not_linked": "Not in the inventory.",
+    "never": {
+      "no_management_address": "Never a candidate: it advertises no management address.",
+      "management_addresses_unknown": "Never a candidate: its management addresses were never retrieved.",
+      "not_recorded": "Never a candidate: its addresses were not recorded by any discovery run (for example, the candidate limit was reached)."
+    },
+    "result": {
+      "device": "led to {{device}}",
+      "unresolved": "the run ended before a result",
+      "not_recorded": "not recorded by any run"
+    },
+    "in_run": "run {{run}} ({{status}}, {{time}})",
+    "via_seed": "considered as a seed",
+    "via": "reached through {{protocol}} from {{device}} at depth {{depth}}",
+    "reached": {
+      "lldp": "LLDP",
+      "cdp": "CDP",
+      "ip-mac": "IP-MAC"
+    },
+    "table_state": "{{outcome}} ({{time}}, run {{run}})",
+    "outcome": {
+      "ok": "answered",
+      "empty": "supported but empty",
+      "not_available": "not supported",
+      "no_response": "no response",
+      "partial": "partial answer",
+      "error": "error",
+      "never": "never queried"
+    }
   }
 }

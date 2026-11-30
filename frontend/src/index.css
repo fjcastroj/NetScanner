@@ -436,3 +436,27 @@ td {
     border-bottom: 1px solid var(--border);
   }
 }
+
+/* Neighbours of a device (add-device-neighbors D10) */
+table.neighbors td {
+  vertical-align: top;
+}
+
+table.neighbors tr.stale td {
+  opacity: 0.75;
+}
+
+.subtype,
+.hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.hint {
+  margin: 0.25rem 0;
+}
+
+.candidacy {
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+}
