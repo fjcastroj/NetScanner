@@ -143,6 +143,26 @@ How the module behaves in snmpsim 1.2.2, checked in the lab image:
 Unit and integration tests never depend on these counters. They use the
 sequence mode of the scripted agent in `backend/tests/snmp_agent.py`.
 
+## Synthetic sFlow
+
+`lab-sflow` (`lab/sflow/generate.py`, standard library only) sends sFlow v5
+to the `sflow` service. It runs in `lab-sw-01`'s network namespace
+(`network_mode: "service:lab-sw-01"`), so its datagrams leave from 10.99.0.2,
+`lab-sw-01`'s own address, without spoofing, and the receiver accepts them as
+`lab-sw-01`'s once discovery has stored that device. The pattern is in
+`lab/manifest.yaml` under `generators`: it is deterministic, so the tests
+know every expected estimate, and after 13 regular intervals one sender
+sends ten times its volume, which the deviation rule reports.
+
+The `sflow` service joins `netscanner-lab` only with the lab override; the
+generator reaches it by name, and the lab network is never published. The
+interval is 60 s in the lab (300 s by default). The same module writes the
+synthetic pcap files of the census and replay tests:
+
+```sh
+python lab/sflow/generate.py pcap lab-sflow.pcap --intervals 2
+```
+
 ## Regenerating the synthetic data
 
 ```sh
@@ -183,6 +203,9 @@ community, which is the data file name.
   counter wraps. The growing counters of the synthetic switches are
   invented traffic (see [Traffic counters](#traffic-counters)).
 - Delays, packet loss and agent load are not simulated by snmpsim.
+- **Synthetic sFlow proves the decoder, not the agents.** The generator
+  follows the sFlow v5 format as written; it says nothing about how a real
+  agent fills its datagrams (see `docs/architecture.md`, sFlow validation).
 
 ## Pending hypotheses
 

@@ -15,12 +15,18 @@ web port: the protected routes answer 401, the administrator is created
 with ``--password-stdin``, login, the cross-site check, a lab discovery with
 the four lab devices in the list, logout, and 401 again.
 
+add-sflow-analysis (task 6.2): ``sflow`` is healthy and publishes only its
+configured UDP port (a free one); stopping it leaves health at 200; after the
+lab discovery, the synthetic sFlow of ``lab-sflow`` gives interface usage of
+``lab-sw-01``, the pattern's top sender first, and accepted datagrams.
+
 Usage: python scripts/stack_test.py
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import os
 import secrets
@@ -30,6 +36,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -77,14 +84,19 @@ MONITOR_KEYS = (
     "NETSCANNER_MONITOR_RETENTION",
 )
 POLL_SECONDS = 360
+# Synthetic sFlow of the lab (add-sflow-analysis D11, lab/manifest.yaml).
+SFLOW_INTERFACE = 524  # every sampled frame enters lab-sw-01 here
+SFLOW_TOP_SENDER = "192.0.2.10"
+SFLOW_INTERVALS = 2
+SFLOW_SECONDS = 420
 
 
 class StackTestError(Exception):
     pass
 
 
-def free_port() -> int:
-    with socket.socket() as sock:
+def free_port(kind: int = socket.SOCK_STREAM) -> int:
+    with socket.socket(socket.AF_INET, kind) as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
 
@@ -94,10 +106,11 @@ def step(message: str) -> None:
 
 
 class Stack:
-    def __init__(self, project: str, env_file: Path, port: int) -> None:
+    def __init__(self, project: str, env_file: Path, port: int, sflow_port: int = 0) -> None:
         self.project = project
         self.env_file = env_file
         self.port = port
+        self.sflow_port = sflow_port
         self.base_url = f"http://127.0.0.1:{port}"
         self.cookie: str | None = None  # the session token, kept as a browser would
         self.health_url = f"{self.base_url}/api/health"
@@ -286,7 +299,7 @@ def run_checks(stack: Stack) -> None:
 
     step("all services running and healthy; migrate exited successfully")
     by_name = {s["Service"]: s for s in stack.services()}
-    for name in ("db", "api", "collector", "web"):
+    for name in ("db", "api", "collector", "sflow", "web"):
         state = by_name.get(name, {})
         check(
             state.get("State") == "running" and state.get("Health") == "healthy",
@@ -301,11 +314,21 @@ def run_checks(stack: Stack) -> None:
     step("health through the web port")
     check(stack.health() == (200, HEALTH_OK), f"GET {stack.health_url} is 200 ok")
 
-    step("only web publishes a host port; containers are not root")
+    check(by_name.get("lab-sflow", {}).get("State") == "running", "lab-sflow is running")
+
+    step("only web publishes a TCP port and sflow its UDP port; containers are not root")
     for name, svc in by_name.items():
-        published = [p for p in svc.get("Publishers") or [] if p.get("PublishedPort")]
+        published = sorted(
+            {(p["PublishedPort"], p.get("Protocol")) for p in svc.get("Publishers") or []
+             if p.get("PublishedPort")}
+        )  # fmt: skip
         if name == "web":
-            check([p["PublishedPort"] for p in published] == [stack.port], "web on the test port")
+            check(published == [(stack.port, "tcp")], "web on the test port")
+        elif name == "sflow":
+            check(
+                published == [(stack.sflow_port, "udp")],
+                f"sflow publishes only UDP {stack.sflow_port} (found {published})",
+            )
         else:
             check(not published, f"{name} publishes no host port")
     for name, port in (("db", "5432"), ("api", "8000")):
@@ -314,7 +337,7 @@ def run_checks(stack: Stack) -> None:
             port_unpublished(mapped),
             f"`docker compose port {name} {port}` publishes nothing (output: {mapped.strip()!r})",
         )
-    for name in ("db", "api", "collector", "web"):
+    for name in ("db", "api", "collector", "sflow", "web"):
         uid = stack.compose("exec", "-T", name, "id", "-u", capture=True).strip()
         check(uid not in ("", "0"), f"{name} runs as uid {uid}")
 
@@ -323,6 +346,12 @@ def run_checks(stack: Stack) -> None:
     check(stack.health() == (200, HEALTH_OK), "health still 200 without the collector")
     stack.compose("start", "collector")
     stack.wait_service_health("collector")
+
+    step("sflow stopped: API keeps answering")
+    stack.compose("stop", "sflow")
+    check(stack.health() == (200, HEALTH_OK), "health still 200 without the sFlow receiver")
+    stack.compose("start", "sflow")
+    stack.wait_service_health("sflow")
 
     step("api restarted: collector keeps running, web reaches the new api")
     collector_started = stack.inspect("collector", "{{.State.StartedAt}}")
@@ -399,6 +428,7 @@ PROTECTED = (
     ("GET", "/api/devices", None),
     ("GET", "/api/devices/1/neighbors", None),
     ("GET", "/api/topology", None),
+    ("GET", "/api/traffic/status", None),
     ("GET", "/api/auth/session", None),
 )
 
@@ -490,6 +520,7 @@ def authenticated_lab_discovery(stack: Stack) -> None:
     lab_neighbours(stack, device_ids)
     lab_topology(stack, device_ids)
     lab_polling(stack, device_ids)
+    lab_traffic(stack, device_ids)
 
     step("logout")
     old = stack.cookie
@@ -649,10 +680,74 @@ def lab_polling(stack: Stack, device_ids: dict[str, int]) -> None:
             )
 
 
+def traffic_range(minutes: int = 30) -> str:
+    now = dt.datetime.now(dt.UTC)
+    since = (now - dt.timedelta(minutes=minutes)).isoformat()
+    until = (now + dt.timedelta(minutes=1)).isoformat()
+    return urllib.parse.urlencode({"from": since, "to": until})
+
+
+def traffic_summary(usage: dict, top: dict, status: dict, device_id: int) -> dict:
+    """What the stack test checks of the traffic routes for one device."""
+    device = next((d for d in usage.get("devices", []) if d.get("device_id") == device_id), {})
+    item = next(
+        (i for i in device.get("interfaces", []) if i.get("if_index") == SFLOW_INTERFACE), {}
+    )
+    estimate = item.get("in") or {}
+    counters = [i["counter"] for i in item.get("intervals", []) if i.get("counter")]
+    accepted = [a for a in status.get("accepted", []) if a.get("device_id") == device_id]
+    return {
+        "intervals": len(item.get("intervals", [])),
+        "in_bytes": estimate.get("bytes", 0),
+        "origin": estimate.get("origin"),
+        "method": estimate.get("method"),
+        "samples": estimate.get("samples", 0),
+        "counter_origin": counters[-1]["in"].get("origin") if counters else None,
+        "top_sender": (top.get("items") or [{}])[0].get("key"),
+        "accepted": sum(a.get("datagrams", 0) for a in accepted),
+        "agents": sorted({a.get("agent_address") for a in accepted}),
+    }
+
+
+def lab_traffic(stack: Stack, device_ids: dict[str, int]) -> None:
+    """add-sflow-analysis 6.2: the synthetic sFlow of the lab through the web port."""
+    step("synthetic sFlow of the lab")
+    sw1 = device_ids[LAB_SW1]
+    started = time.monotonic()
+    summary: dict = {}
+    while time.monotonic() - started < SFLOW_SECONDS:
+        query = traffic_range()
+        _, usage = stack.api("GET", f"/api/traffic/interfaces?{query}")
+        _, top = stack.api("GET", f"/api/traffic/top?{query}&dimension=sender&device_id={sw1}")
+        _, status = stack.api("GET", f"/api/traffic/status?{query}")
+        summary = traffic_summary(usage, top, status, sw1)
+        # The first interval after a start may hold no counter sample: wait for a pair.
+        if summary["intervals"] >= SFLOW_INTERVALS and summary["counter_origin"] is not None:
+            break
+        time.sleep(10)
+    took = time.monotonic() - started
+    print(f"    lab sFlow after {took:.0f} s: {summary}", flush=True)
+    check(summary.get("intervals", 0) >= SFLOW_INTERVALS, "two intervals of lab-sw-01")
+    check(
+        summary["origin"] == "inferred"
+        and summary["method"] == "sflow-sample-scaling"
+        and summary["in_bytes"] > 0
+        and summary["samples"] > 0,
+        f"lab-sw-01 ifIndex {SFLOW_INTERFACE}: inbound estimate, inferred, with samples",
+    )
+    check(summary["counter_origin"] == "observed", "counter-sample rate observed")
+    check(summary["top_sender"] == SFLOW_TOP_SENDER, f"top sender {SFLOW_TOP_SENDER}")
+    check(
+        summary["accepted"] > 0 and summary["agents"] == [LAB_SW1],
+        f"datagrams accepted from agent {LAB_SW1}",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args(argv)
 
     port = free_port()
+    sflow_port = free_port(socket.SOCK_DGRAM)
     project = f"netscanner-stacktest-{secrets.token_hex(4)}"
     with tempfile.TemporaryDirectory(prefix="netscanner-stack-") as tmp:
         env_file = Path(tmp) / "stack.env"
@@ -664,6 +759,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"NETSCANNER_DB_USER={DB_USER}",
                     f"NETSCANNER_DB_NAME={DB_NAME}",
                     f"NETSCANNER_WEB_BIND=127.0.0.1:{port}",
+                    f"NETSCANNER_SFLOW_PORTS={sflow_port}",
+                    "NETSCANNER_SFLOW_BIND_ADDRESS=127.0.0.1",
                     "NETSCANNER_COLLECTOR_CHECK_INTERVAL=2",
                 ]
             )
@@ -671,8 +768,11 @@ def main(argv: list[str] | None = None) -> int:
             encoding="utf-8",
             newline="\n",
         )
-        stack = Stack(project, env_file, port)
-        print(f"stack test: project {project}, web port {port}", flush=True)
+        stack = Stack(project, env_file, port, sflow_port)
+        print(
+            f"stack test: project {project}, web port {port}, sFlow UDP port {sflow_port}",
+            flush=True,
+        )
         try:
             run_checks(stack)
         except StackTestError as exc:

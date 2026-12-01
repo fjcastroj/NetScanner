@@ -24,6 +24,7 @@ documentation addresses and fictitious names (`lab-sw-01`) in every example.
 | `SNMPv2-MIB::sysObjectID` | enterprise number and vendor registry |
 | `SNMPv2-MIB::sysDescr` | model and version fragments, if any |
 | `ENTITY-MIB::entPhysicalModelName` | observed model |
+| sFlow v5 datagrams, as counts of `scripts/flow_census.py` and results of `netscanner.sflow.coherence` | S2, S4, sample and record types the agent sends |
 
 For each object, also note the query outcome (ok, empty, not available, no
 response, partial, error) and the indicator returned (`noSuchObject`,
@@ -45,6 +46,10 @@ listed; every other model stays pending until it is captured.
 | N1 | A device advertises to its LLDP neighbours the same chassis id subtype and value as its own `lldpLocChassisId` | For each pair of discovered devices that see each other, compare the neighbour's remote chassis id with the device's stored one | Pending: the SRX1500 capture has no LLDP neighbours (`add-device-neighbors` D3) |
 | N2 | The management address advertised over LLDP is one of the device's own addresses | For linked and unlinked neighbours whose advertised address answered, check the device's address table | Pending: no capture with LLDP neighbours (`add-device-neighbors` D3) |
 | T1 | Two devices that report each other over LLDP advertise as port id the same string their neighbour receives, so that the topology can confirm the link | List the mutual reports with different ports (`mutual_ports_disagree`) per model | Pending: no capture with mutual LLDP reports (`add-topology-view` risks) |
+| S1 | A deviation factor of 3 over a baseline of 12 intervals finds real spikes without flooding the list | Deviations over some days of real traffic, reviewed with the network administrators | Pending: the TFE validates with one 10-minute capture only (`add-sflow-analysis` D13) |
+| S2 | 30 flow samples are enough at the sampling rates in use | Error bounds of the coherence check per sampling rate | Pending: replay of one real capture by the author |
+| S3 | On the evaluation server (Docker Engine on Linux) the UDP source address reaches the container unchanged | Compare the recorded source address with the agent address of accepted devices | Pending; on Docker Desktop it is rewritten to the bridge gateway (`add-sflow-analysis` D3) |
+| S4 | A real sFlow agent announces an address that discovery stores for its device | The `unknown_agent` count of the receiver status after replaying a real capture | Pending: replay of one real capture by the author |
 | N3 | A device that advertises a networkAddress chassis id (an IP phone, for example) has that address among its own | For neighbours linked by `neighbor-chassis-address`, compare with the device's address table | Pending: no capture with such a neighbour (`fix-lldp-binary-identifiers` D5) |
 
 Verified models: [Juniper SRX1500, JUNOS 19.4R3.11](juniper-srx1500.md).

@@ -32,6 +32,28 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Traffic analysis with sFlow v5 (`add-sflow-analysis`, OE5, RF-23 to
+  RF-27):
+  - a separate `sflow` service, listening on the UDP ports of
+    `NETSCANNER_SFLOW_PORTS` (one port or one range, 6343 by default) and
+    published on `NETSCANNER_SFLOW_BIND_ADDRESS` (loopback by default); the
+    deployment and stack tests allow exactly those UDP ports besides `web`;
+  - acceptance by the agent address among every address the inventory
+    holds for a device in scope; the UDP source address is recorded as
+    unreliable, because Docker Desktop rewrites it; NetFlow v5 and v9,
+    IPFIX and other sFlow versions are counted per protocol and dropped;
+  - an own bounds-checked decoder; interval aggregates per interface and
+    top senders, receivers and protocols, estimated with each sample's
+    own rate (`sflow-sample-scaling`, inferred, with error); counter
+    samples as observed values; migration 0008;
+  - deviations computed when reading (`sflow-mean-deviation`), the
+    `/api/traffic` routes, and the *Traffic* page in Spanish and English,
+    with uPlot 1.6.32 (MIT) loaded by that page only;
+  - the lab generator `lab-sflow` in `lab-sw-01`'s network namespace;
+  - `scripts/flow_census.py`, `scripts/flow_replay.py` and
+    `python -m netscanner.sflow.coherence` to check a real capture without
+    reading its content.
+
 - Topology view (`add-topology-view`, RF-19, RF-21, RF-28 to RF-30):
   - `GET /api/topology`, behind the session, computed when reading from the
     inventory and the LLDP and CDP neighbour entries, with no SNMP query and

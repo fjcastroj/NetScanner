@@ -22,6 +22,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ipaddress
 import os
 import socket
@@ -616,32 +617,43 @@ def lab_capture(
 
 
 def _target(value: str) -> tuple[str, int]:
+    """``host:port``; with a range of ports (``host:6343-6344``) the first one."""
     host, _, port = value.rpartition(":")
-    return host.strip("[]"), int(port)
+    return host.strip("[]"), int(port.split("-")[0])
 
 
 def send(target: tuple[str, int], timeline: Timeline, *, intervals: int | None = None) -> None:
-    family, _, _, _, address = socket.getaddrinfo(*target, type=socket.SOCK_DGRAM)[0]
-    with socket.socket(family, socket.SOCK_DGRAM) as sock:
-        start = time.monotonic()
-        k = 0
-        while intervals is None or k < intervals:
-            for e in timeline.interval_emissions(k):
+    """Send the timeline in real time; the target is resolved again every interval,
+    so a receiver that starts late or restarts with another address is found."""
+    start = time.monotonic()
+    k = 0
+    while intervals is None or k < intervals:
+        emissions = timeline.interval_emissions(k)
+        try:
+            family, _, _, _, address = socket.getaddrinfo(*target, type=socket.SOCK_DGRAM)[0]
+        except OSError:
+            family, address = None, None  # not resolvable yet: this interval is not sent
+        with contextlib.ExitStack() as stack:
+            sock = stack.enter_context(socket.socket(family, socket.SOCK_DGRAM)) if family else None
+            for e in emissions:
                 delay = start + e.offset - time.monotonic()
                 if delay > 0:
                     time.sleep(delay)
+                if sock is None:
+                    continue
                 try:
                     sock.sendto(e.payload, address)
                 except OSError:
                     pass  # the receiver may not be up yet; the next datagram retries
-            k += 1
+        k += 1
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p_send = sub.add_parser("send")
-    p_send.add_argument("--target", required=True, type=_target)
+    target = os.environ.get("SFLOW_GEN_TARGET")
+    p_send.add_argument("--target", type=_target, required=target is None, default=target)
     p_send.add_argument(
         "--interval", type=int, default=int(os.environ.get("SFLOW_GEN_INTERVAL", INTERVAL))
     )

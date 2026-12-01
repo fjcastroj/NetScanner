@@ -8,8 +8,13 @@ The authentication and guessing-limit design of add-admin-authentication
 (D3, D6, D7) assumes that external HTTP traffic reaches the API only through
 nginx in ``web``: the session cookie, the allowed origins and the
 ``X-Forwarded-For`` entry nginx appends. So ``web`` must remain the only
-service that publishes a host port, and no service may use the host network.
-The stack test still checks the running stack separately.
+service that publishes a TCP port, and no service may use the host network.
+
+add-sflow-analysis (D2) changes the rule explicitly: besides ``web``, the
+``sflow`` service publishes exactly the UDP ports of NETSCANNER_SFLOW_PORTS
+(the same numbers inside), and nothing else; and the lab generator shares
+``lab-sw-01``'s network namespace, never the host's. The stack test still
+checks the running stack separately.
 """
 
 from __future__ import annotations
@@ -23,7 +28,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_FILES = ("docker-compose.yml", "docker-compose.lab.yml")
 HOST_KEYS = ("ports", "network_mode")
-ALLOWED = ("services", "web", "ports")
+ALLOWED = (("services", "web", "ports"), ("services", "sflow", "ports"))
+# The only network_mode allowed: the lab generator in lab-sw-01's namespace (D11).
+SHARED_NAMESPACE = (("services", "lab-sflow", "network_mode"), "service:lab-sw-01")
 
 
 def load(name: str) -> dict:
@@ -49,8 +56,12 @@ def host_exposure(node: object, path: tuple[str, ...] = ()) -> list[tuple[tuple[
 def test_only_web_publishes_a_host_port(name: str) -> None:
     document = load(name)
     exposure = host_exposure(document)
-    offending = [".".join(path) for path, _ in exposure if path != ALLOWED]
-    assert offending == [], f"{name}: only services.web may publish ports: {offending}"
+    offending = [
+        ".".join(path)
+        for path, value in exposure
+        if path not in ALLOWED and (path, value) != SHARED_NAMESPACE
+    ]
+    assert offending == [], f"{name}: only web and sflow may publish ports: {offending}"
     for service, definition in (document.get("services") or {}).items():
         mode = str((definition or {}).get("network_mode", ""))
         assert mode != "host", f"{name}: {service} uses the host network"
@@ -65,7 +76,8 @@ def test_web_publishes_and_api_stays_internal_when_combined() -> None:
     base, lab = (load(n)["services"] for n in COMPOSE_FILES)
     combined = {name: {**(base.get(name) or {}), **(lab.get(name) or {})} for name in base | lab}
     published = sorted(name for name, d in combined.items() if "ports" in d)
-    assert published == ["web"]
+    assert published == ["sflow", "web"]
+    assert "ports" not in (lab.get("sflow") or {}), "the lab must not publish more sFlow ports"
     assert base["web"]["ports"] == ["${NETSCANNER_WEB_BIND:-127.0.0.1:8080}:8080"]
     assert "ports" not in combined["api"] and "network_mode" not in combined["api"]
     assert all(d.get("network_mode") != "host" for d in combined.values())
@@ -159,6 +171,120 @@ def test_lab_override_polls_every_60_seconds_in_both_services() -> None:
     assert api["NETSCANNER_MONITOR_MAX_INTERFACES"] == "7"  # the rest still from .env
 
 
+# --- sFlow ports (add-sflow-analysis D2) ---------------------------------------------
+
+PORT_ENTRY = re.compile(
+    r"^(?:(?P<host>[^:]+):)?(?P<published>[\d-]+):(?P<target>[\d-]+)(?:/(?P<proto>\w+))?$"
+)
+
+
+def expand(value: str) -> list[int]:
+    first, _, last = value.partition("-")
+    return list(range(int(first), int(last or first) + 1))
+
+
+def sflow_port_problems(
+    entries: list[str], configured: list[int], *, override: bool = False
+) -> list[str]:
+    """Each published entry must be UDP and end on a configured port, and every
+    configured port must be published. In the Compose file each port is published
+    with its own number; an operator's override may publish other host ports onto
+    a configured one (ports that are not contiguous). The problems name the port."""
+    problems, seen, targets = [], [], []
+    for entry in entries:
+        m = PORT_ENTRY.match(entry)
+        if m is None:
+            problems.append(f"unreadable entry {entry}")
+            continue
+        published, target = expand(m["published"]), expand(m["target"])
+        if (m["proto"] or "tcp") != "udp":
+            problems += [f"port {p} is published as TCP" for p in published]
+        if not override and published != target:
+            problems.append(f"ports {m['published']} published as {m['target']} inside")
+        if override and len(target) not in (1, len(published)):
+            problems.append(f"ports {m['published']} cannot map onto {m['target']}")
+        seen += published
+        targets += target
+    if not override:
+        problems += [
+            f"port {p} is published but not configured" for p in seen if p not in configured
+        ]
+    problems += [f"port {p} is a target but not configured" for p in targets if p not in configured]
+    problems += [
+        f"port {p} is configured but not published" for p in configured if p not in targets
+    ]
+    return problems
+
+
+def published_sflow(env: dict[str, str]) -> list[str]:
+    return [interpolate(e, env) for e in load("docker-compose.yml")["services"]["sflow"]["ports"]]
+
+
+@pytest.mark.parametrize(
+    ("value", "ports"), [(None, [6343]), ("2055", [2055]), ("6343-6344", [6343, 6344])]
+)
+def test_sflow_publishes_exactly_the_configured_udp_ports(
+    value: str | None, ports: list[int]
+) -> None:
+    env = {**REQUIRED, **({"NETSCANNER_SFLOW_PORTS": value} if value else {})}
+    (entry,) = published_sflow(env)
+    assert sflow_port_problems([entry], ports) == []
+    assert entry.startswith("127.0.0.1:")  # loopback unless the operator decides otherwise
+    services = environment(("docker-compose.yml",), env)
+    # The service listens on what Compose publishes, and the api reads the same settings.
+    assert services["sflow"]["NETSCANNER_SFLOW_PORTS"] == (value or "6343")
+    assert (
+        services["api"]["NETSCANNER_SFLOW_INTERVAL"]
+        == services["sflow"]["NETSCANNER_SFLOW_INTERVAL"]
+    )
+
+
+def test_sflow_bind_address_reaches_the_published_ports() -> None:
+    env = {**REQUIRED, "NETSCANNER_SFLOW_BIND_ADDRESS": "192.0.2.5"}
+    assert published_sflow(env) == ["192.0.2.5:6343:6343/udp"]
+
+
+@pytest.mark.parametrize(
+    ("entries", "problem"),
+    [
+        (["127.0.0.1:6343:6343/tcp"], "port 6343 is published as TCP"),
+        (["127.0.0.1:6343:6343"], "port 6343 is published as TCP"),
+        (
+            ["127.0.0.1:6343:6343/udp", "127.0.0.1:161:161/udp"],
+            "port 161 is published but not configured",
+        ),
+        (["127.0.0.1:6343:6344/udp"], "ports 6343 published as 6344 inside"),
+        ([], "port 6343 is configured but not published"),
+    ],
+)
+def test_the_sflow_check_names_the_port(entries: list[str], problem: str) -> None:
+    assert problem in sflow_port_problems(entries, [6343])
+
+
+def test_an_override_for_ports_that_are_not_contiguous() -> None:
+    """The README's override example: two host ports onto the one the service listens on."""
+    entries = ["192.0.2.5:6343:6343/udp", "192.0.2.5:2055:6343/udp"]
+    assert sflow_port_problems(entries, [6343], override=True) == []
+    assert "port 2055 is published but not configured" in sflow_port_problems(entries, [6343])
+    wrong = ["192.0.2.5:2055:2055/udp", "192.0.2.5:6343:6343/tcp"]
+    problems = sflow_port_problems(wrong, [6343], override=True)
+    assert "port 2055 is a target but not configured" in problems
+    assert "port 6343 is published as TCP" in problems
+
+
+def test_lab_generator_shares_lab_sw_01_namespace_and_targets_the_receiver() -> None:
+    lab = load("docker-compose.lab.yml")["services"]
+    assert lab["lab-sflow"]["network_mode"] == "service:lab-sw-01"
+    assert interpolate(lab["lab-sflow"]["environment"]["SFLOW_GEN_TARGET"], {}) == "sflow:6343"
+    assert "netscanner-lab" in lab["sflow"]["networks"]
+    services = environment(COMPOSE_FILES, REQUIRED)
+    assert (
+        services["api"]["NETSCANNER_SFLOW_INTERVAL"]
+        == services["sflow"]["NETSCANNER_SFLOW_INTERVAL"]
+        == "60"
+    )
+
+
 def test_the_check_detects_a_published_port_and_the_host_network() -> None:
     sample = yaml.safe_load(
         """
@@ -171,7 +297,11 @@ def test_the_check_detects_a_published_port_and_the_host_network() -> None:
           agent: *agent
         """
     )
-    offending = sorted(".".join(p) for p, _ in host_exposure(sample) if p != ALLOWED)
+    offending = sorted(
+        ".".join(p)
+        for p, v in host_exposure(sample)
+        if p not in ALLOWED and (p, v) != SHARED_NAMESPACE
+    )
     assert offending == [
         "services.agent.ports",
         "services.api.ports",

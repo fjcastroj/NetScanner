@@ -4,7 +4,8 @@
 # Computer Engineering, Universidad Internacional de La Rioja (UNIR).
 #
 # SNMP lab (design D9, snmp-lab spec): one snmpsim container per lab device on
-# netscanner-lab (10.99.0.0/24), and the collector attached to that network.
+# netscanner-lab (10.99.0.0/24), the collector and the sFlow receiver attached
+# to that network, and the synthetic sFlow generator (add-sflow-analysis D11).
 # Used only together with the main file:
 #
 #   docker compose -f docker-compose.yml -f docker-compose.lab.yml up -d --build
@@ -29,9 +30,42 @@ x-lab-agent: &lab-agent
 x-lab-monitor-env: &lab-monitor-env
   NETSCANNER_MONITOR_INTERVAL: "60"
 
+# sFlow aggregated every 60 s in the lab (add-sflow-analysis D8, D11), the
+# same value for the receiver and the api.
+x-lab-sflow-env: &lab-sflow-env
+  NETSCANNER_SFLOW_INTERVAL: "60"
+
 services:
   api:
-    environment: *lab-monitor-env
+    environment:
+      <<: [*lab-monitor-env, *lab-sflow-env]
+
+  # The receiver joins the lab network, so the generator reaches it by name;
+  # the lab network is never published.
+  sflow:
+    networks:
+      default: {}
+      netscanner-lab: {}
+    environment: *lab-sflow-env
+
+  # Synthetic sFlow v5 (add-sflow-analysis D11): it shares lab-sw-01's network
+  # namespace, so its datagrams leave from 10.99.0.2 without spoofing.
+  lab-sflow:
+    build: ./lab/sflow
+    image: netscanner-sflowgen:local
+    network_mode: "service:lab-sw-01"
+    environment:
+      SFLOW_GEN_TARGET: "sflow:${NETSCANNER_SFLOW_PORTS:-6343}"
+      SFLOW_GEN_INTERVAL: "60"
+    depends_on:
+      lab-sw-01:
+        condition: service_started
+      sflow:
+        condition: service_started
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
 
   collector:
     networks:
@@ -74,7 +108,7 @@ services:
 
 networks:
   netscanner-lab:
-    # No route outside: lab agents and the collector only.
+    # No route outside: lab agents, the collector and the sFlow receiver only.
     internal: true
     ipam:
       config:

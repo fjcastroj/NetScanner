@@ -525,3 +525,116 @@ from the device's neighbours route.
 | Id | Hypothesis | How it will be verified |
 |----|------------|-------------------------|
 | T1 | Two devices that report each other advertise as port id the same string their neighbour receives | List mutual reports flagged `mutual_ports_disagree`, per model and firmware |
+
+## Traffic analysis (sFlow)
+
+`add-sflow-analysis` (OE5, RF-23 to RF-27). The design is in
+`openspec/changes/archive/*-add-sflow-analysis/design.md`; this section is
+the operator's view.
+
+### The receiver
+
+- **Its own service.** `sflow` (`python -m netscanner.sflow`) runs from the
+  backend image, as a non-root user, with a read-only file system. It imports
+  neither the SNMP client nor the credential store, sends nothing to the
+  network, and an architecture test checks both. Stopping it affects no other
+  service.
+- **Ports.** It listens on the UDP ports of `NETSCANNER_SFLOW_PORTS`, one
+  port or one contiguous range of at most 8, and Compose publishes exactly
+  those, the same numbers, on `NETSCANNER_SFLOW_BIND_ADDRESS` (loopback by
+  default). Besides `web`, they are the only published ports. The deployment
+  test and the stack test check that no other port, and no TCP port, is
+  published.
+- **Order of the checks.** Size (`too_large`), total rate (`rate_limited`),
+  protocol (`other_protocol`, per protocol and version: NetFlow v5 and v9,
+  IPFIX, sFlow 2 and 4, unknown), agent (`unknown_agent`, `ambiguous_agent`,
+  `out_of_scope`), agent rate (`rate_limited`), decoding (`malformed`).
+  Drops are counted per interval and reason only: no address and no byte of
+  a dropped datagram is stored or logged.
+
+### Which device a datagram belongs to
+
+- **By the agent address, never by the source address.** The agent address
+  in the sFlow header is matched with every address the inventory holds for
+  a device: its management address and every address of its own IP address
+  table, which discovery already stores. Loopback, link-local, unspecified
+  and multicast addresses match no device. An address reported by two
+  devices in the same discovery run is ambiguous; one reported in different
+  runs belongs to the device of the latest run. The device must be in scope
+  by its management address. The map is refreshed every 60 seconds.
+- **Docker Desktop rewrites the UDP source address.** A capture test on a
+  Windows workstation showed datagrams sent to a port published by Docker
+  Desktop arriving with the address of Docker's bridge gateway, whoever sent
+  them. Docker Engine on Linux, the intended deployment, normally keeps the
+  source address, but not with its userland proxy or with NAT in front of
+  the server (hypothesis S3). The source address is therefore recorded in
+  the reception record only as the last one seen, marked unreliable, and
+  used for nothing.
+- **Nothing is authenticated.** sFlow v5 has no authentication: any host
+  that reaches the port can write a known device's agent address. Acceptance
+  keeps out what is clearly not ours, never an attacker; restrict the port
+  to the devices' addresses in the host firewall (README).
+
+### Estimates, counters and deviations
+
+- **Estimates are inferred** (`sflow-sample-scaling`): bytes are the sum of
+  each sample's frame length times its own sampling rate, with the samples,
+  the lowest and highest rate, the drops reported by the agent and the
+  variance estimate `V = Σ N(N−1)L²`; the error at 95 % is `1.96·√V / bytes`.
+  Inbound traffic of an interface comes from samples whose input is that
+  interface, outbound from those whose output is.
+- **Counter samples are observed**: the device's own interface counters,
+  pushed instead of polled. One per interface and interval is kept, the
+  last one; rates between two of them follow the polling rule for 64-bit
+  counters, and a decrease is a gap (`counter_decrease`).
+- **Aggregates only.** Per agent and interval: interfaces, and the top N
+  senders, receivers and protocols with the rest in `other`. Raw headers,
+  MAC addresses of sampled frames and datagram bytes are never stored.
+- **Deviations** (`sflow-mean-deviation`) are computed when reading: a key
+  whose bytes in an interval exceed the factor times its mean over the
+  previous intervals in which it appeared, with minimum samples and baseline.
+  A key over the factor without enough data is listed apart as insufficient.
+
+### sFlow validation
+
+The decoder, estimates, aggregates and deviations are checked with the
+synthetic generator of the lab (`lab/sflow/generate.py`), whose every number
+is known. One real capture of about 10 minutes, taken by the author and kept
+outside the repository, is checked by the author with this procedure, and
+only aggregated results go to the report:
+
+1. Start a stack under its own Compose project, with the receiver on
+   loopback, a free port and `NETSCANNER_SFLOW_INTERVAL=60`.
+2. From it, discover the devices that exported the capture.
+3. Run `scripts/flow_census.py` on the capture: counts per protocol, version
+   and sample type.
+4. Replay it with `scripts/flow_replay.py --target 127.0.0.1:PORT` at the
+   original speed, and wait one interval.
+5. Read the receiver status (accepted, and drops per reason): the
+   `unknown_agent` count checks S4.
+6. Run `python -m netscanner.sflow.coherence` in the stack's `sflow`
+   container: relative error of the estimates against the counter increases,
+   with the expected bound for the sampling rate, per numbered interface.
+7. Remove the stack with `docker compose -p <project> down -v`.
+
+What it cannot show: other vendors or firmware, long periods, and the
+usefulness of the deviation parameters on real traffic.
+
+### How it is tested
+
+Decoder tests with valid, truncated (at every byte) and mutated datagrams;
+acceptance per reason, with agents from one rewritten source address;
+aggregation with exact values of the generator's pattern; the service with
+real UDP sockets on a range of two ports, the database down and back; the
+traffic routes, their ranges and their sessions; the census, replay and
+coherence tools with synthetic pcaps; the web page with uPlot mocked; and the
+stack test with the lab generator through the web port.
+
+### Hypotheses to verify on real devices
+
+| Id | Hypothesis | How it will be verified |
+|----|------------|-------------------------|
+| S1 | Factor 3 over a baseline of 12 intervals finds real spikes without flooding the list | Deviations over some days of real traffic, reviewed with the administrators |
+| S2 | 30 samples are enough at the sampling rates in use | Error bounds of the coherence check per sampling rate |
+| S3 | On the evaluation server the UDP source address reaches the container unchanged | Compare the recorded source address with the agent address of accepted devices |
+| S4 | A real agent announces an address that discovery stores for its device | The `unknown_agent` count of the receiver status after a replay or real reception |

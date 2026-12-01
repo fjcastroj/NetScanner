@@ -73,9 +73,11 @@ Alternatives:
   flow ports (2055, 4739, 6343, 9995) are all above it.
 - **Why a port or a range, not any list.** A Compose port mapping accepts a
   single port or a contiguous range from a variable, but not an arbitrary
-  list. Two non-contiguous ports need an extra Compose override file written
-  by the operator, with the variable set to the same ports. The README shows
-  one. The deployment test reads the variable and checks the override too.
+  list, and the service listens on what the setting says. Host ports that
+  are not contiguous are published, with an operator's override file, onto
+  the one port the service listens on. The README shows one, and the
+  deployment test's check accepts such a file only when every entry is UDP
+  and ends on a configured port.
 - **Bind address.** `NETSCANNER_SFLOW_BIND_ADDRESS` defaults to loopback,
   like `NETSCANNER_WEB_BIND`. An operator who points devices at the server
   sets the server's address. The README and `.env.example` document both
