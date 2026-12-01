@@ -274,7 +274,33 @@ _NEIGHBOR_METHODS = (
     ),
 )
 
-METHODS: dict[str, Method] = {m.name: m for m in (*_METHODS, *_RATE_METHODS, *_NEIGHBOR_METHODS)}
+# sFlow traffic analysis (add-sflow-analysis D5, D9): estimates from samples,
+# and the deviation rule computed when reading.
+_SFLOW_METHODS = (
+    Method(
+        "sflow-sample-scaling",
+        Origin.INFERRED,
+        1,
+        "Bytes and frames a set of sFlow flow samples stands for: the sum of each sample's "
+        "frame length times its own sampling rate, and of the sampling rates.",
+        "Random 1-in-N sampling as described by sFlow.org; the agent reports the right rate "
+        "and frame length. Relative error at 95 % is 1.96 * sqrt(V) / bytes, with "
+        "V = sum of N(N-1)L^2 over the samples.",
+    ),
+    Method(
+        "sflow-mean-deviation",
+        Origin.INFERRED,
+        1,
+        "A key whose estimated bytes in an interval exceed the factor times its mean over "
+        "the previous intervals in which it appeared, with minimum samples and baseline.",
+        "The factor, baseline and minimum samples are hypotheses (S1, S2); daily cycles "
+        "are not modelled; a key without a baseline raises nothing.",
+    ),
+)
+
+METHODS: dict[str, Method] = {
+    m.name: m for m in (*_METHODS, *_RATE_METHODS, *_NEIGHBOR_METHODS, *_SFLOW_METHODS)
+}
 MATCH_METHODS = ("neighbor-chassis-id", "neighbor-management-address")
 IDENTITY_METHODS = frozenset({"chassis-id", "address"})
 

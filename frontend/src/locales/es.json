@@ -9,7 +9,8 @@
     "discovery": "Descubrimiento",
     "devices": "Dispositivos",
     "monitoring": "Monitorización",
-    "topology": "Topología"
+    "topology": "Topología",
+    "traffic": "Tráfico"
   },
   "language": {
     "label": "Idioma",
@@ -454,5 +455,118 @@
       "topology-same-chassis": "mismo identificador de chasis anunciado por varios equipos",
       "topology-mutual-adjacency": "los dos extremos se anuncian con puertos coherentes"
     }
+  },
+  "traffic": {
+    "title": "Análisis de tráfico",
+    "intro": "Tráfico estimado a partir de las muestras sFlow que envían los equipos. Cada valor estimado está marcado; las tasas de las muestras de contadores son observadas.",
+    "range": "Intervalo",
+    "ranges": {
+      "1h": "Última hora",
+      "6h": "Últimas 6 horas",
+      "24h": "Últimas 24 horas",
+      "custom": "Personalizado"
+    },
+    "from": "Desde",
+    "to": "Hasta",
+    "apply": "Aplicar",
+    "range_error": "El intervalo no es válido: hacen falta las dos fechas y no puede ser más largo que la retención.",
+    "load_error": "No se han podido cargar los datos de tráfico.",
+    "no_data": "No se han recibido datos sFlow en este intervalo. No significa que no hubiera tráfico: ningún agente ha enviado datagramas aceptados. Consulta el estado del receptor más abajo.",
+    "estimated": "estimado",
+    "details": "base",
+    "method_estimate": "Suma de la longitud de trama de cada muestra por su propia tasa de muestreo.",
+    "method_counter": "muestras de contadores",
+    "samples": "Muestras",
+    "sampling_rates": "Tasas de muestreo",
+    "error": "Error al 95 %",
+    "flags": {
+      "samples_dropped": "muestras perdidas por el agente"
+    },
+    "counter_reasons": {
+      "counter_decrease": "el contador bajó: sin tasa",
+      "invalid_interval": "intervalo no válido: sin tasa",
+      "other": "sin tasa"
+    },
+    "if_index": "ifIndex {{index}}",
+    "not_in_inventory": "no está en el inventario",
+    "usage": "Uso por interfaz",
+    "device": "Equipo",
+    "interface": "Interfaz",
+    "in": "entrada",
+    "out": "salida",
+    "chart": "Gráfica",
+    "show_chart": "Ver",
+    "chart_title": "{{device}} · {{name}}",
+    "chart_note": "Líneas continuas: estimado a partir de muestras de flujo. Líneas discontinuas: muestras de contadores observadas.",
+    "chart_label": "Tasas de {{name}} en el tiempo; la tabla de abajo lista los mismos puntos",
+    "chart_table": "Puntos de la gráfica",
+    "interval": "Intervalo",
+    "series": {
+      "est_in": "Entrada estimada",
+      "est_out": "Salida estimada",
+      "counter_in": "Entrada por contador",
+      "counter_out": "Salida por contador"
+    },
+    "top": {
+      "sender": "Principales emisores",
+      "receiver": "Principales receptores",
+      "protocol": "Principales protocolos"
+    },
+    "key": {
+      "sender": "Emisor",
+      "receiver": "Receptor",
+      "protocol": "Protocolo"
+    },
+    "top_empty": "Nada en este intervalo.",
+    "other": "otros",
+    "share": "Proporción",
+    "bytes": "Bytes",
+    "deviations": "Desviaciones",
+    "deviation_rule": "Se señala cuando un intervalo supera {{factor}} veces la media de hasta {{baseline}} intervalos anteriores, con al menos {{min_baseline}} de ellos y {{min_samples}} muestras.",
+    "reliable": "Desviaciones",
+    "no_deviations": "Ninguna desviación en este intervalo.",
+    "insufficient": "Por encima del factor, pero con datos insuficientes",
+    "no_insufficient": "Ninguna.",
+    "insufficient_reasons": {
+      "insufficient_samples": "pocas muestras en el intervalo",
+      "short_baseline": "pocos intervalos anteriores con los que comparar"
+    },
+    "deviation_limits": "Una clave sin intervalos anteriores no señala nada, no se modelan ciclos diarios y una clave fuera de los principales en intervalos anteriores no tiene base.",
+    "dimension": "Tipo",
+    "dimensions": {
+      "sender": "emisor",
+      "receiver": "receptor",
+      "protocol": "protocolo",
+      "interface": "interfaz"
+    },
+    "key_label": "Clave",
+    "interface_key": "ifIndex {{index}} ({{direction}})",
+    "mean": "Media",
+    "ratio": "Razón",
+    "factor": "factor {{factor}}",
+    "baseline": "Base",
+    "baseline_count_one": "{{count}} intervalo",
+    "baseline_count_other": "{{count}} intervalos",
+    "why": "Motivo",
+    "status": "Estado del receptor",
+    "accepted_total_one": "{{value}} datagrama aceptado en este intervalo.",
+    "accepted_total_other": "{{value}} datagramas aceptados en este intervalo.",
+    "agent": "Dirección de agente",
+    "datagrams": "Datagramas",
+    "sequence_gaps": "Perdidos (saltos de secuencia)",
+    "dropped": "Datagramas descartados",
+    "no_drops": "No se ha descartado ningún datagrama en este intervalo.",
+    "reason": "Motivo",
+    "drop_reasons": {
+      "too_large": "demasiado grande",
+      "rate_limited": "por encima del límite de ritmo",
+      "malformed": "mal formado",
+      "other_protocol": "otro protocolo de flujos",
+      "unknown_agent": "dirección de agente fuera del inventario",
+      "ambiguous_agent": "dirección de agente de dos equipos",
+      "out_of_scope": "equipo fuera del ámbito",
+      "store_unavailable": "intervalos perdidos con la base de datos no disponible"
+    },
+    "other_protocol": "de ellos, {{protocol}}"
   }
 }

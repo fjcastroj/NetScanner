@@ -412,3 +412,31 @@ def test_purity_check_detects_an_indirect_import() -> None:
     found = impure_reaches("netscanner.polling.rates", sources)
     assert any("netscanner.store.service" in f for f in found)
     assert any(f.startswith("netscanner.polling.rates reaches sqlalchemy") for f in found)
+
+
+# --- The sFlow receiver (add-sflow-analysis D1, D2) -----------------------------
+
+SFLOW = "netscanner.sflow"
+
+
+def test_sflow_package_uses_neither_the_snmp_client_nor_credentials() -> None:
+    found = []
+    for module, source in modules():
+        if not _within(module, SFLOW):
+            continue
+        for name in _imports(ast.parse(source)):
+            if name.split(".")[0] == "pysnmp" or any(
+                _within(name, p) for p in ("netscanner.snmp", "netscanner.credential_store")
+            ):
+                found.append(f"{module} imports {name}")
+    assert found == [], "\n".join(found)
+
+
+def test_no_sflow_port_is_fixed_outside_the_setting_default() -> None:
+    """6343 is only the default of NETSCANNER_SFLOW_PORTS (D2)."""
+    found = [
+        module
+        for module, source in modules()
+        if "6343" in source and module != "netscanner.core.config"
+    ]
+    assert found == []

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -87,6 +88,28 @@ class Settings(BaseSettings):
     # above it the API refuses with topology_limit instead of a partial map.
     topology_max_elements: int = Field(default=5000, ge=100, le=50000)
 
+    # sFlow reception and traffic analysis (add-sflow-analysis D2, D3, D8, D9).
+    # One port or one contiguous range of at most 8 ports: the same value says
+    # what the service listens on and what Compose publishes (D2).
+    sflow_ports: str = "6343"
+    # Host address Compose publishes the sFlow ports on; loopback by default.
+    sflow_bind_address: str = "127.0.0.1"
+    sflow_interval: int = Field(default=300, ge=60, le=3600)
+    sflow_top_n: int = Field(default=20, ge=5, le=100)
+    sflow_retention: timedelta = Field(
+        default=timedelta(days=7), ge=timedelta(days=1), le=timedelta(days=90)
+    )
+    sflow_max_datagram_bytes: int = Field(default=9216, ge=512, le=65535)
+    sflow_max_rate: int = Field(default=5000, ge=1, le=1_000_000)
+    sflow_max_rate_per_agent: int = Field(default=500, ge=1, le=1_000_000)
+    # Deviation rule (D9): hypotheses S1 and S2.
+    sflow_deviation_factor: float = Field(default=3.0, ge=1.5, le=100)
+    sflow_baseline_intervals: int = Field(default=12, ge=3, le=288)
+    sflow_min_baseline: int = Field(default=6, ge=2, le=288)
+    sflow_min_samples: int = Field(default=30, ge=10, le=10_000)
+    # Touched by the sFlow service; its container health check reads the age.
+    sflow_heartbeat_file: Path | None = None
+
     # Sessions of the administrator (design D3 of add-admin-authentication).
     # Initial values, to be reviewed.
     session_idle: timedelta = Field(default=timedelta(hours=8), gt=timedelta(0))
@@ -110,6 +133,38 @@ class Settings(BaseSettings):
         if value is None or value == "":
             return None
         return normalise_origin(value)
+
+    @field_validator("sflow_ports")
+    @classmethod
+    def _sflow_ports_format(cls, value: str) -> str:
+        parse_sflow_ports(value)
+        return value.strip()
+
+    @field_validator("sflow_bind_address")
+    @classmethod
+    def _sflow_bind_format(cls, value: str) -> str:
+        try:
+            return str(ipaddress.ip_address(value.strip().strip("[]")))
+        except ValueError:
+            raise ValueError("must be an IP address") from None
+
+    @model_validator(mode="after")
+    def _sflow_cross_checks(self) -> Settings:
+        if self.sflow_min_baseline > self.sflow_baseline_intervals:
+            raise ValueError(
+                f"{env_name('sflow_min_baseline')} must not be greater than "
+                f"{env_name('sflow_baseline_intervals')}"
+            )
+        if self.sflow_max_rate_per_agent > self.sflow_max_rate:
+            raise ValueError(
+                f"{env_name('sflow_max_rate_per_agent')} must not be greater than "
+                f"{env_name('sflow_max_rate')}"
+            )
+        return self
+
+    @property
+    def sflow_port_list(self) -> tuple[int, ...]:
+        return parse_sflow_ports(self.sflow_ports)
 
     @model_validator(mode="after")
     def _session_periods(self) -> Settings:
@@ -150,6 +205,27 @@ class Settings(BaseSettings):
 
 def env_name(field_name: str) -> str:
     return ENV_PREFIX + field_name.upper()
+
+
+SFLOW_PORT_MIN = 1024  # the service runs as a non-root user (D2)
+SFLOW_MAX_PORTS = 8
+_PORTS_RE = re.compile(r"(\d{1,5})(?:-(\d{1,5}))?")
+
+
+def parse_sflow_ports(value: str) -> tuple[int, ...]:
+    """``6343`` or ``6343-6344``: one port or one upward range of at most 8 ports."""
+    match = _PORTS_RE.fullmatch(value.strip())
+    if match is None:
+        raise ValueError("must be one port or one range of ports, such as 6343 or 6343-6344")
+    first = int(match.group(1))
+    last = int(match.group(2) or first)
+    if not SFLOW_PORT_MIN <= first <= last <= 65535:
+        raise ValueError(
+            f"ports must be between {SFLOW_PORT_MIN} and 65535, and a range must go upwards"
+        )
+    if last - first + 1 > SFLOW_MAX_PORTS:
+        raise ValueError(f"a range may hold at most {SFLOW_MAX_PORTS} ports")
+    return tuple(range(first, last + 1))
 
 
 def parse_web_bind(value: str) -> tuple[str | None, int]:

@@ -325,6 +325,13 @@ async def test_run_device_reason_rules(engine: AsyncEngine, values: dict, constr
 # --- Migration 0005: administrator authentication (add-admin-authentication) ---
 
 AUTH_TABLES = {"admin_account", "sessions", "login_attempts"}
+SFLOW_TABLES = {
+    "sflow_receptions",
+    "traffic_interface_aggregates",
+    "traffic_top_aggregates",
+    "sflow_counter_samples",
+    "sflow_drops",
+}
 
 
 def test_migration_0005_upgrade_and_downgrade(test_db: TestDatabase) -> None:
@@ -340,8 +347,8 @@ def test_migration_0005_upgrade_and_downgrade(test_db: TestDatabase) -> None:
         at_head = asyncio.run(tables(settings))
         assert AUTH_TABLES <= at_head
         command.downgrade(alembic_config(settings), "0004")
-        # Going down to 0004 also undoes the later migrations (0006: polling).
-        later = {"monitored_interfaces", "interface_samples", "agent_restarts"}
+        # Going down to 0004 also undoes the later migrations (0006: polling; 0008: sFlow).
+        later = {"monitored_interfaces", "interface_samples", "agent_restarts", *SFLOW_TABLES}
         assert asyncio.run(tables(settings)) == at_head - AUTH_TABLES - later
         assert upgrade(settings) == 0
         assert asyncio.run(tables(settings)) == at_head

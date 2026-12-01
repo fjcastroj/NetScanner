@@ -37,6 +37,14 @@ pytestmark = pytest.mark.db
 
 T0 = datetime(2026, 11, 26, 9, 0, tzinfo=UTC)
 POLLING_TABLES = {"monitored_interfaces", "interface_samples", "agent_restarts"}
+# Going down to 0005 also undoes 0008 (add-sflow-analysis).
+SFLOW_TABLES = {
+    "sflow_receptions",
+    "traffic_interface_aggregates",
+    "traffic_top_aggregates",
+    "sflow_counter_samples",
+    "sflow_drops",
+}
 C32, C64 = 2**32 - 1, 2**64 - 1
 
 
@@ -75,7 +83,7 @@ def test_migration_0006_upgrade_and_downgrade(test_db: TestDatabase) -> None:
 
         command.downgrade(alembic_config(settings), "0005")
         down = asyncio.run(_schema(settings))
-        assert down["tables"] == head["tables"] - POLLING_TABLES
+        assert down["tables"] == head["tables"] - POLLING_TABLES - SFLOW_TABLES
         assert "uq_snmp_queries_id_run_id" not in down["snmp_queries_unique"]
         assert "uq_collection_runs_one_active_polling" not in down["collection_runs_indexes"]
         # What 0004 and 0005 created is still there.

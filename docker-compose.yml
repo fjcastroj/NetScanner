@@ -5,7 +5,9 @@
 #
 # Single-server deployment (RNF-09). Copy .env.example to .env, replace the
 # "change-me" secrets and run `docker compose up -d`. Only `web` publishes a
-# port, on NETSCANNER_WEB_BIND (default 127.0.0.1:8080).
+# TCP port, on NETSCANNER_WEB_BIND (default 127.0.0.1:8080), and `sflow`
+# exactly the UDP ports of NETSCANNER_SFLOW_PORTS (add-sflow-analysis D2), on
+# NETSCANNER_SFLOW_BIND_ADDRESS (default 127.0.0.1).
 
 name: netscanner
 
@@ -38,6 +40,21 @@ x-monitor-env: &monitor-env
   NETSCANNER_MONITOR_MAX_VARBINDS: ${NETSCANNER_MONITOR_MAX_VARBINDS:-33}
   NETSCANNER_MONITOR_MAX_DATAGRAMS: ${NETSCANNER_MONITOR_MAX_DATAGRAMS:-2000}
   NETSCANNER_MONITOR_RETENTION: ${NETSCANNER_MONITOR_RETENTION:-P7D}
+
+# sFlow traffic analysis (add-sflow-analysis D2, D8, D9): one source for the
+# receiver, which aggregates with them, and the api, which reads with them.
+x-sflow-env: &sflow-env
+  NETSCANNER_SFLOW_PORTS: ${NETSCANNER_SFLOW_PORTS:-6343}
+  NETSCANNER_SFLOW_INTERVAL: ${NETSCANNER_SFLOW_INTERVAL:-300}
+  NETSCANNER_SFLOW_TOP_N: ${NETSCANNER_SFLOW_TOP_N:-20}
+  NETSCANNER_SFLOW_RETENTION: ${NETSCANNER_SFLOW_RETENTION:-P7D}
+  NETSCANNER_SFLOW_MAX_DATAGRAM_BYTES: ${NETSCANNER_SFLOW_MAX_DATAGRAM_BYTES:-9216}
+  NETSCANNER_SFLOW_MAX_RATE: ${NETSCANNER_SFLOW_MAX_RATE:-5000}
+  NETSCANNER_SFLOW_MAX_RATE_PER_AGENT: ${NETSCANNER_SFLOW_MAX_RATE_PER_AGENT:-500}
+  NETSCANNER_SFLOW_DEVIATION_FACTOR: ${NETSCANNER_SFLOW_DEVIATION_FACTOR:-3}
+  NETSCANNER_SFLOW_BASELINE_INTERVALS: ${NETSCANNER_SFLOW_BASELINE_INTERVALS:-12}
+  NETSCANNER_SFLOW_MIN_BASELINE: ${NETSCANNER_SFLOW_MIN_BASELINE:-6}
+  NETSCANNER_SFLOW_MIN_SAMPLES: ${NETSCANNER_SFLOW_MIN_SAMPLES:-30}
 
 x-backend: &backend
   build: ./backend
@@ -76,7 +93,7 @@ services:
   api:
     <<: *backend
     environment:
-      <<: [*backend-env, *monitor-env]
+      <<: [*backend-env, *monitor-env, *sflow-env]
       # The Secure cookie check and the allowed origins (add-admin-authentication D3, D6).
       NETSCANNER_WEB_BIND: ${NETSCANNER_WEB_BIND:-127.0.0.1:8080}
       NETSCANNER_SESSION_IDLE: ${NETSCANNER_SESSION_IDLE:-PT8H}
@@ -122,6 +139,39 @@ services:
         - netscanner.collector.healthcheck
         - /tmp/netscanner-collector.heartbeat
         - "90"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  # sFlow receiver (add-sflow-analysis D1, D2): its own service, no SNMP and
+  # no credential. It publishes exactly the configured UDP ports, the same
+  # numbers inside and outside: one port or one contiguous range. For ports
+  # that are not contiguous, see the override example in the README.
+  sflow:
+    <<: *backend
+    command: ["python", "-m", "netscanner.sflow"]
+    environment:
+      <<: [*backend-env, *sflow-env]
+      NETSCANNER_SFLOW_HEARTBEAT_FILE: /tmp/netscanner-sflow.heartbeat
+    ports:
+      - "${NETSCANNER_SFLOW_BIND_ADDRESS:-127.0.0.1}:${NETSCANNER_SFLOW_PORTS:-6343}:${NETSCANNER_SFLOW_PORTS:-6343}/udp"
+    read_only: true
+    tmpfs: ["/tmp"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # The loop touches the heartbeat every second.
+      test:
+        - CMD
+        - python
+        - -m
+        - netscanner.collector.healthcheck
+        - /tmp/netscanner-sflow.heartbeat
+        - "30"
       interval: 15s
       timeout: 5s
       retries: 3

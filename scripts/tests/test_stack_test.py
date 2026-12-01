@@ -95,3 +95,53 @@ def test_topology_summary() -> None:
     assert stack_test.topology_summary({}) == {
         "managed": [], "confirmed": [], "groups": [], "isolated": []
     }  # fmt: skip
+
+
+def test_traffic_summary() -> None:
+    estimate = {"bytes": 100, "origin": "inferred", "method": "sflow-sample-scaling", "samples": 42}
+    usage = {
+        "devices": [
+            {
+                "device_id": 2,
+                "interfaces": [
+                    {"if_index": 525, "in": {}, "intervals": []},
+                    {
+                        "if_index": 524,
+                        "in": estimate,
+                        "intervals": [
+                            {"counter": None},
+                            {"counter": {"in": {"origin": "observed"}}},
+                        ],
+                    },
+                ],
+            }
+        ]
+    }
+    top = {"items": [{"key": "192.0.2.10"}, {"key": "192.0.2.11"}]}
+    status = {
+        "accepted": [
+            {"device_id": 2, "agent_address": "10.99.0.2", "datagrams": 10},
+            {"device_id": 2, "agent_address": "10.99.0.2", "datagrams": 9},
+            {"device_id": 3, "agent_address": "10.99.0.3", "datagrams": 4},
+        ]
+    }
+    assert stack_test.traffic_summary(usage, top, status, 2) == {
+        "intervals": 2,
+        "in_bytes": 100,
+        "origin": "inferred",
+        "method": "sflow-sample-scaling",
+        "samples": 42,
+        "counter_origin": "observed",
+        "top_sender": "192.0.2.10",
+        "accepted": 19,
+        "agents": ["10.99.0.2"],
+    }
+    empty = stack_test.traffic_summary({}, {}, {}, 2)
+    assert (empty["intervals"], empty["accepted"], empty["top_sender"]) == (0, 0, None)
+
+
+def test_traffic_range_has_both_bounds_with_a_time_zone() -> None:
+    from urllib.parse import parse_qs
+
+    query = parse_qs(stack_test.traffic_range())
+    assert all(value[0].endswith("+00:00") for value in (query["from"], query["to"]))
