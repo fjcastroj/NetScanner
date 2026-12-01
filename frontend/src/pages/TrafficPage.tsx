@@ -187,16 +187,27 @@ function RateChart({ item }: { item: TrafficInterface }) {
     let plot: { destroy: () => void } | null = null
     void Promise.all([import('uplot'), import('uplot/dist/uPlot.min.css')]).then(([{ default: UPlot }]) => {
       if (cancelled || !container.current) return
+      // Times and rates in the page's language, never uPlot's defaults (web-ui spec).
+      const clock = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit' })
+      const time = (seconds: number) => clock.format(new Date(seconds * 1000))
       plot = new UPlot(
         {
           width: container.current.clientWidth || 800,
           height: 260,
           scales: { x: { time: true } },
           series: [
-            {},
-            ...series.map((s) => ({ label: t(`traffic.series.${s.key}`), ...STROKES[s.key], spanGaps: false })),
+            { label: t('traffic.interval'), value: (_u: unknown, v: number | null) => (v === null ? '—' : time(v)) },
+            ...series.map((s) => ({
+              label: t(`traffic.series.${s.key}`),
+              ...STROKES[s.key],
+              spanGaps: false,
+              value: (_u: unknown, v: number | null) => (v === null ? '—' : formatBitRate(v, language)),
+            })),
           ],
-          axes: [{}, { size: 80, values: (_u: unknown, values: number[]) => values.map((v) => formatBitRate(v, language)) }],
+          axes: [
+            { values: (_u: unknown, values: number[]) => values.map(time) },
+            { size: 80, values: (_u: unknown, values: number[]) => values.map((v) => formatBitRate(v, language)) },
+          ],
         },
         [xs, ...series.map((s) => s.values)] as never,
         container.current,

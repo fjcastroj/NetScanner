@@ -18,10 +18,14 @@ import { AppRoutes } from './App'
 import { createI18n } from './i18n'
 import { chartSeries } from './pages/TrafficPage'
 
-const plots = vi.hoisted(() => ({ made: [] as { opts: { series: { label?: string }[] }; data: unknown[] }[] }))
+type Opts = {
+  series: { label?: string; value?: (u: unknown, v: number | null) => string }[]
+  axes: { values: (u: unknown, v: number[]) => string[] }[]
+}
+const plots = vi.hoisted(() => ({ made: [] as { opts: Opts; data: unknown[] }[] }))
 
 vi.mock('uplot', () => ({
-  default: vi.fn(function (this: unknown, opts: { series: { label?: string }[] }, data: unknown[]) {
+  default: vi.fn(function (this: unknown, opts: Opts, data: unknown[]) {
     plots.made.push({ opts, data })
     return { destroy: () => undefined }
   }),
@@ -205,6 +209,14 @@ describe('traffic page', () => {
     const { xs, series } = chartSeries(USAGE.devices[0].interfaces[0].intervals)
     expect(plot.data).toEqual([xs, ...series.map((s) => s.values)])
     expect(plot.data[3]).toEqual([null, 2_859_827.2])
+    // Times, rates and the legend come from the page's language, not from uPlot.
+    const at = Date.parse(T2) / 1000
+    const clock = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' })
+    expect(plot.opts.series[0].label).toBe('Interval')
+    expect(plot.opts.axes[0].values(null, [at])).toEqual([clock.format(new Date(at * 1000))])
+    expect(plot.opts.series[0].value?.(null, at)).toBe(clock.format(new Date(at * 1000)))
+    expect(plot.opts.series[3].value?.(null, 2_859_827.2)).toBe('2.86 Mbit/s')
+    expect(plot.opts.series[3].value?.(null, null)).toBe('—')
     const table = screen.getByTestId('chart-table')
     expect(within(table).getAllByRole('row')).toHaveLength(3)
     expect(within(table).getAllByText('2.86 Mbit/s')).toHaveLength(3)
