@@ -400,6 +400,8 @@ async def test_every_route_outside_the_public_list_needs_a_session(
         # (add-device-neighbors 4.2).
         assert ("GET", "/api/devices/{device_id}/neighbors") in protected
         assert ("GET", "/api/topology") in protected  # add-topology-view 4.2
+        for route in ("interfaces", "top", "deviations", "status"):  # add-sflow-analysis 4.4
+            assert ("GET", f"/api/traffic/{route}") in protected
         problems = []
         for method, template in protected:
             if method not in CALLABLE_METHODS:

@@ -350,13 +350,18 @@ Computed when reading, from the stored top and interface aggregates, never
 stored and never sent anywhere. For a key k of a dimension on an agent, in
 interval t:
 - the baseline B is the up to `BASELINE_INTERVALS` (12) previous intervals in
-  which k appears;
+  which k appears, looking back at most 4 × `BASELINE_INTERVALS` intervals
+  (so a reading never scans the whole retention);
 - a deviation is reported when bytes(t) > `DEVIATION_FACTOR` (3) × mean(B),
   with samples(t) ≥ `MIN_SAMPLES` (30) and |B| ≥ `MIN_BASELINE` (6).
 
 It is inferred, with the method `sflow-mean-deviation` v1, and its evidence
 holds the factor, the mean, the intervals of B, and the samples of t and of
-B.
+B. A key over the factor without enough samples or baseline is listed
+apart as insufficient (`insufficient_samples`, `short_baseline`), so the
+reading says the data was insufficient; a key with no baseline at all raises
+nothing. Interfaces are keys too (`<ifIndex>/in`, `<ifIndex>/out`); `other`
+never is.
 
 **Why this rule.**
 - It is the one RF-27 names, a threshold on the mean.

@@ -21,10 +21,10 @@
 
 ## 4. Analysis and API
 
-- [ ] 4.1 Reading module: interface usage per interval (estimated rates, counter-sample rates with `counter-delta` and `counter_decrease`), top N over a range (summing intervals, with "other"), receiver status with drops per reason and per protocol and version. Tests on stored fixtures.
-- [ ] 4.2 Deviations (D9) when reading, with evidence. Tests: the spike with a controlled clock, too few samples, no baseline, a key that falls back from "other".
-- [ ] 4.3 Coherence check `python -m netscanner.sflow.coherence` (D17): read-only, per device, interface, direction and interval and for the whole range; e and b; rows left out per reason; summary per direction; neutral labels only, in a fixed output format. Tests on stored fixtures: the RF example of the spec, values computed by hand, `counter_decrease`, missing counter sample, thin interval, whole-range row, and no name, address, `ifIndex`, time or byte count in the output.
-- [ ] 4.4 Routes `/api/traffic/interfaces`, `/top`, `/deviations`, `/status`: ranges validated like the polling series. Tests: each route on the pattern, 422 for long or naive ranges, 401 (the route enumeration test asserts the four routes).
+- [x] 4.1 Reading module: interface usage per interval (estimated rates, counter-sample rates with `counter-delta` and `counter_decrease`), top N over a range (summing intervals, with "other"), receiver status with drops per reason and per protocol and version. Tests on stored fixtures.
+- [x] 4.2 Deviations (D9) when reading, with evidence. Tests: the spike with a controlled clock, too few samples, no baseline, a key that falls back from "other".
+- [x] 4.3 Coherence check `python -m netscanner.sflow.coherence` (D17): read-only, per device, interface, direction and interval and for the whole range; e and b; rows left out per reason; summary per direction; neutral labels only, in a fixed output format. Tests on stored fixtures: the RF example of the spec, values computed by hand, `counter_decrease`, missing counter sample, thin interval, whole-range row, and no name, address, `ifIndex`, time or byte count in the output.
+- [x] 4.4 Routes `/api/traffic/interfaces`, `/top`, `/deviations`, `/status`: ranges validated like the polling series. Tests: each route on the pattern, 422 for long or naive ranges, 401 (the route enumeration test asserts the four routes).
 
 ## 5. Web
 

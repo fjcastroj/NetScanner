@@ -13,14 +13,23 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from netscanner.api.routes import auth, inventory, monitoring, runs, settings, status, topology
+from netscanner.api.routes import (
+    auth,
+    inventory,
+    monitoring,
+    runs,
+    settings,
+    status,
+    topology,
+    traffic,
+)
 from netscanner.auth.guard import check_cross_site, require_session
 
 # The session is checked first, so a request without one answers 401 whatever it is.
 router = APIRouter(
     prefix="/api", dependencies=[Depends(require_session), Depends(check_cross_site)]
 )
-for module in (status, auth, settings, runs, inventory, monitoring, topology):
+for module in (status, auth, settings, runs, inventory, monitoring, topology, traffic):
     router.include_router(module.router)
 
 __all__ = ["router"]
