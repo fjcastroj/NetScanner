@@ -562,3 +562,60 @@ table.neighbors tr.stale td {
 .legend-disagree {
   border-top: 2px dotted #b45309;
 }
+
+/* Traffic analysis (add-sflow-analysis D10). Estimated values carry the
+   inferred colour and a dashed border, so the mark does not rest on colour. */
+.badge-estimated {
+  color: var(--inferred);
+  border-style: dashed;
+}
+
+.traffic-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.traffic-range label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.traffic-chart {
+  width: 100%;
+  min-height: 260px;
+  margin: 0.5rem 0 1rem;
+}
+
+.traffic-tops {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 1rem;
+}
+
+.bar {
+  display: inline-block;
+  width: 6rem;
+  height: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  vertical-align: middle;
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--inferred);
+}
+
+.notice {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+td.indent {
+  padding-left: 1.5rem;
+}

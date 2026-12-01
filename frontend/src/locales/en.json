@@ -9,7 +9,8 @@
     "discovery": "Discovery",
     "devices": "Devices",
     "monitoring": "Monitoring",
-    "topology": "Topology"
+    "topology": "Topology",
+    "traffic": "Traffic"
   },
   "language": {
     "label": "Language",
@@ -454,5 +455,118 @@
       "topology-same-chassis": "same chassis id reported by several devices",
       "topology-mutual-adjacency": "both ends report each other with coherent ports"
     }
+  },
+  "traffic": {
+    "title": "Traffic analysis",
+    "intro": "Traffic estimated from the sFlow samples that devices send. Every estimated value is marked; counter-sample rates are observed.",
+    "range": "Range",
+    "ranges": {
+      "1h": "Last hour",
+      "6h": "Last 6 hours",
+      "24h": "Last 24 hours",
+      "custom": "Custom"
+    },
+    "from": "From",
+    "to": "To",
+    "apply": "Apply",
+    "range_error": "The range is not valid: both dates are needed and it cannot be longer than the retention.",
+    "load_error": "Traffic data could not be loaded.",
+    "no_data": "No sFlow data was received in this range. This does not mean there was no traffic: no agent sent datagrams that were accepted. Check the receiver status below.",
+    "estimated": "estimated",
+    "details": "basis",
+    "method_estimate": "Sum of each sample’s frame length times its own sampling rate.",
+    "method_counter": "counter samples",
+    "samples": "Samples",
+    "sampling_rates": "Sampling rates",
+    "error": "Error at 95 %",
+    "flags": {
+      "samples_dropped": "samples dropped by the agent"
+    },
+    "counter_reasons": {
+      "counter_decrease": "counter decreased: no rate",
+      "invalid_interval": "invalid interval: no rate",
+      "other": "no rate"
+    },
+    "if_index": "ifIndex {{index}}",
+    "not_in_inventory": "not in the inventory",
+    "usage": "Interface usage",
+    "device": "Device",
+    "interface": "Interface",
+    "in": "in",
+    "out": "out",
+    "chart": "Chart",
+    "show_chart": "Show",
+    "chart_title": "{{device}} · {{name}}",
+    "chart_note": "Solid lines: estimated from flow samples. Dashed lines: observed counter samples.",
+    "chart_label": "Rates of {{name}} over time; the table below lists the same points",
+    "chart_table": "Points of the chart",
+    "interval": "Interval",
+    "series": {
+      "est_in": "Estimated in",
+      "est_out": "Estimated out",
+      "counter_in": "Counter in",
+      "counter_out": "Counter out"
+    },
+    "top": {
+      "sender": "Top senders",
+      "receiver": "Top receivers",
+      "protocol": "Top protocols"
+    },
+    "key": {
+      "sender": "Sender",
+      "receiver": "Receiver",
+      "protocol": "Protocol"
+    },
+    "top_empty": "Nothing in this range.",
+    "other": "other",
+    "share": "Share",
+    "bytes": "Bytes",
+    "deviations": "Deviations",
+    "deviation_rule": "Reported when an interval exceeds {{factor}} times the mean of up to {{baseline}} previous intervals, with at least {{min_baseline}} of them and {{min_samples}} samples.",
+    "reliable": "Deviations",
+    "no_deviations": "No deviation in this range.",
+    "insufficient": "Above the factor, but with insufficient data",
+    "no_insufficient": "None.",
+    "insufficient_reasons": {
+      "insufficient_samples": "too few samples in the interval",
+      "short_baseline": "too few earlier intervals to compare with"
+    },
+    "deviation_limits": "A key without earlier intervals raises nothing, daily cycles are not modelled, and a key below the top in earlier intervals has no baseline.",
+    "dimension": "Kind",
+    "dimensions": {
+      "sender": "sender",
+      "receiver": "receiver",
+      "protocol": "protocol",
+      "interface": "interface"
+    },
+    "key_label": "Key",
+    "interface_key": "ifIndex {{index}} ({{direction}})",
+    "mean": "Mean",
+    "ratio": "Ratio",
+    "factor": "factor {{factor}}",
+    "baseline": "Baseline",
+    "baseline_count_one": "{{count}} interval",
+    "baseline_count_other": "{{count}} intervals",
+    "why": "Why",
+    "status": "Receiver status",
+    "accepted_total_one": "{{value}} datagram accepted in this range.",
+    "accepted_total_other": "{{value}} datagrams accepted in this range.",
+    "agent": "Agent address",
+    "datagrams": "Datagrams",
+    "sequence_gaps": "Missing (sequence gaps)",
+    "dropped": "Dropped datagrams",
+    "no_drops": "No datagram was dropped in this range.",
+    "reason": "Reason",
+    "drop_reasons": {
+      "too_large": "too large",
+      "rate_limited": "over the rate limit",
+      "malformed": "malformed",
+      "other_protocol": "another flow protocol",
+      "unknown_agent": "agent address not in the inventory",
+      "ambiguous_agent": "agent address held by two devices",
+      "out_of_scope": "device outside the scope",
+      "store_unavailable": "intervals lost while the database was unavailable"
+    },
+    "other_protocol": "of them, {{protocol}}"
   }
 }

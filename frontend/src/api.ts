@@ -394,3 +394,94 @@ export type Status = { authentication: boolean; admin_exists: boolean }
 export type SessionInfo = { username: string; expires_at: string }
 
 export const ACTIVE_STATUSES: RunStatus[] = ['pending', 'running']
+
+// --- Traffic analysis (add-sflow-analysis D10) ----------------------------------
+
+// A value estimated from flow samples: always inferred, with what it rests on.
+export type Estimate = {
+  bytes: number
+  frames: number
+  bits_per_second: number | null
+  samples: number
+  min_rate: number | null
+  max_rate: number | null
+  drops: number
+  relative_error_95: number | null
+  flags: string[]
+  origin: 'inferred'
+  method: string
+}
+
+// A rate from two counter samples: observed, or a gap with its reason.
+export type CounterRate = {
+  bits_per_second: number | null
+  reason?: string
+  origin?: 'observed'
+  method?: string
+}
+
+export type TrafficInterval = {
+  start: string
+  seconds: number
+  in: Estimate
+  out: Estimate
+  counter: { in: CounterRate; out: CounterRate } | null
+}
+
+export type TrafficInterface = {
+  if_index: number
+  interface_id: number | null
+  name: string | null
+  in_inventory: boolean
+  in: Estimate
+  out: Estimate
+  intervals: TrafficInterval[]
+}
+
+export type TrafficUsage = {
+  from: string
+  to: string
+  devices: { device_id: number; sys_name: string | null; seconds: number; interfaces: TrafficInterface[] }[]
+}
+
+export type TrafficDimension = 'sender' | 'receiver' | 'protocol'
+
+export type TrafficTop = {
+  dimension: TrafficDimension
+  items: (Estimate & { key: string })[]
+  other: Estimate | null
+  total_bytes: number
+}
+
+export type Deviation = {
+  device_id: number
+  sys_name: string | null
+  dimension: TrafficDimension | 'interface'
+  key: string
+  interval_start: string
+  bytes: number
+  samples: number
+  ratio?: number | null
+  reason?: 'insufficient_samples' | 'short_baseline'
+  evidence?: { factor: number; mean_bytes: number; baseline_intervals: string[]; samples: number }
+}
+
+export type TrafficDeviations = {
+  parameters: { factor: number; baseline_intervals: number; min_baseline: number; min_samples: number }
+  deviations: Deviation[]
+  insufficient: Deviation[]
+}
+
+export type TrafficStatus = {
+  accepted: {
+    interval_start: string
+    device_id: number
+    sys_name: string | null
+    agent_address: string
+    datagrams: number
+    sequence_gaps: number
+  }[]
+  accepted_total: number
+  drops_by_reason: Record<string, number>
+  drops_by_protocol: Record<string, number>
+}

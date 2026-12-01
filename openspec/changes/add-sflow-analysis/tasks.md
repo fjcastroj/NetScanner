@@ -28,9 +28,9 @@
 
 ## 5. Web
 
-- [ ] 5.1 Add `uplot` at exactly `1.6.32` to `package.json` and the lock file, imported dynamically by the traffic page only. Check the separate chunk.
-- [ ] 5.2 Traffic page (D10): range selector, interface usage table, uPlot chart with a table alternative, top tables with CSS bars, deviations, receiver status with the drops per reason and per other protocol, the "estimated" mark with samples, rates and error on demand, and the "no sFlow data" state.
-- [ ] 5.3 Keys in `es.json` and `en.json`. Vitest with uPlot mocked: estimated marks, chart data and table alternative, deviations, other protocols in the status, no data, and a language switch.
+- [x] 5.1 Add `uplot` at exactly `1.6.32` to `package.json` and the lock file, imported dynamically by the traffic page only. Check the separate chunk.
+- [x] 5.2 Traffic page (D10): range selector, interface usage table, uPlot chart with a table alternative, top tables with CSS bars, deviations, receiver status with the drops per reason and per other protocol, the "estimated" mark with samples, rates and error on demand, and the "no sFlow data" state.
+- [x] 5.3 Keys in `es.json` and `en.json`. Vitest with uPlot mocked: estimated marks, chart data and table alternative, deviations, other protocols in the status, no data, and a language switch.
 
 ## 6. Deployment, lab in Compose and final checks
 
