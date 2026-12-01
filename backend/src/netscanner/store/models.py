@@ -17,6 +17,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    Double,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -734,6 +735,219 @@ agent_restarts = Table(
         "checked_at IS NULL OR (if_table_query_id IS NOT NULL AND checked_at >= detected_at)",
         name="check_sources",
     ),
+)
+
+
+# --- sFlow traffic analysis (add-sflow-analysis D6) --------------------------
+
+SFLOW_DIMENSIONS = ("sender", "receiver", "protocol")
+SFLOW_DROP_REASONS = (
+    "too_large",
+    "rate_limited",
+    "malformed",
+    "other_protocol",
+    "unknown_agent",
+    "ambiguous_agent",
+    "out_of_scope",
+    "store_unavailable",
+)
+SFLOW_PROTOCOL_LABELS = ("sflow/4", "sflow/2", "netflow/5", "netflow/9", "ipfix/10", "unknown")
+SFLOW_ESTIMATE_METHOD = "sflow-sample-scaling"
+OTHER_KEY = "other"
+KEY_LENGTH = 64
+
+# The source of sFlow data (data-provenance delta): one row per agent of a
+# device and interval. The UDP source address is the last one seen and is
+# unreliable (D3): port publishing may rewrite it; it never identifies anything.
+sflow_receptions = Table(
+    "sflow_receptions",
+    metadata,
+    _id(),
+    Column("device_id", BigInteger, ForeignKey("devices.id"), nullable=False),
+    Column("agent_address", INET, nullable=False),
+    Column("source_address", INET),
+    _ts("interval_start", nullable=False),
+    Column("interval_seconds", Integer, nullable=False),
+    Column("datagrams", BigInteger, nullable=False),
+    Column("sequence_gaps", BigInteger, nullable=False, server_default=text("0")),
+    Column("skipped", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    _ts("first_received_at", nullable=False),
+    _ts("last_received_at", nullable=False),
+    Column("key_limit", Boolean, nullable=False, server_default=text("false")),
+    UniqueConstraint(
+        "device_id",
+        "agent_address",
+        "interval_start",
+        name="uq_sflow_receptions_device_agent_interval",
+    ),
+    UniqueConstraint("id", "device_id", name="uq_sflow_receptions_id_device_id"),
+    CheckConstraint("interval_seconds BETWEEN 60 AND 3600", name="interval_seconds"),
+    CheckConstraint("datagrams >= 1 AND sequence_gaps >= 0", name="counts"),
+    CheckConstraint("last_received_at >= first_received_at", name="receive_order"),
+)
+Index(
+    "ix_sflow_receptions_interval_start",
+    sflow_receptions.c.interval_start,
+)
+
+
+def _reception_fk(table: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["reception_id", "device_id"],
+        ["sflow_receptions.id", "sflow_receptions.device_id"],
+        name=f"fk_{table}_reception",
+        ondelete="CASCADE",
+    )
+
+
+def _estimate_checks(prefixes: tuple[str, ...]) -> list[CheckConstraint]:
+    checks = []
+    for p in prefixes:
+        checks.append(
+            CheckConstraint(
+                f"{p}bytes >= 0 AND {p}frames >= 0 AND {p}samples >= 0 AND {p}variance >= 0",
+                name=f"{p or 'estimate_'}values",
+            )
+        )
+    return checks
+
+
+# Estimates per interface of an agent and interval (D5). Evidence is built
+# when reading from the stored samples, rates, drops and variance.
+traffic_interface_aggregates = Table(
+    "traffic_interface_aggregates",
+    metadata,
+    _id(),
+    Column("reception_id", BigInteger, nullable=False),
+    Column("device_id", BigInteger, nullable=False),
+    Column("if_index", Integer, nullable=False),
+    Column("interface_id", BigInteger),
+    Column("in_bytes", BigInteger, nullable=False),
+    Column("in_frames", BigInteger, nullable=False),
+    Column("in_samples", Integer, nullable=False),
+    Column("in_variance", Double, nullable=False),
+    Column("out_bytes", BigInteger, nullable=False),
+    Column("out_frames", BigInteger, nullable=False),
+    Column("out_samples", Integer, nullable=False),
+    Column("out_variance", Double, nullable=False),
+    Column("min_rate", BigInteger, nullable=False),
+    Column("max_rate", BigInteger, nullable=False),
+    Column("drops", BigInteger, nullable=False, server_default=text("0")),
+    Column("origin", String(16), nullable=False),
+    Column("method", String(64), nullable=False),
+    _reception_fk("traffic_interface_aggregates"),
+    _interface_fk("traffic_interface_aggregates", "interface_id"),
+    UniqueConstraint(
+        "reception_id", "if_index", name="uq_traffic_interface_aggregates_reception_if_index"
+    ),
+    CheckConstraint(f"if_index BETWEEN 1 AND {IF_INDEX_MAX}", name="if_index"),
+    *_estimate_checks(("in_", "out_")),
+    CheckConstraint("min_rate >= 1 AND max_rate >= min_rate AND drops >= 0", name="rates"),
+    CheckConstraint("origin = 'inferred'", name="always_inferred"),
+    CheckConstraint(f"method = '{SFLOW_ESTIMATE_METHOD}'", name="method"),
+)
+
+# Top senders, receivers and protocols of an agent and interval; ``other``
+# holds the rest of the dimension (D8).
+traffic_top_aggregates = Table(
+    "traffic_top_aggregates",
+    metadata,
+    _id(),
+    Column("reception_id", BigInteger, nullable=False),
+    Column("device_id", BigInteger, nullable=False),
+    Column("dimension", String(16), nullable=False),
+    Column("key", String(KEY_LENGTH), nullable=False),
+    Column("bytes", BigInteger, nullable=False),
+    Column("frames", BigInteger, nullable=False),
+    Column("samples", Integer, nullable=False),
+    Column("variance", Double, nullable=False),
+    Column("min_rate", BigInteger, nullable=False),
+    Column("max_rate", BigInteger, nullable=False),
+    Column("origin", String(16), nullable=False),
+    Column("method", String(64), nullable=False),
+    _reception_fk("traffic_top_aggregates"),
+    UniqueConstraint(
+        "reception_id", "dimension", "key", name="uq_traffic_top_aggregates_reception_key"
+    ),
+    CheckConstraint(_in("dimension", SFLOW_DIMENSIONS), name="dimension"),
+    *_estimate_checks(("",)),
+    CheckConstraint("min_rate >= 1 AND max_rate >= min_rate", name="rates"),
+    CheckConstraint("origin = 'inferred'", name="always_inferred"),
+    CheckConstraint(f"method = '{SFLOW_ESTIMATE_METHOD}'", name="method"),
+)
+
+# The last counter sample of each interface of an agent and interval (D7, D8):
+# the device's own counters, pushed instead of polled, hence observed.
+sflow_counter_samples = Table(
+    "sflow_counter_samples",
+    metadata,
+    _id(),
+    Column("reception_id", BigInteger, nullable=False),
+    Column("device_id", BigInteger, nullable=False),
+    Column("if_index", Integer, nullable=False),
+    Column("interface_id", BigInteger),
+    _ts("received_at", nullable=False),
+    Column("sequence", BigInteger, nullable=False),
+    Column("if_speed", Numeric(20, 0), nullable=False),
+    Column("in_octets", Numeric(20, 0), nullable=False),
+    Column("out_octets", Numeric(20, 0), nullable=False),
+    Column("in_errors", BigInteger, nullable=False),
+    Column("out_errors", BigInteger, nullable=False),
+    Column("in_discards", BigInteger, nullable=False),
+    Column("out_discards", BigInteger, nullable=False),
+    Column("if_status", SmallInteger, nullable=False),
+    Column("origin", String(16), nullable=False),
+    _reception_fk("sflow_counter_samples"),
+    _interface_fk("sflow_counter_samples", "interface_id"),
+    UniqueConstraint(
+        "reception_id", "if_index", name="uq_sflow_counter_samples_reception_if_index"
+    ),
+    CheckConstraint(f"if_index BETWEEN 1 AND {IF_INDEX_MAX}", name="if_index"),
+    CheckConstraint(
+        f"in_octets BETWEEN 0 AND {COUNTER64_MAX} AND out_octets BETWEEN 0 AND {COUNTER64_MAX}"
+        f" AND if_speed BETWEEN 0 AND {COUNTER64_MAX}",
+        name="octets_range",
+    ),
+    CheckConstraint(
+        " AND ".join(
+            f"{c} BETWEEN 0 AND {COUNTER32_MAX}"
+            for c in ("in_errors", "out_errors", "in_discards", "out_discards")
+        ),
+        name="events_range",
+    ),
+    CheckConstraint("if_status BETWEEN 0 AND 3", name="if_status"),
+    CheckConstraint("origin = 'observed'", name="always_observed"),
+)
+Index(
+    "ix_sflow_counter_samples_device_if_index",
+    sflow_counter_samples.c.device_id,
+    sflow_counter_samples.c.if_index,
+    sflow_counter_samples.c.received_at,
+)
+
+# Dropped datagrams per interval and reason, counts only: no address, no
+# device, no byte (D3). ``protocol`` is the label of ``other_protocol``
+# drops (D14) and empty for every other reason.
+sflow_drops = Table(
+    "sflow_drops",
+    metadata,
+    _id(),
+    _ts("interval_start", nullable=False),
+    Column("interval_seconds", Integer, nullable=False),
+    Column("reason", String(32), nullable=False),
+    Column("protocol", String(16), nullable=False, server_default=text("''")),
+    Column("count", BigInteger, nullable=False),
+    UniqueConstraint(
+        "interval_start", "reason", "protocol", name="uq_sflow_drops_interval_reason_protocol"
+    ),
+    CheckConstraint(_in("reason", SFLOW_DROP_REASONS), name="reason"),
+    CheckConstraint(
+        f"(reason = 'other_protocol' AND {_in('protocol', SFLOW_PROTOCOL_LABELS)})"
+        " OR (reason <> 'other_protocol' AND protocol = '')",
+        name="protocol",
+    ),
+    CheckConstraint("count >= 1", name="count"),
+    CheckConstraint("interval_seconds BETWEEN 60 AND 3600", name="interval_seconds"),
 )
 
 

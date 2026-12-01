@@ -237,6 +237,15 @@ method with its origin and version.
 | `topology-mutual-adjacency` | inferred | 1 | Two managed devices that report each other with coherent ports (LLDP port id and subtype, or CDP interface name) shown as one confirmed link; computed when reading (`add-topology-view` D3) | Two coherent reports describe the same cable (T1 for port formats) |
 | `lldp-capabilities-bits` | observed | 1 | LLDP capabilities decoded from `LldpSystemCapabilitiesMap`, bit 0 being the most significant bit; computed when reading | None beyond LLDP-MIB |
 | `cdp-capabilities-bits` | observed | 1 | CDP capabilities decoded from `cdpCacheCapabilities` as a 32-bit value, least significant bit first (`netscanner.discovery.cdp`); computed when reading | None beyond CISCO-CDP-MIB |
+| `sflow-sample-scaling` | inferred | 1 | Bytes and frames that a set of sFlow flow samples stands for: the sum of each sample's frame length times its own sampling rate, and of the sampling rates; with the samples, the lowest and highest rate, the drops and the variance estimate `Σ N(N−1)L²` (`add-sflow-analysis` D5) | Random 1-in-N sampling as sFlow.org describes; the agent's rate and frame length are right; error at 95 % `1.96·√V / bytes` |
+| `sflow-mean-deviation` | inferred | 1 | A sender, receiver, protocol or interface whose estimated bytes in an interval exceed the factor times its mean over the previous intervals in which it appeared, with minimum samples and baseline; computed when reading, never stored (`add-sflow-analysis` D9) | Factor, baseline and minimum samples are hypotheses (S1, S2); daily cycles are not modelled |
+
+sFlow data has no SNMP query: its source is the reception record of the
+agent's device and interval (`sflow_receptions`), which holds the agent
+address, the last UDP source address (unreliable, never used to identify a
+device), the datagrams accepted, the sequence gaps and the receive times.
+Interface counters of sFlow counter samples are observed, like the same
+counters read over SNMP; their rates use `counter-delta`.
 
 The LLDP local port mapping tries the rules in this order: name (observed),
 description, then port number. If none applies, the entry keeps no local

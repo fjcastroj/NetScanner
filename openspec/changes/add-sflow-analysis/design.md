@@ -286,7 +286,13 @@ interface.
 - **MAC addresses** of sampled frames and payload bytes are never stored.
 - **Validation.** Every write goes through store functions that check that
   the reception exists and belongs to the device, as the observation store
-  does for queries.
+  does for queries. The composite foreign key `(reception_id, device_id)`
+  refuses a row without a reception of the same device, and deleting a
+  reception deletes its rows.
+- **Evidence.** The aggregates store origin and method as columns, checked
+  by the database (`inferred`, `sflow-sample-scaling`). Their evidence
+  (samples, rates, drops, variance and error) is built when reading from
+  those stored columns, so it is never stored twice.
 
 ### D7. Counter samples — Decision
 The generic interface counters of a counter sample are values read from the

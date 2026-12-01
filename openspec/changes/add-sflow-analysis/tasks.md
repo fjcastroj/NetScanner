@@ -9,8 +9,8 @@
 
 ## 2. Storage and provenance
 
-- [ ] 2.1 Migration 0008 and models: `sflow_receptions` (with the last source address marked unreliable), `traffic_interface_aggregates` (with the variance estimate V of D5 in double precision), `traffic_top_aggregates`, `sflow_counter_samples` and `sflow_drops` with reason and, for `other_protocol`, protocol and version (D6), with the store functions that require a reception of the same device. Tests: upgrade, downgrade and upgrade; the schema matches the models; a write without a reception is refused.
-- [ ] 2.2 Registry: `sflow-sample-scaling` and `sflow-mean-deviation` (inferred, v1), in `docs/provenance.md`. Data-provenance delta: the reception record as the source of sFlow data. Tests: the method documentation test; a stored counter sample reads back with device, `sFlow v5`, reception and `observed`.
+- [x] 2.1 Migration 0008 and models: `sflow_receptions` (with the last source address marked unreliable), `traffic_interface_aggregates` (with the variance estimate V of D5 in double precision), `traffic_top_aggregates`, `sflow_counter_samples` and `sflow_drops` with reason and, for `other_protocol`, protocol and version (D6), with the store functions that require a reception of the same device. Tests: upgrade, downgrade and upgrade; the schema matches the models; a write without a reception is refused.
+- [x] 2.2 Registry: `sflow-sample-scaling` and `sflow-mean-deviation` (inferred, v1), in `docs/provenance.md`. Data-provenance delta: the reception record as the source of sFlow data. Tests: the method documentation test; a stored counter sample reads back with device, `sFlow v5`, reception and `observed`.
 
 ## 3. Receiver service
 
