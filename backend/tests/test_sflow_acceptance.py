@@ -106,7 +106,9 @@ def sflow(agent: str = gen.AGENT) -> bytes:
         (sflow("192.0.2.1"), Accepted(SW1, ip_address("192.0.2.1"))),
         (sflow("192.0.2.99"), Dropped("unknown_agent")),
         (gen.netflow_v9(0), Dropped("other_protocol", "netflow/9")),
-        (gen.netflow_v5(1), Dropped("other_protocol", "netflow/5")),
+        # add-netflow-v5-input: NetFlow v5 is no longer another protocol; with no port
+        # assignment its exporter is unknown (approved expectation change).
+        (gen.netflow_v5(1), Dropped("unknown_exporter", "netflow/5")),
         (gen.ipfix(2), Dropped("other_protocol", "ipfix/10")),
         (gen.sflow_other_version(4), Dropped("other_protocol", "sflow/4")),
         (b"NETSCANNER-TEST", Dropped("other_protocol", "unknown")),

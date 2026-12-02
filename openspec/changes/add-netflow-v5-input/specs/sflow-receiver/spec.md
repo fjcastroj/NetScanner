@@ -1,5 +1,36 @@
 ## MODIFIED Requirements
 
+### Requirement: RF-23 sFlow receiver service
+The system SHALL receive sFlow in a service of its own, `sflow`, separate from the SNMP collector and the API, listening on the UDP ports of `NETSCANNER_SFLOW_PORTS`: one port or one contiguous range of at most 8 ports, 6343 by default, with no other port fixed in the code. The same setting SHALL give the ports the container listens on and the ports Compose publishes, on the host address `NETSCANNER_SFLOW_BIND_ADDRESS` (127.0.0.1 by default). The service SHALL keep running when any datagram is malformed, SHALL survive a temporary loss of the database by keeping the current intervals in memory, and SHALL send nothing to the network.
+
+#### Scenario: Service started with the defaults
+- **WHEN** the stack starts with the default settings
+- **THEN** the `sflow` service is healthy and listens on UDP 6343, published only on the host loopback address
+
+#### Scenario: Another port
+- **WHEN** `NETSCANNER_SFLOW_PORTS` is 6400
+- **THEN** the service listens for sFlow on UDP 6400 only, Compose publishes UDP 6400 for sFlow only, and nothing listens on 6343
+
+#### Scenario: A range of ports
+- **WHEN** `NETSCANNER_SFLOW_PORTS` is `6343-6344`
+- **THEN** the service listens on both ports and Compose publishes both, and datagrams are accepted on either
+
+#### Scenario: Invalid ports
+- **WHEN** `NETSCANNER_SFLOW_PORTS` is not a port or a range, holds a port outside 1024 to 65535, or a range of more than 8 ports
+- **THEN** the service does not start and the error names the setting
+
+#### Scenario: Malformed datagram
+- **WHEN** a datagram is truncated in the middle of a sample
+- **THEN** it is counted as `malformed`, the service keeps running and the next valid datagram is processed
+
+#### Scenario: Database unavailable
+- **WHEN** the database is unavailable at the end of an interval
+- **THEN** the service keeps that interval in memory and retries, and counts the intervals it has to discard beyond its memory bound with the reason `store_unavailable`
+
+#### Scenario: Collector stopped
+- **WHEN** the `collector` service is stopped
+- **THEN** the `sflow` service keeps receiving and storing aggregates
+
 ### Requirement: Other flow protocols recognised and dropped
 The receiver SHALL recognise by their headers NetFlow v5, NetFlow v9, IPFIX and sFlow versions other than 5. NetFlow v5 SHALL be recognised by a first 16-bit word of 5 and a length of at least 24 bytes, and SHALL be handed to the NetFlow v5 path, whose decoder decides whether it is malformed. NetFlow v9, IPFIX and sFlow versions other than 5 SHALL be dropped with the reason `other_protocol`, counted per protocol and version (`netflow/9`, `ipfix/10`, `sflow/2`, `sflow/4`), without storing their content or addresses. A datagram that matches no known header SHALL be counted as `other_protocol` with `unknown`.
 

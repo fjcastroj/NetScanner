@@ -92,8 +92,10 @@ class Settings(BaseSettings):
     # One port or one contiguous range of at most 8 ports: the same value says
     # what the service listens on and what Compose publishes (D2).
     sflow_ports: str = "6343"
-    # Host address Compose publishes the sFlow ports on; loopback by default.
-    sflow_bind_address: str = "127.0.0.1"
+    # Host address Compose publishes the flow ports on; loopback by default. Only
+    # Compose uses it: inside a container it is the default, so it is not logged
+    # (add-netflow-v5-input D16).
+    sflow_bind_address: str = Field(default="127.0.0.1", repr=False)
     sflow_interval: int = Field(default=300, ge=60, le=3600)
     sflow_top_n: int = Field(default=20, ge=5, le=100)
     sflow_retention: timedelta = Field(
@@ -110,6 +112,17 @@ class Settings(BaseSettings):
     # Touched by the sFlow service; its container health check reads the age.
     sflow_heartbeat_file: Path | None = None
 
+    # NetFlow v5 input of the same service (add-netflow-v5-input D1, D5, D8).
+    # Ports as NETSCANNER_SFLOW_PORTS, never shared with it.
+    netflow_ports: str = "2055"
+    # PORT=ADDRESS or FIRST-LAST=ADDRESS, comma separated: the inventory device
+    # holding ADDRESS is the exporter of what arrives on those ports. Not logged.
+    netflow_exporters: str = Field(default="", repr=False)
+    netflow_source_attribution: bool = False
+    # Addresses and ranges never used for source attribution. Not logged.
+    netflow_untrusted_sources: str = Field(default="", repr=False)
+    netflow_active_timeout: int = Field(default=1800, ge=60, le=3600)
+
     # Sessions of the administrator (design D3 of add-admin-authentication).
     # Initial values, to be reviewed.
     session_idle: timedelta = Field(default=timedelta(hours=8), gt=timedelta(0))
@@ -117,7 +130,7 @@ class Settings(BaseSettings):
     session_cookie_secure: bool = True
     # Host address and port Compose publishes the web service on; the API reads
     # it for the Secure check (D3) and the default allowed origins (D6).
-    web_bind: str = "127.0.0.1:8080"
+    web_bind: str = Field(default="127.0.0.1:8080", repr=False)  # host side only (D16)
     # The browser-facing origin behind a TLS proxy, e.g. https://netscanner.example (D6).
     public_origin: str | None = None
 
@@ -138,6 +151,24 @@ class Settings(BaseSettings):
     @classmethod
     def _sflow_ports_format(cls, value: str) -> str:
         parse_sflow_ports(value)
+        return value.strip()
+
+    @field_validator("netflow_ports")
+    @classmethod
+    def _netflow_ports_format(cls, value: str) -> str:
+        parse_sflow_ports(value)
+        return value.strip()
+
+    @field_validator("netflow_exporters")
+    @classmethod
+    def _netflow_exporters_format(cls, value: str) -> str:
+        parse_netflow_exporters(value)
+        return value.strip()
+
+    @field_validator("netflow_untrusted_sources")
+    @classmethod
+    def _untrusted_format(cls, value: str) -> str:
+        parse_networks(value)
         return value.strip()
 
     @field_validator("sflow_bind_address")
@@ -162,9 +193,38 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _flow_port_checks(self) -> Settings:
+        both = sorted(set(self.sflow_port_list) & set(self.netflow_port_list))
+        if both:
+            raise ValueError(
+                f"port {both[0]} is in both {env_name('sflow_ports')} and "
+                f"{env_name('netflow_ports')}; a port receives one of them"
+            )
+        listened = set(self.sflow_port_list) | set(self.netflow_port_list)
+        for port in sorted({p for a in self.netflow_exporter_list for p in a[0]}):
+            if port not in listened:
+                raise ValueError(
+                    f"{env_name('netflow_exporters')} assigns port {port}, which neither "
+                    f"{env_name('sflow_ports')} nor {env_name('netflow_ports')} holds"
+                )
+        return self
+
     @property
     def sflow_port_list(self) -> tuple[int, ...]:
         return parse_sflow_ports(self.sflow_ports)
+
+    @property
+    def netflow_port_list(self) -> tuple[int, ...]:
+        return parse_sflow_ports(self.netflow_ports)
+
+    @property
+    def netflow_exporter_list(self) -> tuple[tuple[range, IPAddress], ...]:
+        return parse_netflow_exporters(self.netflow_exporters)
+
+    @property
+    def netflow_untrusted_list(self) -> tuple[IPNetwork, ...]:
+        return parse_networks(self.netflow_untrusted_sources)
 
     @model_validator(mode="after")
     def _session_periods(self) -> Settings:
@@ -210,6 +270,54 @@ def env_name(field_name: str) -> str:
 SFLOW_PORT_MIN = 1024  # the service runs as a non-root user (D2)
 SFLOW_MAX_PORTS = 8
 _PORTS_RE = re.compile(r"(\d{1,5})(?:-(\d{1,5}))?")
+
+
+type IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+type IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+_ASSIGNMENT_RE = re.compile(r"(\d{1,5})(?:-(\d{1,5}))?=(\S+)")
+
+
+def parse_netflow_exporters(value: str) -> tuple[tuple[range, IPAddress], ...]:
+    """``2055=192.0.2.1,2056-2057=198.51.100.1``: ports assigned to an address.
+
+    The messages never repeat an address: they may come from the operator's network.
+    """
+    out = []
+    seen: set[int] = set()
+    for entry in (e.strip() for e in value.split(",")):
+        if not entry:
+            continue
+        match = _ASSIGNMENT_RE.fullmatch(entry)
+        if match is None:
+            raise ValueError("each assignment must be PORT=ADDRESS or FIRST-LAST=ADDRESS")
+        first = int(match.group(1))
+        last = int(match.group(2) or first)
+        if not 1 <= first <= last <= 65535:
+            raise ValueError("assigned ports must be between 1 and 65535, a range going upwards")
+        try:
+            address = ipaddress.ip_address(match.group(3).strip("[]"))
+        except ValueError:
+            raise ValueError("an assignment must name an IP address, not a host name") from None
+        ports = range(first, last + 1)
+        repeated = seen.intersection(ports)
+        if repeated:
+            raise ValueError(f"port {min(repeated)} is assigned twice")
+        seen.update(ports)
+        out.append((ports, address))
+    return tuple(out)
+
+
+def parse_networks(value: str) -> tuple[IPNetwork, ...]:
+    """Comma separated addresses or ranges."""
+    out = []
+    for entry in (e.strip() for e in value.split(",")):
+        if not entry:
+            continue
+        try:
+            out.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            raise ValueError("must be IP addresses or ranges separated by commas") from None
+    return tuple(out)
 
 
 def parse_sflow_ports(value: str) -> tuple[int, ...]:

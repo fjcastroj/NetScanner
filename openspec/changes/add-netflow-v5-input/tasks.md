@@ -29,24 +29,24 @@
 
 ## 4. Settings and exporter attribution
 
-- [ ] 4.1 Add the `NETSCANNER_NETFLOW_*` settings (design D1, D5, netflow-receiver spec), validated at start-up:
+- [x] 4.1 Add the `NETSCANNER_NETFLOW_*` settings (design D1, D5, netflow-receiver spec), validated at start-up:
   - ports, no overlap with the sFlow ports;
   - assignments: ports listened, no duplicates, IP literals;
   - source attribution, untrusted sources, active timeout.
 
   Errors name the setting without echoing addresses. A port in both port settings is refused with an error that names both variables and the port (design D1). Add tests for every invalid case, the overlap of a single port, of a port inside a range and of two ranges, and the defaults. Update `.env.example` with lab and documentation values only
-- [ ] 4.4 Fix the start-up configuration log (design D16):
+- [x] 4.4 Fix the start-up configuration log (design D16):
   - leave `sflow_bind_address` and `web_bind` out of the generic settings line;
   - `sflow` logs its own fixed line: the address inside the container, its sFlow and NetFlow ports, and that host publishing is set by Compose.
 
   Add tests: the line with default and custom ports, no `sflow_bind_address` in any service's log, and no host address logged
-- [ ] 4.2 Add `netscanner/netflow/attribution.py`:
+- [x] 4.2 Add `netscanner/netflow/attribution.py`:
   - port assignments resolved against the agent map (`resolved`, `unknown`, `ambiguous`, `out_of_scope`);
   - source attribution, which excludes the container's default gateways (parsed from a given `/proc/net/route` text) and the untrusted sources;
   - evidence built from the matched address row.
 
   Add tests for each state, a gateway that is also an inventoried address, a rewritten source and a refresh that changes the scope
-- [ ] 4.3 Extend `sflow/acceptance.py`:
+- [x] 4.3 Extend `sflow/acceptance.py`:
   - dispatch by classification to the sFlow or NetFlow path;
   - `unknown_exporter` and `out_of_scope` for NetFlow;
   - the per-exporter rate limit;

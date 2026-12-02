@@ -4,11 +4,19 @@
 # Computer Engineering, Universidad Internacional de La Rioja (UNIR).
 """Which datagrams are accepted, and why the others are dropped (design D3, D14).
 
-Applied in order: size, total rate, protocol, agent, agent rate. The agent
-address in the sFlow header is matched with every address the inventory
-holds for a device (its management address and its own address table); the
-UDP source address decides nothing. Pure code: the agent map is built from
-rows the service reads, and time comes from the caller.
+Applied in order: size, total rate, protocol, then per protocol:
+
+- sFlow v5: agent, agent rate. The agent address in the sFlow header is matched
+  with every address the inventory holds for a device (its management address
+  and its own address table); the UDP source address decides nothing, and a
+  port assigned to another device does not either: the datagram is accepted
+  for its agent's device and the mismatch is reported (add-netflow-v5-input D5).
+- NetFlow v5: exporter attribution by port assignment or, where enabled, by
+  source address (``netscanner.netflow.attribution``), then the same rate per
+  exporter device. Its drops carry the protocol ``netflow/5`` and the port.
+
+Pure code: the maps are built from rows the service reads, and time comes from
+the caller.
 
 The agent address authenticates nothing: sFlow has no authentication, so
 this keeps out what is clearly not ours, never an attacker.
@@ -20,12 +28,15 @@ import ipaddress
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from netscanner.scope import ScopeError, ScopePolicy
 from netscanner.sflow.classify import classify
 from netscanner.sflow.decode import Address, peek_agent
 from netscanner.store.traffic import AddressRow
+
+if TYPE_CHECKING:
+    from netscanner.netflow.attribution import ExporterMap
 
 type DropReason = Literal[
     "too_large",
@@ -34,6 +45,7 @@ type DropReason = Literal[
     "other_protocol",
     "unknown_agent",
     "ambiguous_agent",
+    "unknown_exporter",
     "out_of_scope",
 ]
 AMBIGUOUS = -1
@@ -137,12 +149,25 @@ class TokenBucket:
 class Accepted:
     device_id: int
     agent: Address
+    mismatch_port: int | None = None  # sFlow on a port assigned to another device
+
+
+@dataclass(frozen=True)
+class AcceptedNetFlow:
+    """A NetFlow v5 datagram and the inferred attribution of its exporter."""
+
+    device_id: int
+    exporter: Address
+    port: int
+    method: str
+    evidence: dict[str, Any]
 
 
 @dataclass(frozen=True)
 class Dropped:
     reason: DropReason
-    protocol: str = ""  # the label of an other_protocol drop (D14)
+    protocol: str = ""  # the label of an other_protocol drop (D14), netflow/5 for NetFlow
+    port: int | None = None  # the listen port of a NetFlow drop
 
 
 MAX_AGENT_BUCKETS = 10_000
@@ -156,9 +181,40 @@ class Acceptor:
         self.rate_per_agent = max_rate_per_agent
         self.total = TokenBucket(max_rate, now)
         self.agents: dict[Address, TokenBucket] = {}
+        self.exporter_buckets: dict[int, TokenBucket] = {}
         self.map = EMPTY_MAP
+        self.exporters: ExporterMap | None = None
 
-    def decide(self, data: bytes, now: float) -> Accepted | Dropped:
+    def _bucket(self, buckets: dict, key: object, now: float) -> TokenBucket:
+        bucket = buckets.get(key)
+        if bucket is None:
+            if len(buckets) >= MAX_AGENT_BUCKETS:
+                buckets.clear()  # only accepted devices get buckets; bounded anyway
+            bucket = buckets[key] = TokenBucket(self.rate_per_agent, now)
+        return bucket
+
+    def _netflow(
+        self, now: float, port: int | None, source: Address | None
+    ) -> AcceptedNetFlow | Dropped:
+        from netscanner.netflow.attribution import Attributed  # imports this module
+
+        if self.exporters is None or port is None:
+            return Dropped("unknown_exporter", "netflow/5", port)
+        found = self.exporters.attribute(port, source)
+        if not isinstance(found, Attributed):
+            return Dropped(found.reason, "netflow/5", port)
+        if not self._bucket(self.exporter_buckets, found.device_id, now).take(now):
+            return Dropped("rate_limited", "netflow/5", port)
+        return AcceptedNetFlow(found.device_id, found.address, port, found.method, found.evidence)
+
+    def decide(
+        self,
+        data: bytes,
+        now: float,
+        *,
+        port: int | None = None,
+        source: Address | None = None,
+    ) -> Accepted | AcceptedNetFlow | Dropped:
         if len(data) > self.max_bytes:
             return Dropped("too_large")
         if not self.total.take(now):
@@ -166,6 +222,8 @@ class Acceptor:
         if len(data) < 8:
             return Dropped("malformed")
         label = classify(data)
+        if label == "netflow/5":
+            return self._netflow(now, port, source)
         if label != "sflow/5":
             return Dropped("other_protocol", label)
         agent = peek_agent(data)
@@ -175,11 +233,8 @@ class Acceptor:
         if isinstance(found, str):
             return Dropped(found)
         agent = canonical(agent)
-        bucket = self.agents.get(agent)
-        if bucket is None:
-            if len(self.agents) >= MAX_AGENT_BUCKETS:
-                self.agents.clear()  # only accepted agents get buckets; bounded anyway
-            bucket = self.agents[agent] = TokenBucket(self.rate_per_agent, now)
-        if not bucket.take(now):
+        if not self._bucket(self.agents, agent, now).take(now):
             return Dropped("rate_limited")
-        return Accepted(found, agent)
+        assigned = self.exporters.assigned(port) if self.exporters and port else None
+        mismatch = port if assigned is not None and assigned != found else None
+        return Accepted(found, agent, mismatch)

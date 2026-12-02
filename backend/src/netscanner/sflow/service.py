@@ -53,6 +53,23 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def _ports(ports: tuple[int, ...]) -> str:
+    return str(ports[0]) if len(ports) == 1 else f"{ports[0]}-{ports[-1]}"
+
+
+def listening_line(settings: Settings, host: str = LISTEN_HOST) -> str:
+    """What the receiver listens on, without any host address (add-netflow-v5-input D16).
+
+    The host address the ports are published on is set by Compose from
+    NETSCANNER_SFLOW_BIND_ADDRESS and is not known inside the container.
+    """
+    return (
+        f"flow receiver listening inside the container on {host}, UDP ports"
+        f" sflow={_ports(settings.sflow_port_list)} netflow={_ports(settings.netflow_port_list)};"
+        " host publishing is set by Compose (NETSCANNER_SFLOW_BIND_ADDRESS) and is not visible here"
+    )
+
+
 class _Endpoint(asyncio.DatagramProtocol):
     def __init__(self, service: SflowService) -> None:
         self.service = service
@@ -206,7 +223,7 @@ class SflowService:
                     lambda: _Endpoint(self), local_addr=(host, port)
                 )
                 transports.append(transport)
-            log.info("sFlow receiver listening on %s UDP port(s)", len(transports))
+            log.info("%s", listening_line(self.settings, host))
             while not stop.is_set():
                 if self.settings.sflow_heartbeat_file is not None:
                     self.settings.sflow_heartbeat_file.touch()
