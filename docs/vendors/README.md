@@ -25,6 +25,7 @@ documentation addresses and fictitious names (`lab-sw-01`) in every example.
 | `SNMPv2-MIB::sysDescr` | model and version fragments, if any |
 | `ENTITY-MIB::entPhysicalModelName` | observed model |
 | sFlow v5 datagrams, as counts of `scripts/flow_census.py` and results of `netscanner.sflow.coherence` | S2, S4, sample and record types the agent sends |
+| NetFlow v5 datagrams, as counts of `scripts/flow_census.py` (sampling modes and intervals, lost flows), the receiver status after a replay or a live export, and `python -m netscanner.sflow.coherence --source netflow --counters snmp` with the same interfaces monitored by polling | NF1 to NF5 |
 
 For each object, also note the query outcome (ok, empty, not available, no
 response, partial, error) and the indicator returned (`noSuchObject`,
@@ -51,6 +52,11 @@ listed; every other model stays pending until it is captured.
 | S3 | On the evaluation server (Docker Engine on Linux) the UDP source address reaches the container unchanged | Compare the recorded source address with the agent address of accepted devices | Pending; on Docker Desktop it is rewritten to the bridge gateway (`add-sflow-analysis` D3) |
 | S4 | A real sFlow agent announces an address that discovery stores for its device | The `unknown_agent` count of the receiver status after replaying a real capture | Pending: replay of one real capture by the author |
 | N3 | A device that advertises a networkAddress chassis id (an IP phone, for example) has that address among its own | For neighbours linked by `neighbor-chassis-address`, compare with the device's address table | Pending: no capture with such a neighbour (`fix-lldp-binary-identifiers` D5) |
+| NF1 | A Juniper SRX header carries the sampling it applies: mode 1 or 2 and interval N with `forwarding-options sampling` and `rate N`, 0 when it exports every flow of its flow table | The census's sampling mode and interval lines, compared by the author with the exporter's configuration; the NetFlow-against-SNMP coherence: a median ratio near 1 with a header of 0 confirms counting, a ratio stable near 1/N refutes it | Pending: no NetFlow capture or export checked yet (`add-netflow-v5-input` D6) |
+| NF2 | The SRX fills `input` and `output` with the SNMP `ifIndex` of its interfaces, non-zero for transit flows | Share of NetFlow interface rows marked not in the inventory after a replay; coherence rows for the polled interfaces | Pending (`add-netflow-v5-input` D9) |
+| NF3 | `flow_sequence` counts exported flows per engine and restarts only with the exporting process | Lost flows counted by the census on the capture equal those of the receiver after a clean loopback replay; about count − 1 lost per datagram would mean datagram counting | Pending (`add-netflow-v5-input` D10) |
+| NF4 | Flows respect the configured active and inactive timeouts, and `first` and `last` agree with `sys_uptime` | `flow_time_invalid` and `flow_span_exceeded` near 0 and a stable clock offset in the receiver status | Pending (`add-netflow-v5-input` D10) |
+| NF5 | On the evaluation host the exporter's datagrams reach the assigned port with a rewritten source, so port assignment is the usable method | The receiver status: datagrams on the assigned port attributed with `netflow-port-assignment`, no `unknown_exporter` on it | Pending; behind Docker Desktop the source is rewritten (`add-sflow-analysis` D3) |
 
 Verified models: [Juniper SRX1500, JUNOS 19.4R3.11](juniper-srx1500.md).
 

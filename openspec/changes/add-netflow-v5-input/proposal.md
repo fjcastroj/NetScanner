@@ -59,7 +59,7 @@ The report's requirements name sFlow v5 only. This change extends them to NetFlo
 ## Out of scope
 
 - NetFlow v9 and IPFIX, which need template handling. Design D15 describes them as the next step, and they keep being dropped as `other_protocol`.
-- A configured sampling rate that overrides the header. If hypothesis N1 fails, a follow-up change adds it as an inferred value.
+- A configured sampling rate that overrides the header. If hypothesis NF1 fails, a follow-up change adds it as an inferred value.
 - Storing NetFlow fields beyond those sFlow already stores: next hop, AS numbers, masks, TCP flags and ToS are never stored.
 - Telling NAT-translated addresses apart in the top senders and receivers.
 - Splitting a capture with several exporters in the replay tool.
@@ -106,5 +106,5 @@ The report's requirements name sFlow v5 only. This change extends them to NetFlo
 - **Deployment.** A NetFlow ports entry in `docker-compose.yml`; `.env.example`; the deployment test; `scripts/stack_test.py`.
 - **Docs.**
   - README: the NetFlow setup, port assignment, firewall and the source-address caveat.
-  - `docs/architecture.md`, `docs/provenance.md`, `docs/vendors/README.md` (hypotheses N1 to N5), CHANGELOG.
+  - `docs/architecture.md`, `docs/provenance.md`, `docs/vendors/README.md` (hypotheses NF1 to NF5), CHANGELOG.
 - **Dependencies.** None new.

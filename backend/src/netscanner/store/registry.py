@@ -306,7 +306,7 @@ _NETFLOW_METHODS = (
         1,
         "Bytes and frames that NetFlow v5 records of a sampled exporter stand for: each "
         "record's octets and packets times the sampling interval of its own datagram header.",
-        "The header's interval is the one the exporter applied (hypothesis N1); random 1-in-N "
+        "The header's interval is the one the exporter applied (hypothesis NF1); random 1-in-N "
         "sampling. V adds N(N-1) octets^2 / packets per record, every packet at the flow's mean "
         "length, so V is underestimated when sizes vary within a flow; under deterministic "
         "1-in-N sampling the random model is itself an approximation.",
@@ -317,7 +317,7 @@ _NETFLOW_METHODS = (
         1,
         "Octets and packets the exporter counted itself, for NetFlow v5 flows lying wholly "
         "inside one interval, under a header that declares no sampling: a plain sum.",
-        "Holds only if the header's declaration of no sampling is true (hypothesis N1). NetFlow "
+        "Holds only if the header's declaration of no sampling is true (hypothesis NF1). NetFlow "
         "v5 counts Layer 3 bytes (IP header and payload), not frames.",
     ),
     Method(
@@ -327,7 +327,7 @@ _NETFLOW_METHODS = (
         "The part of a NetFlow v5 flow that crosses interval boundaries that falls in each "
         "interval: its octets and packets times the share of its span inside the interval, the "
         "parts adding up exactly to the flow.",
-        "A constant rate within the flow; flow times from sys_uptime are right (N4); later "
+        "A constant rate within the flow; flow times from sys_uptime are right (NF4); later "
         "parts of an interval may still arrive while it is provisional.",
     ),
     Method(

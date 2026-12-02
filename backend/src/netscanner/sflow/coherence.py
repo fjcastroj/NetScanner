@@ -17,6 +17,11 @@ the relative error is ``e = (Ê − Ĉ) / Ĉ`` and the expected 95 % bound
 
 The output identifies devices, interfaces and intervals by sequence numbers
 only, never by name, address, ``ifIndex``, time or byte count.
+
+With ``--source netflow --counters snmp`` it compares NetFlow bytes with the
+SNMP-polled counters instead (add-netflow-v5-input D12,
+``netscanner.traffic.netflow_coherence``). Without options it behaves and
+prints exactly as before.
 """
 
 from __future__ import annotations
@@ -33,10 +38,12 @@ from datetime import UTC, datetime, timedelta
 
 from netscanner.core.config import Settings, load_settings_or_exit
 from netscanner.core.db import create_engine
+from netscanner.traffic import netflow_coherence
 from netscanner.traffic.estimates import Z95, Sum
 from netscanner.traffic.reading import (
     CounterRow,
     InterfaceRow,
+    Provisional,
     load_counter_rows,
     load_interface_rows,
 )
@@ -212,6 +219,22 @@ async def run(settings: Settings, since: datetime, until: datetime) -> Report:
     return compare(estimates, counters, settings.sflow_min_samples)
 
 
+async def run_netflow(
+    settings: Settings, since: datetime, until: datetime
+) -> netflow_coherence.Report:
+    engine = create_engine(settings)
+    try:
+        async with engine.connect() as conn:
+            intervals, series = await netflow_coherence.load(conn, since, until)
+    finally:
+        await engine.dispose()
+    provisional = Provisional(datetime.now(UTC), settings.netflow_active_timeout)
+    return netflow_coherence.compare(intervals, series, provisional)
+
+
+PAIRS = {("sflow", "sflow"), ("netflow", "snmp")}
+
+
 def _date(value: str) -> datetime:
     parsed = datetime.fromisoformat(value)
     if parsed.utcoffset() is None:
@@ -223,8 +246,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Coherence of sFlow estimates with counters.")
     parser.add_argument("--since", type=_date, default=datetime(1970, 1, 1, tzinfo=UTC))
     parser.add_argument("--until", type=_date, default=datetime(9999, 1, 1, tzinfo=UTC))
+    parser.add_argument("--source", choices=("sflow", "netflow"), default="sflow")
+    parser.add_argument("--counters", choices=("sflow", "snmp"), default=None)
     args = parser.parse_args(argv)
+    counters = args.counters or ("sflow" if args.source == "sflow" else "snmp")
+    if (args.source, counters) not in PAIRS:
+        print("supported: --source sflow --counters sflow, --source netflow --counters snmp",
+              file=sys.stderr)  # fmt: skip
+        return EXIT_NO_DATA
     settings = load_settings_or_exit()
+    if args.source == "netflow":
+        netflow = asyncio.run(run_netflow(settings, args.since, args.until))
+        print(netflow_coherence.render(netflow))
+        if not netflow.rows:
+            print("no final interval with both NetFlow values and polled counters", file=sys.stderr)
+            return EXIT_NO_DATA
+        return 0
     report = asyncio.run(run(settings, args.since, args.until))
     print(render(report))
     if not report.rows:

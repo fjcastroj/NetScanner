@@ -69,7 +69,7 @@ input instead.
 
 Only the web interface is published, on `127.0.0.1:8080` by default
 (`NETSCANNER_WEB_BIND`), and the sFlow UDP port, on `127.0.0.1:6343` by
-default (see [Traffic analysis](#traffic-analysis-sflow)). The services refuse to start while a required secret
+default (see [Traffic analysis](#traffic-analysis-sflow-and-netflow-v5)). The services refuse to start while a required secret
 is missing or still `change-me`. Data is kept in the `db-data` volume across
 restarts; `docker compose down -v` deletes it.
 
@@ -97,14 +97,23 @@ docs/architecture.md) and agree the interval, the number of interfaces and
 the budget with the network administrators. Compose gives the same values to
 `api` and `collector`; the lab override polls every 60 seconds.
 
-## Traffic analysis (sFlow)
+## Traffic analysis (sFlow and NetFlow v5)
 
-The `sflow` service receives sFlow v5 from network devices and the *Traffic*
-page shows, for a range, the usage of each interface, the top senders,
-receivers and protocols, the deviations and the receiver status. Every value
-computed from flow samples is an estimate and is marked *estimated*, with its
-samples, sampling rates and error on demand; interface counters pushed by the
-devices are observed. How estimates, deviations and acceptance work is in
+The `sflow` service receives sFlow v5 and NetFlow v5 from network devices and
+the *Traffic* page shows, for a range, the usage of each interface, the top
+senders, receivers and protocols, the deviations and the receiver status.
+Every value says where it comes from (sFlow or NetFlow) and whether it is
+observed or estimated:
+
+- values computed from sampled packets (sFlow, or NetFlow with sampling) are
+  estimates, with their samples, sampling rates and error on demand;
+- NetFlow values the device counted itself, for flows that lie inside one
+  interval, are observed; the parts of longer flows spread over intervals are
+  estimated, and a value with both shows its observed share;
+- interface counters pushed by sFlow devices are observed.
+
+The two sources are never added together. How estimates, deviations,
+acceptance and NetFlow attribution work is in
 [docs/architecture.md](docs/architecture.md#traffic-analysis-sflow).
 
 | Setting | Default | What it sets |
@@ -115,26 +124,41 @@ devices are observed. How estimates, deviations and acceptance work is in
 | `NETSCANNER_SFLOW_TOP_N` | `20` | Senders, receivers and protocols kept per agent and interval (5 to 100) |
 | `NETSCANNER_SFLOW_RETENTION` | `P7D` | How long traffic data is kept (`P1D` to `P90D`) |
 | `NETSCANNER_SFLOW_MAX_DATAGRAM_BYTES`, `_MAX_RATE`, `_MAX_RATE_PER_AGENT` | `9216`, `5000`, `500` | Size and rate limits of the receiver |
-| `NETSCANNER_SFLOW_DEVIATION_FACTOR`, `_BASELINE_INTERVALS`, `_MIN_BASELINE`, `_MIN_SAMPLES` | `3`, `12`, `6`, `30` | The deviation rule (hypotheses S1, S2) |
+| `NETSCANNER_SFLOW_DEVIATION_FACTOR`, `_BASELINE_INTERVALS`, `_MIN_BASELINE`, `_MIN_SAMPLES` | `3`, `12`, `6`, `30` | The deviation rule (hypotheses S1, S2), for both sources |
+| `NETSCANNER_NETFLOW_PORTS` | `2055` | UDP ports for NetFlow v5, published on the same bind address; never a port of `NETSCANNER_SFLOW_PORTS` |
+| `NETSCANNER_NETFLOW_EXPORTERS` | empty | Which device exports to which port: `PORT=ADDRESS` or `FIRST-LAST=ADDRESS`, comma separated |
+| `NETSCANNER_NETFLOW_SOURCE_ATTRIBUTION` | `false` | Use the UDP source address on ports without an assignment, where it is preserved |
+| `NETSCANNER_NETFLOW_UNTRUSTED_SOURCES` | empty | Addresses and ranges never used as a source |
+| `NETSCANNER_NETFLOW_ACTIVE_TIMEOUT` | `1800` | The active timeout configured on the exporters, in seconds (60 to 3600): NetFlow intervals stay provisional this long |
+
+At start-up `sflow` logs the address it listens on inside the container
+(`0.0.0.0`) and its sFlow and NetFlow ports. The host address the ports are
+published on is set by Compose from `NETSCANNER_SFLOW_BIND_ADDRESS` and is not
+visible inside the container, so no service logs it.
 
 Compose publishes `${NETSCANNER_SFLOW_BIND_ADDRESS}:${NETSCANNER_SFLOW_PORTS}`
-as UDP, the same numbers inside, so one port or one contiguous range. When
+and `${NETSCANNER_SFLOW_BIND_ADDRESS}:${NETSCANNER_NETFLOW_PORTS}` as UDP, the
+same numbers inside, so one port or one contiguous range each. When sFlow
 devices must send to host ports that are not contiguous, keep
 `NETSCANNER_SFLOW_PORTS` at the port the service listens on and publish each
 host port onto it with an override file next to the main one, for example
 `docker-compose.sflow.yml`, used with
-`-f docker-compose.yml -f docker-compose.sflow.yml`:
+`-f docker-compose.yml -f docker-compose.sflow.yml`. `!override` replaces
+every entry, so the NetFlow ports must be listed again, one to one:
 
 ```yaml
 services:
   sflow:
     ports: !override
       - "192.0.2.5:6343:6343/udp"
-      - "192.0.2.5:2055:6343/udp"
+      - "192.0.2.5:6400:6343/udp"
+      - "192.0.2.5:2055:2055/udp"   # NetFlow: an assigned port is never remapped
 ```
 
-Every entry must be UDP and end on a port the service listens on; the
-deployment test checks that rule on such an override too.
+Every entry must be UDP and end on a port the service listens on, and a NetFlow
+port with an exporter assignment must be published with its own number and
+from one host port only, because the port is what identifies the exporter. The
+deployment test checks these rules on such an override too.
 
 ### Setting up with real devices
 
@@ -186,17 +210,88 @@ deployment test checks that rule on such an override too.
    devices' configuration. On Docker Desktop the UDP source address is
    rewritten, so only the agent address identifies a device.
 
+#### NetFlow v5
+
+A NetFlow v5 datagram names no exporter, and Docker Desktop rewrites its
+source address, so each exporter gets a UDP port of its own and `.env` says
+which device sends to which port.
+
+1. **In `.env`**, with the same bind address as above:
+
+   ```sh
+   NETSCANNER_NETFLOW_PORTS=2055-2056              # one port per exporter
+   NETSCANNER_NETFLOW_EXPORTERS=2055=192.0.2.21,2056=192.0.2.22
+   NETSCANNER_NETFLOW_ACTIVE_TIMEOUT=60            # what the exporters use
+   ```
+
+   Each address is the exporter's management address, or any address the
+   inventory holds for it: the device must have been discovered, and be inside
+   the allowed ranges. Names are not accepted. Then `docker compose up -d`.
+2. **Migrating from an earlier version.** Before this change NetFlow v5 was
+   dropped on any port as `other_protocol`. If a port in
+   `NETSCANNER_SFLOW_PORTS` receives NetFlow, move it to
+   `NETSCANNER_NETFLOW_PORTS` and add the exporter to
+   `NETSCANNER_NETFLOW_EXPORTERS`. A port in both settings stops every service
+   at start-up with an error that names both variables and the port. Left only
+   in `NETSCANNER_SFLOW_PORTS`, the port keeps receiving sFlow, and its NetFlow
+   is dropped as `unknown_exporter` until it is assigned.
+3. **Allow each exporter in the host firewall**, from its address to its port
+   only, as for sFlow (`New-NetFirewallRule … -LocalPort 2055 -RemoteAddress
+   192.0.2.21`), because NetFlow has no authentication either.
+4. **Configure each exporter** to send NetFlow v5 to the server's address and
+   its own port. An active timeout of 60 s keeps the intervals close to what
+   happened and short of provisional: long flows are spread over the intervals
+   they cover, and estimated. `NETSCANNER_NETFLOW_SOURCE_ATTRIBUTION=true` may
+   identify exporters by their source address instead, on ports without an
+   assignment, but only where the source address reaches the container
+   unchanged (Docker Engine on Linux); behind Docker Desktop it is always the
+   gateway's and is never used.
+5. **Check the receiver status.** Each assignment shows how it resolves now:
+   `resolved` (with the device), `unknown` (no device holds the address),
+   `ambiguous` or `out_of_scope`. NetFlow drops are listed per port:
+
+   | Reason | What to check |
+   |--------|---------------|
+   | `unknown_exporter` | The port has no assignment, or its address resolves to no device |
+   | `out_of_scope` | The assigned device's management address is outside the allowed ranges |
+   | `malformed` | The datagram's record count does not match its length |
+
+   It also shows, per exporter, the lost flows (from the sequence numbers), the
+   out-of-order datagrams, the restarts and the exporter's clock offset, and
+   the sFlow datagrams that arrived on a port assigned to another device.
+6. **To check NetFlow against the interface counters**, monitor in polling
+   (*Interface monitoring* above) the same interfaces of the exporter, for the
+   same period, then run in the `sflow` container
+   `python -m netscanner.sflow.coherence --source netflow --counters snmp`.
+   It compares, per interface and final interval, the NetFlow bytes with the
+   polled octet increase, printing only relative errors and numbered devices,
+   interfaces and intervals. On a firewall NetFlow is expected a little below
+   the counters: it exports what passes through its flow table, not its own
+   traffic, denied packets or non-IP frames, and NetFlow v5 counts Layer 3
+   bytes (the `l2_error` column adds 18 bytes per packet). A large negative
+   error on one interface points to encapsulation or partial export; a ratio
+   stable near 1/N suggests the exporter samples while its header says it does
+   not (hypothesis NF1). The hypotheses NF1 to NF5 and how to check them are in
+   [docs/vendors/README.md](docs/vendors/README.md#hypotheses).
+
 ### Tools for a capture
 
-Three read-only tools help to check real sFlow without anyone reading its
-content (docs/architecture.md, sFlow validation):
+Three read-only tools help to check real sFlow and NetFlow without anyone
+reading its content (docs/architecture.md, sFlow validation):
 
 - `python scripts/flow_census.py FILE…` counts the datagrams of classic pcap
-  files per protocol and version, and the sFlow v5 samples per type;
+  files per protocol and version, the sFlow v5 samples per type, and the
+  NetFlow v5 records, malformed datagrams, lost flows and sampling modes and
+  intervals;
 - `python scripts/flow_replay.py --target 127.0.0.1:PORT FILE…` replays their
-  UDP payloads to a loopback port with the original timing;
+  UDP payloads to a loopback port with the original timing. For NetFlow,
+  replay to the port assigned to the exporter, one exporter per capture
+  (filter by its address when capturing): every datagram replayed to a port is
+  attributed to that port's device;
 - `python -m netscanner.sflow.coherence` (in the `sflow` container) compares
-  the estimates with the counter samples, with neutral labels only.
+  the sFlow estimates with the counter samples, and with
+  `--source netflow --counters snmp` the NetFlow bytes with the polled
+  counters, with neutral labels only.
 
 The first two print counts only and need nothing beyond the Python standard
 library. The chart of the *Traffic* page is drawn with

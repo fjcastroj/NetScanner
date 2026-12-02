@@ -163,7 +163,7 @@ This is provenance of a separate group of fields: the device attribution. It doe
 - `engine_id` as identity: it is a small number chosen by the platform, often 0, and not tied to the inventory.
 - Matching record addresses against device addresses: it is a heuristic, and transit traffic does not involve the exporter's addresses.
 
-**Hypothesis N5.** On the evaluation host the exporter's datagrams arrive on the assigned port with the source rewritten, and port assignment is the only usable method there.
+**Hypothesis NF5.** On the evaluation host the exporter's datagrams arrive on the assigned port with the source rewritten, and port assignment is the only usable method there.
 - *Verify:* the receiver status after a real replay or a real export shows the datagrams on the assigned port, attributed with `netflow-port-assignment`, and zero `unknown_exporter` on that port.
 
 ### D6. Sampling from the header — Decision
@@ -184,13 +184,13 @@ This is provenance of a separate group of fields: the device attribution. It doe
 - **Variance with sampled flows.** NetFlow gives the sum of the sampled packets of a flow, not their lengths. `N(N−1)·dOctets²/dPkts` is the variance term with every packet at the flow's mean length. It underestimates V when packet sizes vary within a flow. Under deterministic 1-in-N sampling, the random model is itself an approximation. Both points are stated in the method's assumptions.
 - **No configured rate.** The header is the only source, as with sFlow.
 
-**Hypothesis N1, about the Juniper SRX.** When the SRX exports NetFlow v5 with sampling configured (`forwarding-options sampling` with `rate N`), its header carries mode 1 or 2 and interval N. When it exports every flow of its flow table without packet sampling, the header carries 0. The risk is a header with 0 while the device samples. Every value would then be N times too small and wrongly marked observed. How to check it:
+**Hypothesis NF1, about the Juniper SRX.** When the SRX exports NetFlow v5 with sampling configured (`forwarding-options sampling` with `rate N`), its header carries mode 1 or 2 and interval N. When it exports every flow of its flow table without packet sampling, the header carries 0. The risk is a header with 0 while the device samples. Every value would then be N times too small and wrongly marked observed. How to check it:
 1. The census (D14) prints the distribution of mode and interval values of the real capture, counts only. The author compares it with the exporter's configuration, which the author reads; no tool reads it.
 2. The NetFlow-against-SNMP coherence (D12) on inbound rows: a median ratio Ê/Ĉ near 1 with a header of 0 confirms counting. A ratio stable near 1/N for some integer N > 1 refutes it.
-3. If N1 is refuted, a follow-up change adds a per-assignment configured rate. It is marked inferred, with method `configured-sampling-rate`, and the header's 0 is kept as evidence. This change does not add it, so that no assumed rate enters without evidence that it is needed.
+3. If NF1 is refuted, a follow-up change adds a per-assignment configured rate. It is marked inferred, with method `configured-sampling-rate`, and the header's 0 is kept as evidence. This change does not add it, so that no assumed rate enters without evidence that it is needed.
 
 **Why counted values are observed.** The data-provenance rule makes a datum observed when it is read from a device, or derived by a rule a standard guarantees. With a header that declares no sampling, `dOctets` and `dPkts` are counts the device made and sent. Adding the records of flows that lie wholly inside an interval is plain addition and assumes nothing. Those values are observed, with method `netflow-exporter-count`. Two caveats appear in the method's description, not in the origin:
-- they hold only if the header is truthful (N1);
+- they hold only if the header is truthful (NF1);
 - NetFlow v5 counts Layer 3 bytes (`dOctets`, IP header and payload), not frames (D12).
 
 The device attribution of the reception remains inferred (D5); it is a separate group of fields.
@@ -265,7 +265,7 @@ NetFlow v5 `input` and `output` are 16-bit `ifIndex` values. They are matched wi
 - a value with no stored interface is kept by number and marked as not in the inventory;
 - an interface whose `ifIndex` is above 65535 can never match. That limitation is documented, and its traffic shows up as numbers not in the inventory.
 
-**Hypothesis N2.** The SRX fills `input` and `output` with the SNMP `ifIndex` of its interfaces (lab: 1 to 773 for `srx-01`), and both are non-zero for transit flows.
+**Hypothesis NF2.** The SRX fills `input` and `output` with the SNMP `ifIndex` of its interfaces (lab: 1 to 773 for `srx-01`), and both are non-zero for transit flows.
 - *Verify:* after a real replay, the share of the NetFlow interface rows marked "not in the inventory" is near 0, and the coherence check finds rows for the interfaces whose counters polling reads.
 - A high share means another numbering, for example indexes of logical units. It is recorded per vendor, model and firmware in `docs/vendors/README.md`.
 
@@ -283,11 +283,11 @@ NetFlow v5 `input` and `output` are 16-bit `ifIndex` values. They are matched wi
 - The aggregates of a reception with `lost_flows > 0` carry the flag `flows_lost`. What was lost cannot be estimated, because the size of the lost flows is unknown.
 - The receiver status shows lost flows per exporter and interval.
 
-**Hypothesis N3.** The SRX's `flow_sequence` counts exported flows, not datagrams, per engine, and it restarts only with the exporting process.
+**Hypothesis NF3.** The SRX's `flow_sequence` counts exported flows, not datagrams, per engine, and it restarts only with the exporting process.
 - *Verify:* the census (D14) computes lost flows from the capture independently. A clean loopback replay must give the same count in the receiver.
 - A loss of about `(count − 1)` per datagram on a capture without gaps means datagram counting, which is then documented and handled.
 
-**Hypothesis N4.** The SRX's flows respect its configured active and inactive timeouts, and `first` and `last` are consistent with `sys_uptime`.
+**Hypothesis NF4.** The SRX's flows respect its configured active and inactive timeouts, and `first` and `last` are consistent with `sys_uptime`.
 - *Verify:* after a real replay, `flow_time_invalid` and `flow_span_exceeded` are 0 or negligible, and `clock_offset_ms` is stable.
 
 ### D11. API, deviations and web — Decision
@@ -344,14 +344,14 @@ The device attribution states its method, and NetFlow says "inferred, by port" o
 | Non-IP frames (ARP, LLDP, STP) | Negative, very small |
 | Encapsulation: IPsec tunnels | Flows refer to the tunnel interface. The physical interface counts ESP with its extra headers. Large negative on the physical interface, and no SNMP-polled match on the tunnel one unless it is monitored |
 | Export coverage | If export is configured on only some ingress interfaces, the outbound side of an interface is partial. Inbound rows are the main result, as with sFlow |
-| Header lies about sampling (N1) | A stable ratio near 1/N |
+| Header lies about sampling (NF1) | A stable ratio near 1/N |
 | Window | Polling period against interval boundaries. Integrating the rates makes it a smoothing effect, not a shift |
 
 **Reading the results:**
 - Inbound rows with median `e₂` within a few percent below 0, and a stable spread, mean that the counts and the counters agree up to the firewall's own and denied traffic.
 - A large negative median on one interface only points to encapsulation or partial export there.
-- A ratio Ê/Ĉ stable near 1/N refutes N1.
-- Positive errors beyond a few percent are not expected from any effect above. They point to a wrong `ifIndex` mapping (N2) or a wrong attribution (D5).
+- A ratio Ê/Ĉ stable near 1/N refutes NF1.
+- Positive errors beyond a few percent are not expected from any effect above. They point to a wrong `ifIndex` mapping (NF2) or a wrong attribution (D5).
 
 **Discarded: comparing NetFlow with sFlow counter samples.** The exporter of the evaluation network sends no sFlow. SNMP polling is the reference that NetScanner already has for every monitored interface.
 
@@ -378,15 +378,15 @@ The device attribution states its method, and NetFlow says "inferred, by port" o
 - `netflow/5 lost_flows`, `netflow/5 out_of_order`, `netflow/5 exporter_restarts`.
 
 Sequences are tracked per source address and engine internally, and the key is never printed. It also prints `netflow/5 sampling mode M interval N: count` for each distinct pair, at most 8 lines, with the rest added up as `netflow/5 sampling other`.
-- The mode and interval are settings of the exporter, not addresses, ports or content. They are what N1 needs.
+- The mode and interval are settings of the exporter, not addresses, ports or content. They are what NF1 needs.
 - The output format stays `label: number` and is tested like today.
 
 `scripts/flow_replay.py` is unchanged: it sends payloads to one loopback port, which is the assigned port. A capture with several exporters would be attributed to one device. The procedure says to capture one exporter at a time, filtering by its address at capture time.
 
 **Procedure with a real capture**, extending add-sflow-analysis D13. As before, it is run by the author outside the repository, and nothing of the capture or its results enters the repository or any AI tool.
-1. Run the census to check N1 (sampling values) and N3 (lost flows).
+1. Run the census to check NF1 (sampling values) and NF3 (lost flows).
 2. Replay to a stack whose `NETSCANNER_NETFLOW_EXPORTERS` assigns the replay port to the exporter's inventoried address, with the speed at 1 for coherence.
-3. Read the receiver status for N2, N4 and N5.
+3. Read the receiver status for NF2, NF4 and NF5.
 4. Run `coherence --source netflow --counters snmp`. Polling must have covered the same period: the capture and the polling must overlap in the author's own stack, so this check is done on a live export rather than on a replay of an old capture.
    - With a replay of an old capture, only the internal checks apply (census against receiver, attribution, interfaces); the SNMP comparison does not.
 
@@ -436,7 +436,7 @@ What a later change needs on top of this model:
 
 ## Risks / Trade-offs
 
-- [The header declares no sampling while the device samples (N1)] → values N times too small and marked observed. The census and the SNMP coherence detect it, and a follow-up change adds a configured rate.
+- [The header declares no sampling while the device samples (NF1)] → values N times too small and marked observed. The census and the SNMP coherence detect it, and a follow-up change adds a configured rate.
 - [An assigned port receives datagrams from another device (misconfiguration, or a second exporter behind the same port)] → its traffic is attributed to the assigned device. The attribution is shown as inferred, with its port; one port per exporter is documented; source attribution, where the source is preserved, gives a second check.
 - [Apportioning assumes a constant rate within a flow] → bursts are smeared over the flow's span. It is marked inferred; counted parts are kept apart; short active timeouts reduce it, and the README recommends 60 s.
 - [Late parts make recent intervals change] → provisional marking; deviations and coherence skip them.
@@ -446,4 +446,4 @@ What a later change needs on top of this model:
 
 ## Open Questions
 
-None blocking. N1 to N5 are hypotheses to be checked with the procedure of D14 and recorded in `docs/vendors/README.md`.
+None blocking. NF1 to NF5 are hypotheses to be checked with the procedure of D14 and recorded in `docs/vendors/README.md`.

@@ -89,14 +89,14 @@
 
 ## 7. Coherence with SNMP polling
 
-- [ ] 7.1 Extend the coherence module with `--source netflow --counters snmp` (design D12):
+- [x] 7.1 Extend the coherence module with `--source netflow --counters snmp` (design D12):
   - integrate the polling rates over each interval, with coverage of at least 90 % and polling's wrap, restart and unreliable rules;
   - compute e, e₂ with 18 bytes per packet, and the bound for sampled values;
   - whole-range rows and summary;
   - left-out reasons.
 
   The output identifies devices, interfaces and intervals only by sequence numbers. Add pure tests for each reason and the numeric scenario of the spec, the fixed output format, nothing identifying in the output, and the unchanged output without options against the baseline
-- [ ] 7.2 Document in the module docstring and in README the interpretation on a firewall (design D12), the procedure with a real export (design D14), and hypotheses N1 to N5 with how each is checked. Add N1 to N5 as hypotheses in `docs/vendors/README.md`
+- [x] 7.2 Document in the module docstring and in README the interpretation on a firewall (design D12), the procedure with a real export (design D14), and hypotheses NF1 to NF5 with how each is checked. Add NF1 to NF5 as hypotheses in `docs/vendors/README.md`
 
 ## 8. Lab, census and Compose
 
