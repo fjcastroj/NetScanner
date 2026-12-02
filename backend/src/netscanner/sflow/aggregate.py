@@ -38,6 +38,7 @@ __all__ = [
 ]
 
 KEY_LIMIT = 10_000  # distinct keys per agent and interval (D8)
+MISMATCH_PORTS = "assignment_mismatch_ports"
 SEQUENCE_RESTART = 1000  # a sequence this far below the last one is a restart
 MAX_GAP = 1_000_000  # larger jumps are restarts, not losses
 
@@ -99,8 +100,16 @@ class Aggregator(FlowAggregator):
         datagram: Datagram,
         received_at: datetime,
         source: Address | None,
+        *,
+        mismatch_port: int | None = None,
     ) -> None:
         agent = self.reception(device_id, datagram.agent, received_at, source)
+        if mismatch_port is not None:
+            # A port assigned to another device (add-netflow-v5-input D5): counted,
+            # with the port in the evidence of the (observed) agent attribution.
+            agent.assignment_mismatch += 1
+            ports = agent.attribution_evidence.setdefault(MISMATCH_PORTS, {})
+            ports[str(mismatch_port)] = ports.get(str(mismatch_port), 0) + 1
         agent.sequence_gaps += self._gap(datagram)
         agent.skipped.update(datagram.skipped)
         for sample in datagram.flow_samples:

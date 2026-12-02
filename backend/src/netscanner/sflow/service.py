@@ -2,11 +2,13 @@
 # Copyright 2026 Francisco Javier Castro Jiménez
 # Developed as part of the Final Degree Project (TFE), Bachelor's Degree in
 # Computer Engineering, Universidad Internacional de La Rioja (UNIR).
-"""The sFlow receiver service (add-sflow-analysis D1, D3, D8, sflow-receiver spec).
+"""The flow receiver service (add-sflow-analysis D1, D3, D8; add-netflow-v5-input D1).
 
-One asyncio UDP endpoint per port of ``NETSCANNER_SFLOW_PORTS``. Each datagram
-is accepted or dropped (``acceptance``), decoded and added to the current
-interval (``aggregate``). Once a second the loop closes an interval that
+One asyncio UDP endpoint per port of ``NETSCANNER_SFLOW_PORTS`` and of
+``NETSCANNER_NETFLOW_PORTS``. Each datagram is classified by its header, never
+by its port, accepted or dropped (``acceptance``), decoded and added to the
+current interval: sFlow through ``aggregate``, NetFlow v5 through
+``netscanner.netflow.records``. Once a second the loop closes an interval that
 ended, stores the closed intervals (each agent's records and the drop counts
 in one transaction), refreshes the agent map every 60 seconds, applies
 retention every hour and touches the heartbeat file.
@@ -28,12 +30,24 @@ import time
 from collections import Counter, deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from netscanner.core.config import Settings
 from netscanner.core.db import classify_db_error, create_engine
-from netscanner.sflow.acceptance import Acceptor, Dropped, build_agent_map, canonical
+from netscanner.netflow import decode as netflow_decode
+from netscanner.netflow.attribution import Assignment, ExporterMap, default_gateways
+from netscanner.netflow.records import add_datagram
+from netscanner.netflow.sequence import SequenceTracker
+from netscanner.sflow import aggregate
+from netscanner.sflow.acceptance import (
+    AcceptedNetFlow,
+    Acceptor,
+    Dropped,
+    build_agent_map,
+    canonical,
+)
 from netscanner.sflow.aggregate import Aggregator, Flushed
 from netscanner.sflow.decode import Address, DecodeError, decode
 from netscanner.store import configuration, traffic
@@ -47,6 +61,7 @@ RETRY_AFTER_FAILURE = 10.0  # seconds before storing or refreshing again
 PENDING_INTERVALS = 12  # closed intervals kept while the database is unavailable
 WARN_EVERY = 60.0  # seconds between two warnings of the same drop reason
 LISTEN_HOST = "0.0.0.0"  # noqa: S104 - inside the container; Compose decides what is published
+ROUTE_TABLE = Path("/proc/net/route")  # the container's default gateways (D5)
 
 
 def utcnow() -> datetime:
@@ -71,11 +86,12 @@ def listening_line(settings: Settings, host: str = LISTEN_HOST) -> str:
 
 
 class _Endpoint(asyncio.DatagramProtocol):
-    def __init__(self, service: SflowService) -> None:
+    def __init__(self, service: SflowService, port: int) -> None:
         self.service = service
+        self.port = port
 
     def datagram_received(self, data: bytes, addr: tuple) -> None:
-        self.service.receive(data, addr[0] if addr else None)
+        self.service.receive(data, addr[0] if addr else None, self.port)
 
     def error_received(self, exc: Exception) -> None:
         log.debug("socket error (%s)", type(exc).__name__)
@@ -101,6 +117,8 @@ class SflowService:
             now=clock(),
         )
         self.aggregator = Aggregator(settings.sflow_interval, settings.sflow_top_n, wall())
+        self.sequences = SequenceTracker()
+        self.route_table = ROUTE_TABLE
         self.pending: deque[Flushed] = deque()
         self.discarded = 0  # closed intervals lost beyond PENDING_INTERVALS, not yet counted
         self.warned_at: dict[str, float] = {}
@@ -112,28 +130,51 @@ class SflowService:
 
     # --- datagrams ------------------------------------------------------------
 
-    def receive(self, data: bytes, source: str | None) -> None:
+    def receive(self, data: bytes, source: str | None, port: int | None = None) -> None:
         """Handle one datagram; never raises, never keeps a byte of a dropped one."""
         try:
-            self._receive(data, source)
+            self._receive(data, source, port)
         except Exception as exc:  # a bug must not stop the reception
             log.warning("datagram not processed (%s)", type(exc).__name__)
 
-    def _receive(self, data: bytes, source: str | None) -> None:
+    def _receive(self, data: bytes, source: str | None, port: int | None) -> None:
         now = self.wall()
         self.close_interval(now)
-        decision = self.acceptor.decide(data, self.clock())
+        sender = _address(source)
+        decision = self.acceptor.decide(data, self.clock(), port=port, source=sender)
         if isinstance(decision, Dropped):
-            self._drop(decision.reason, decision.protocol)
+            self._drop(decision.reason, decision.protocol, decision.port)
+            return
+        if isinstance(decision, AcceptedNetFlow):
+            flows = netflow_decode.decode(data)
+            if isinstance(flows, DecodeError):
+                self._drop("malformed", "netflow/5", decision.port)
+                return
+            add_datagram(
+                self.aggregator,
+                self.sequences,
+                flows,
+                device_id=decision.device_id,
+                exporter=decision.exporter,
+                port=decision.port,
+                method=decision.method,
+                evidence=decision.evidence,
+                received_at=now,
+                source=sender,
+                active_timeout_seconds=self.settings.netflow_active_timeout,
+                key_limit=aggregate.KEY_LIMIT,
+            )
             return
         datagram = decode(data)
         if isinstance(datagram, DecodeError):
             self._drop("malformed")
             return
-        self.aggregator.add(decision.device_id, datagram, now, _address(source))
+        self.aggregator.add(
+            decision.device_id, datagram, now, sender, mismatch_port=decision.mismatch_port
+        )
 
-    def _drop(self, reason: str, protocol: str = "") -> None:
-        self.aggregator.drop(reason, protocol)
+    def _drop(self, reason: str, protocol: str = "", port: int | None = None) -> None:
+        self.aggregator.drop(reason, protocol, port)
         self.unwarned[reason] += 1
         now = self.clock()
         if now - self.warned_at.get(reason, -WARN_EVERY) >= WARN_EVERY:
@@ -173,11 +214,28 @@ class SflowService:
 
     # --- agents and retention ------------------------------------------------
 
+    def _gateways(self) -> frozenset[Address]:
+        try:
+            return default_gateways(self.route_table.read_text(encoding="ascii"))
+        except OSError:
+            return frozenset()
+
     async def refresh_agents(self) -> None:
+        """The agent map, and the NetFlow exporter map built on it (D3; D5)."""
         async with self.engine.connect() as conn:
             rows = await traffic.agent_address_rows(conn)
             scope = await configuration.read_discovery_settings(conn)
-        self.acceptor.map = build_agent_map(rows, scope["allowed_ranges"], scope["exclusions"])
+        agents = build_agent_map(rows, scope["allowed_ranges"], scope["exclusions"])
+        s = self.settings
+        self.acceptor.exporters = ExporterMap(
+            [Assignment(r.start, r.stop - 1, a) for r, a in s.netflow_exporter_list],
+            agents,
+            rows,
+            source_attribution=s.netflow_source_attribution,
+            gateways=self._gateways(),
+            untrusted=s.netflow_untrusted_list,
+        )
+        self.acceptor.map = agents
         self.agents_loaded = True
 
     async def apply_retention(self) -> dict[str, int]:
@@ -218,9 +276,9 @@ class SflowService:
         loop = asyncio.get_running_loop()
         transports = []
         try:
-            for port in self.settings.sflow_port_list:
+            for port in (*self.settings.sflow_port_list, *self.settings.netflow_port_list):
                 transport, _ = await loop.create_datagram_endpoint(
-                    lambda: _Endpoint(self), local_addr=(host, port)
+                    lambda port=port: _Endpoint(self, port), local_addr=(host, port)
                 )
                 transports.append(transport)
             log.info("%s", listening_line(self.settings, host))

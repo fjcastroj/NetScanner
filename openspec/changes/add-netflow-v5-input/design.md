@@ -154,7 +154,7 @@ This is provenance of a separate group of fields: the device attribution. It doe
 
 **sFlow on a port assigned to another device.** sFlow is always attributed by its agent address, which is a stronger fact than a configured port.
 - If the agent's device differs from the port's assigned device, the datagram is accepted for the agent's device.
-- The sFlow reception record counts `assignment_mismatch`, with the port, and the receiver status shows the count on that assignment, so the operator can correct the setting.
+- The sFlow reception record counts `assignment_mismatch`, with the port, and the receiver status shows the count on that assignment, so the operator can correct the setting. An sFlow reception has no listen port, so the count per port is kept in its attribution evidence (`assignment_mismatch_ports`), only when there is a mismatch; otherwise that evidence stays empty, as before (implementation note, group 5).
 - If the agent's address is unknown, it is still `unknown_agent`: the port assignment never rescues an sFlow datagram.
 - **Discarded: dropping such datagrams.** That would discard well-identified data because of a configuration mistake.
 - **Discarded: attributing them to the port's device.** That would override what the datagram states.
@@ -241,7 +241,7 @@ The `mod 2³²` keeps uptime wraps, about every 49.7 days, harmless.
 | **Spread in proportion to time over `[first, last]`** | Each interval gets `bytes × overlap / duration`, and the parts add up exactly to the flow, with the remainder of the integer division going to the last interval. The assumption is a constant rate within the flow, so the result is inferred (D7). **Chosen** |
 
 - A flow with `first == last` goes whole to the interval of that instant, as `counted` if unsampled.
-- A flow with `last` after the export time by more than 2 s, or with `last < first`, is invalid. Its bytes go whole to the export interval as `apportioned` (inferred), and the reception counts `flow_time_invalid`.
+- A flow with `last` after the export time by more than 2 s, or with `last < first`, is invalid. Its bytes go whole to the export interval as `apportioned` (inferred), and the reception counts `flow_time_invalid`. These counts, `flow_span_exceeded`, `sampling_mode_unknown` and the records the decoder skipped are kept in the reception's per-reason counts (`skipped`), which the receiver status shows (implementation note, group 5).
 - A flow longer than `NETSCANNER_NETFLOW_ACTIVE_TIMEOUT` + 60 s (default 1800 s, the timeout configured on the exporters) is counted as `flow_span_exceeded`. The part before that bound goes to the earliest interval inside it, so the total stays exact.
 
 **Late parts without rewriting stored rows.** A flow exported in reception interval r can have parts in earlier intervals t < r.
@@ -278,7 +278,7 @@ NetFlow v5 `input` and `output` are 16-bit `ifIndex` values. They are matched wi
 | 0 < d ≤ 1 000 000 | `lost_flows += d` on the reception record |
 | d is 0 | normal |
 | d < 0 and \|d\| ≤ 10 000 | `out_of_order`, not a loss |
-| larger jumps, or `sys_uptime` lower than the previous datagram's | `exporter_restarts`, no loss |
+| larger jumps, or `sys_uptime` more than 60 s lower than the previous datagram's (a late datagram is only a little older, and a wrap is not a decrease) | `exporter_restarts`, no loss |
 
 - The aggregates of a reception with `lost_flows > 0` carry the flag `flows_lost`. What was lost cannot be estimated, because the size of the lost flows is unknown.
 - The receiver status shows lost flows per exporter and interval.

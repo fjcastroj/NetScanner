@@ -56,16 +56,16 @@
 
 ## 5. Sampling, time, losses and the service
 
-- [ ] 5.1 Add NetFlow-to-record conversion with the sampling decision of design D6: N of 0 or 1 is `counted`; N ≥ 2 is `sampled`, with `sampling_mode_unknown` for modes 0 and 3. Add tests for each row of the D6 table and for a rate change between datagrams
-- [ ] 5.2 Add `netscanner/netflow/timing.py` (design D8):
+- [x] 5.1 Add NetFlow-to-record conversion with the sampling decision of design D6: N of 0 or 1 is `counted`; N ≥ 2 is `sampled`, with `sampling_mode_unknown` for modes 0 and 3. Add tests for each row of the D6 table and for a rate change between datagrams
+- [x] 5.2 Add `netscanner/netflow/timing.py` (design D8):
   - wall times from the receive time and `sys_uptime`, with modular uptime;
   - the clock offset;
   - placement of whole flows as `counted`, apportioning across boundaries as `apportioned`, with exact integer totals;
   - `flow_time_invalid` and `flow_span_exceeded` with their placement.
 
   Add tests for every scenario of the netflow-receiver spec, including the uptime wrap and a property test that the parts always add up to the record
-- [ ] 5.3 Add `netscanner/netflow/sequence.py` (design D10): losses per device, port, engine type and id; out-of-order datagrams; restarts by sequence jump or uptime decrease; and the `flows_lost` flag. Add tests for each case and for several engines on one port
-- [ ] 5.4 Integrate the NetFlow path into `sflow/service.py`:
+- [x] 5.3 Add `netscanner/netflow/sequence.py` (design D10): losses per device, port, engine type and id; out-of-order datagrams; restarts by sequence jump or uptime decrease; and the `flows_lost` flag. Add tests for each case and for several engines on one port
+- [x] 5.4 Integrate the NetFlow path into `sflow/service.py`:
   - listen on both port settings, with each datagram's listen port passed through;
   - reception records per (device, protocol, exporter address, port, interval);
   - attribution refreshed with the agent map, and gateways read at start-up and on refresh;

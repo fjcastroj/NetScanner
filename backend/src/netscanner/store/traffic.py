@@ -180,11 +180,29 @@ class StoreError(ValueError):
     """A record the store refuses; nothing of it is written."""
 
 
+class SflowEvidence(BaseModel):
+    """sFlow datagrams that arrived on ports assigned to another device, per port."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    assignment_mismatch_ports: dict[int, int] = Field(default_factory=dict, max_length=64)
+
+
 def _attribution(r: Reception) -> dict[str, Any]:
     if r.protocol == "sflow/5":
         if r.attribution_method != SFLOW_ATTRIBUTION or r.listen_port is not None:
             raise StoreError("an sFlow reception is attributed by its agent address")
-        return {}
+        if not r.attribution_evidence:
+            return {}
+        try:
+            mismatches = SflowEvidence.model_validate(dict(r.attribution_evidence))
+        except ValidationError:
+            raise StoreError("an sFlow reception holds only its mismatched ports") from None
+        ports = mismatches.assignment_mismatch_ports
+        if any(not 1 <= p <= 65535 or n < 1 for p, n in ports.items()):
+            raise StoreError("an sFlow reception holds only its mismatched ports")
+        if sum(ports.values()) != r.assignment_mismatch:
+            raise StoreError("the mismatched ports do not add up to the mismatches")
+        return {"assignment_mismatch_ports": {str(p): n for p, n in sorted(ports.items())}}
     if r.protocol != "netflow/5" or r.attribution_method not in NETFLOW_ATTRIBUTIONS:
         raise StoreError("a NetFlow reception needs a NetFlow attribution method")
     try:
