@@ -100,15 +100,15 @@
 
 ## 8. Lab, census and Compose
 
-- [ ] 8.1 Complete `lab/sflow/netflow.py` as a sender with the pattern of design D13:
+- [x] 8.1 Complete `lab/sflow/netflow.py` as a sender with the pattern of design D13:
   - targets from the environment;
   - unsampled by default, or sampled;
   - withheld datagrams, spike, and a `pcap` command.
 
   Add tests: reproducibility, expected parts and losses per interval, documentation addresses only, and the confidentiality check on the file
-- [ ] 8.2 Add the `lab-netflow` service to `docker-compose.lab.yml`. It uses the same image, `network_mode: service:lab-srx-01`, and targets 2055 (assigned to 10.99.0.13) and 2056 (unassigned, with source attribution on in the lab). Set the lab's `NETSCANNER_NETFLOW_*` values, and add the generator to the manifest as synthetic and to the lab README
-- [ ] 8.3 Extend `scripts/flow_census.py` with the NetFlow v5 lines of design D14: records, malformed, invalid records, lost flows, out-of-order, restarts, and at most 8 sampling mode and interval pairs. Add tests with synthetic pcaps of the NetFlow generator, including nothing identifying in the output, a fixed format, a truncated datagram and one withheld datagram. `flow_replay.py` stays unchanged, and its tests still pass
-- [ ] 8.4 Add the NetFlow ports entry to `docker-compose.yml` on `NETSCANNER_SFLOW_BIND_ADDRESS` and the settings in the Compose environment of `sflow` and `api`. Update the deployment test: both port settings, a port in both settings (named with both variables and the port), the one-to-one rule for assigned ports, the scenarios of the deployment delta, and the README override example
+- [x] 8.2 Add the `lab-netflow` service to `docker-compose.lab.yml`. It uses the same image, `network_mode: service:lab-srx-01`, and targets the NetFlow port 2055 (assigned to 10.99.0.13) and, with a probe stream, the sFlow port (unassigned, with source attribution on in the lab; design D13). Set the lab's `NETSCANNER_NETFLOW_*` values, and add the generator to the manifest as synthetic and to the lab README
+- [x] 8.3 Extend `scripts/flow_census.py` with the NetFlow v5 lines of design D14: records, malformed, invalid records, lost flows, out-of-order, restarts, and at most 8 sampling mode and interval pairs. Add tests with synthetic pcaps of the NetFlow generator, including nothing identifying in the output, a fixed format, a truncated datagram and one withheld datagram. `flow_replay.py` stays unchanged, and its tests still pass
+- [x] 8.4 Add the NetFlow ports entry to `docker-compose.yml` on `NETSCANNER_SFLOW_BIND_ADDRESS` and the settings in the Compose environment of `sflow` and `api`. Update the deployment test: both port settings, a port in both settings (named with both variables and the port), the one-to-one rule for assigned ports, the scenarios of the deployment delta, and the README override example
 
 ## 9. Web
 
@@ -126,7 +126,7 @@
 
 - [ ] 10.1 Extend `scripts/stack_test.py` and its tests:
   - NetFlow usage of `srx-01`, with counted parts observed;
-  - attribution by port on 2055 and by source on 2056;
+  - attribution by port on 2055 and by source on the sFlow port;
   - the generator's lost flows in the status;
   - published ports of both settings;
   - sFlow of `lab-sw-01` still present.

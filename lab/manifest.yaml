@@ -146,6 +146,22 @@ generators:
       sender sends 10 times its volume for one interval
     macs: locally administered 02:00:00:aa:fN:xx
     note: the same module builds the decoder test datagrams, other flow protocol headers and the synthetic pcap files of the census and replay tests
+  - label: lab-netflow
+    origin: synthetic
+    code: sflow/netflow.py
+    sends: >-
+      NetFlow v5 to the sflow service, from lab-srx-01's address (it shares lab-srx-01's
+      network namespace): the main stream to the NetFlow port, assigned to 10.99.0.13, and
+      a probe stream to the sFlow port, attributed by its source address
+    exporter_address: 10.99.0.13
+    pattern: >-
+      one export datagram per interval (60 s in the lab), unsampled by default or with mode 1
+      and interval N: 27 web flows 192.0.2.10 to 198.51.100.20 tcp/443, one udp/53 and one icmp
+      flow inside the interval, and one tcp/8080 flow from 40 s to 100 s that crosses into the
+      next interval; every flow enters on ifIndex 509 and leaves on 510 (srx-01's ge-0/0/0 and
+      ge-0/0/1); one datagram in five withheld; after 13 regular intervals the web flows carry
+      10 times their volume
+    note: the same module builds the NetFlow v5 decoder test datagrams and the NetFlow pcap files of the census tests; srx-01's SNMP data is not modified
 unanswered:
   - address: 10.99.0.9
     note: in the lab range; no agent answers there; listed in lab-sw-01's IP-MAC table and advertised over LLDP by lab-ph-01 (seen from lab-sw-01), as its management address and inside its chassis id of subtype networkAddress (invented)

@@ -359,7 +359,7 @@ The device attribution states its method, and NetFlow says "inferred, by port" o
 
 `lab/sflow/netflow.py`: standard library only, in the same image as the sFlow generator (`netscanner-sflowgen:local`), with `CMD` overridden.
 - **Service `lab-netflow`**, with `network_mode: service:lab-srx-01`, so its datagrams leave from 10.99.0.13 without spoofing.
-- **Targets:** `sflow:2055`, assigned to 10.99.0.13 in the lab's `NETSCANNER_NETFLOW_EXPORTERS`. With `NETFLOW_GEN_SECOND_TARGET`, it also sends to `sflow:2056`, unassigned, where the lab enables source attribution. The lab network is not NATed, so the source 10.99.0.13 is preserved.
+- **Targets:** `sflow:2055` (the NetFlow port), assigned to 10.99.0.13 in the lab's `NETSCANNER_NETFLOW_EXPORTERS`. With `NETFLOW_GEN_SECOND_TARGET`, it also sends a probe stream (one flow per interval, its own engine id) to the sFlow port, which has no assignment, where the lab enables source attribution. The lab network is not NATed, so the source 10.99.0.13 is preserved. Implementation note, group 8: the design first said a second NetFlow port, 2056; Compose publishes the NetFlow ports from the host's variables, not from the lab file, so a lab-only second port would make the listened and the published ports differ. The sFlow port also shows that the protocol is decided by the header, not by the port.
 - **Pattern per 60 s interval:**
   - fixed flows between documentation addresses, through two `ifIndex` values of `srx-01`;
   - flows wholly inside an interval and flows that cross a boundary, with known overlaps;

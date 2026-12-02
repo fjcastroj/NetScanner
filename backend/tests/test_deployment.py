@@ -29,8 +29,13 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_FILES = ("docker-compose.yml", "docker-compose.lab.yml")
 HOST_KEYS = ("ports", "network_mode")
 ALLOWED = (("services", "web", "ports"), ("services", "sflow", "ports"))
-# The only network_mode allowed: the lab generator in lab-sw-01's namespace (D11).
-SHARED_NAMESPACE = (("services", "lab-sflow", "network_mode"), "service:lab-sw-01")
+# The only network_mode allowed: the lab generators in lab-sw-01's namespace
+# (add-sflow-analysis D11) and, as approved for add-netflow-v5-input D13, in
+# lab-srx-01's namespace.
+SHARED_NAMESPACES = (
+    (("services", "lab-sflow", "network_mode"), "service:lab-sw-01"),
+    (("services", "lab-netflow", "network_mode"), "service:lab-srx-01"),
+)
 
 
 def load(name: str) -> dict:
@@ -59,7 +64,7 @@ def test_only_web_publishes_a_host_port(name: str) -> None:
     offending = [
         ".".join(path)
         for path, value in exposure
-        if path not in ALLOWED and (path, value) != SHARED_NAMESPACE
+        if path not in ALLOWED and (path, value) not in SHARED_NAMESPACES
     ]
     assert offending == [], f"{name}: only web and sflow may publish ports: {offending}"
     for service, definition in (document.get("services") or {}).items():
@@ -220,15 +225,18 @@ def published_sflow(env: dict[str, str]) -> list[str]:
     return [interpolate(e, env) for e in load("docker-compose.yml")["services"]["sflow"]["ports"]]
 
 
+# add-netflow-v5-input (approved changes): sflow publishes a second entry, for
+# NetFlow, and sFlow on another single port is 6400 (2055 is NetFlow's default).
 @pytest.mark.parametrize(
-    ("value", "ports"), [(None, [6343]), ("2055", [2055]), ("6343-6344", [6343, 6344])]
+    ("value", "ports"), [(None, [6343]), ("6400", [6400]), ("6343-6344", [6343, 6344])]
 )
 def test_sflow_publishes_exactly_the_configured_udp_ports(
     value: str | None, ports: list[int]
 ) -> None:
     env = {**REQUIRED, **({"NETSCANNER_SFLOW_PORTS": value} if value else {})}
-    (entry,) = published_sflow(env)
+    entry, netflow = published_sflow(env)
     assert sflow_port_problems([entry], ports) == []
+    assert sflow_port_problems([netflow], [2055]) == []
     assert entry.startswith("127.0.0.1:")  # loopback unless the operator decides otherwise
     services = environment(("docker-compose.yml",), env)
     # The service listens on what Compose publishes, and the api reads the same settings.
@@ -241,7 +249,7 @@ def test_sflow_publishes_exactly_the_configured_udp_ports(
 
 def test_sflow_bind_address_reaches_the_published_ports() -> None:
     env = {**REQUIRED, "NETSCANNER_SFLOW_BIND_ADDRESS": "192.0.2.5"}
-    assert published_sflow(env) == ["192.0.2.5:6343:6343/udp"]
+    assert published_sflow(env) == ["192.0.2.5:6343:6343/udp", "192.0.2.5:2055:2055/udp"]
 
 
 @pytest.mark.parametrize(
@@ -300,7 +308,7 @@ def test_the_check_detects_a_published_port_and_the_host_network() -> None:
     offending = sorted(
         ".".join(p)
         for p, v in host_exposure(sample)
-        if p not in ALLOWED and (p, v) != SHARED_NAMESPACE
+        if p not in ALLOWED and (p, v) not in SHARED_NAMESPACES
     )
     assert offending == [
         "services.agent.ports",
@@ -308,3 +316,94 @@ def test_the_check_detects_a_published_port_and_the_host_network() -> None:
         "services.collector.network_mode",
         "x-agent.ports",
     ]
+
+
+# --- NetFlow v5 ports (add-netflow-v5-input D1, D5) ---------------------------------
+
+
+def flow_port_problems(
+    entries: list[str],
+    sflow: list[int],
+    netflow: list[int],
+    assigned: list[int],
+    *,
+    override: bool = False,
+) -> list[str]:
+    """The sFlow rules on both port settings, no port in both, and every port with an
+    exporter assignment published one to one: with its own number, from one host port."""
+    problems = [
+        f"port {p} is in both NETSCANNER_SFLOW_PORTS and NETSCANNER_NETFLOW_PORTS"
+        for p in sorted(set(sflow) & set(netflow))
+    ]
+    problems += sflow_port_problems(entries, sorted({*sflow, *netflow}), override=override)
+    onto: dict[int, list[int]] = {}
+    for entry in entries:
+        m = PORT_ENTRY.match(entry)
+        if m is None:
+            continue
+        published, target = expand(m["published"]), expand(m["target"])
+        if len(target) == 1:
+            target = target * len(published)
+        for host, inside in zip(published, target, strict=False):
+            onto.setdefault(inside, []).append(host)
+    for port in assigned:
+        hosts = onto.get(port, [])
+        if hosts and hosts != [port]:
+            problems.append(f"assigned port {port} must be published one to one")
+    return problems
+
+
+def test_both_settings_published_by_default() -> None:
+    entries = published_sflow(REQUIRED)
+    assert entries == ["127.0.0.1:6343:6343/udp", "127.0.0.1:2055:2055/udp"]
+    assert flow_port_problems(entries, [6343], [2055], []) == []
+    services = environment(("docker-compose.yml",), REQUIRED)
+    for name in ("sflow", "api"):
+        assert services[name]["NETSCANNER_NETFLOW_PORTS"] == "2055"
+        assert services[name]["NETSCANNER_NETFLOW_ACTIVE_TIMEOUT"] == "1800"
+        assert services[name]["NETSCANNER_NETFLOW_EXPORTERS"] == ""
+
+
+def test_other_netflow_ports() -> None:
+    env = {**REQUIRED, "NETSCANNER_SFLOW_PORTS": "2055", "NETSCANNER_NETFLOW_PORTS": "9995"}
+    entries = published_sflow(env)
+    assert flow_port_problems(entries, [2055], [9995], [9995]) == []
+
+
+def test_a_port_in_both_settings() -> None:
+    env = {**REQUIRED, "NETSCANNER_SFLOW_PORTS": "6343-6344", "NETSCANNER_NETFLOW_PORTS": "6344"}
+    problems = flow_port_problems(published_sflow(env), [6343, 6344], [6344], [])
+    assert "port 6344 is in both NETSCANNER_SFLOW_PORTS and NETSCANNER_NETFLOW_PORTS" in problems
+
+
+def test_the_readme_override_keeps_netflow_one_to_one() -> None:
+    entries = ["192.0.2.5:6343:6343/udp", "192.0.2.5:6400:6343/udp", "192.0.2.5:2055:2055/udp"]
+    assert flow_port_problems(entries, [6343], [2055], [2055], override=True) == []
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        ["192.0.2.5:6343:6343/udp", "192.0.2.5:2056:2055/udp"],
+        ["192.0.2.5:6343:6343/udp", "192.0.2.5:2055:2055/udp", "192.0.2.5:2056:2055/udp"],
+    ],
+)
+def test_an_assigned_port_mapped_onto_another(entries: list[str]) -> None:
+    problems = flow_port_problems(entries, [6343], [2055], [2055], override=True)
+    assert "assigned port 2055 must be published one to one" in problems
+
+
+def test_lab_netflow_generator_shares_lab_srx_01_namespace() -> None:
+    lab = load("docker-compose.lab.yml")["services"]
+    generator = lab["lab-netflow"]
+    assert generator["network_mode"] == "service:lab-srx-01"
+    assert generator["image"] == lab["lab-sflow"]["image"]
+    assert generator["command"] == ["python", "netflow.py", "send"]
+    env = generator["environment"]
+    assert interpolate(env["NETFLOW_GEN_TARGET"], {}) == "sflow:2055"
+    assert interpolate(env["NETFLOW_GEN_SECOND_TARGET"], {}) == "sflow:6343"
+    services = environment(COMPOSE_FILES, REQUIRED)
+    for name in ("sflow", "api"):
+        assert services[name]["NETSCANNER_NETFLOW_EXPORTERS"] == "2055=10.99.0.13"
+        assert services[name]["NETSCANNER_NETFLOW_SOURCE_ATTRIBUTION"] == "true"
+        assert services[name]["NETSCANNER_NETFLOW_ACTIVE_TIMEOUT"] == "60"
