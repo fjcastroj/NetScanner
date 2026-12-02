@@ -250,10 +250,10 @@ describe('traffic page', () => {
     expect(within(screen.getByTestId('drop-protocol-netflow/9')).getByText('of them, netflow/9')).toBeTruthy()
   })
 
-  it('says that no sFlow data was received, not that there was no traffic', async () => {
+  it('says that no flow data was received, not that there was no traffic', async () => {
     stubApi(EMPTY_STATUS)
     await renderTraffic('en')
-    expect(screen.getByTestId('no-data').textContent).toContain('No sFlow data was received')
+    expect(screen.getByTestId('no-data').textContent).toContain('No flow data (sFlow or NetFlow) was received')
     expect(screen.queryByTestId('usage')).toBeNull()
     expect(screen.getByTestId('receiver-status')).toBeTruthy()
     expect(screen.getByTestId('drop-unknown_agent')).toBeTruthy()

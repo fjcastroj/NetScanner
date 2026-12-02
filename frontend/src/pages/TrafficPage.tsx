@@ -5,13 +5,16 @@
  * Computer Engineering, Universidad Internacional de La Rioja (UNIR).
  */
 
-// Traffic analysis page (RF-26, RF-27; add-sflow-analysis D10, web-ui spec).
-// Every value estimated from flow samples carries the "estimated" mark, with
-// method, samples, sampling rates and error on demand; counter-sample rates
-// are marked observed. The chart is drawn by uPlot, loaded by this page only
-// (its own chunk), and the table under it lists the same points. With no
-// reception in the range the page says that no sFlow data was received,
-// never that there was no traffic.
+// Traffic analysis page (RF-26, RF-27; add-sflow-analysis D10,
+// add-netflow-v5-input D11, web-ui spec). Every value carries its source (sFlow
+// or NetFlow) and whether it is observed or estimated, with the observed share
+// of a mixed NetFlow value, and its method, samples or flows, rates and parts on
+// demand; counter-sample rates are marked observed. Each device says how it was
+// attributed. Provisional NetFlow intervals are shaded in the chart and labelled
+// in its table. The chart is drawn by uPlot, loaded by this page only (its own
+// chunk), and the table under it lists the same points. With no reception in
+// the range the page says that no flow data was received, never that there was
+// no traffic.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +25,7 @@ import {
   type CounterRate,
   type Deviation,
   type Estimate,
+  type FlowSource,
   type TrafficDeviations,
   type TrafficDimension,
   type TrafficInterface,
@@ -41,6 +45,7 @@ type Range = { from: Date; to: Date }
 type Data = {
   usage: TrafficUsage
   tops: Record<TrafficDimension, TrafficTop>
+  netflowTops: Record<TrafficDimension, TrafficTop> | null
   deviations: TrafficDeviations
   status: TrafficStatus
 }
@@ -74,18 +79,46 @@ function query(range: Range, extra: Record<string, string> = {}): string {
 
 // --- Marks ------------------------------------------------------------------------
 
+export function sourceOf(value: { source?: FlowSource }): FlowSource {
+  return value.source ?? 'sflow'
+}
+
+// The marks of a value (web-ui delta): its source (sFlow or NetFlow), whether it is
+// observed or estimated with the observed share of a mixed NetFlow value, whether
+// it is provisional, and on demand its method, samples or flows, rates and parts.
 export function EstimateMark({ estimate, testId }: { estimate: Estimate; testId?: string }) {
   const { t } = useTranslation()
   const language = useLanguage()
+  const source = sourceOf(estimate)
+  const number = new Intl.NumberFormat(language)
   const rates =
     estimate.min_rate === null
       ? '—'
       : estimate.min_rate === estimate.max_rate
         ? `1:${estimate.min_rate}`
         : `1:${estimate.min_rate} – 1:${estimate.max_rate}`
+  const share = estimate.observed_share
+  const mixed = estimate.origin !== 'observed' && share !== undefined && share !== null && share > 0 && share < 1
   return (
     <span className="provenance" data-testid={testId}>
-      <span className="badge badge-estimated">{t('traffic.estimated')}</span>
+      <span className={`badge badge-source badge-${source}`} data-testid="value-source">
+        {t(`traffic.sources.${source}`)}
+      </span>
+      {estimate.origin === 'observed' ? (
+        <span className="badge badge-observed">{t('provenance.observed')}</span>
+      ) : (
+        <span className="badge badge-estimated">{t('traffic.estimated')}</span>
+      )}
+      {mixed && (
+        <span className="muted" data-testid="observed-share">
+          {t('traffic.observed_share', { share: percent(share, language) })}
+        </span>
+      )}
+      {estimate.provisional && (
+        <span className="badge badge-provisional" title={t('traffic.provisional_note')}>
+          {t('traffic.provisional')}
+        </span>
+      )}
       {estimate.flags.map((flag) => (
         <span key={flag} className="badge badge-flag">
           {t(`traffic.flags.${flag}`, { defaultValue: flag })}
@@ -96,16 +129,45 @@ export function EstimateMark({ estimate, testId }: { estimate: Estimate; testId?
         <dl>
           <dt>{t('provenance.method')}</dt>
           <dd>
-            {t('traffic.method_estimate')} <code>{estimate.method}</code>
+            {source === 'sflow'
+              ? t('traffic.method_estimate')
+              : t(`traffic.method_netflow.${estimate.method}`, { defaultValue: '' })}{' '}
+            <code>{estimate.method}</code>
           </dd>
-          <dt>{t('traffic.samples')}</dt>
-          <dd>{new Intl.NumberFormat(language).format(estimate.samples)}</dd>
-          <dt>{t('traffic.sampling_rates')}</dt>
-          <dd>{rates}</dd>
-          <dt>{t('traffic.error')}</dt>
-          <dd>
-            {estimate.relative_error_95 === null ? '—' : `± ${percent(estimate.relative_error_95, language)}`}
-          </dd>
+          {(source === 'sflow' || estimate.samples > 0) && (
+            <>
+              <dt>{t('traffic.samples')}</dt>
+              <dd>{number.format(estimate.samples)}</dd>
+              <dt>{t('traffic.sampling_rates')}</dt>
+              <dd>{rates}</dd>
+              <dt>{t('traffic.error')}</dt>
+              <dd>
+                {estimate.relative_error_95 === null ? '—' : `± ${percent(estimate.relative_error_95, language)}`}
+              </dd>
+            </>
+          )}
+          {source === 'netflow' && (
+            <>
+              <dt>{t('traffic.flows')}</dt>
+              <dd>{number.format(estimate.flows ?? 0)}</dd>
+            </>
+          )}
+          {estimate.parts && estimate.parts.length > 0 && (
+            <>
+              <dt>{t('traffic.parts')}</dt>
+              <dd>
+                <ul data-testid="value-parts">
+                  {estimate.parts.map((part) => (
+                    <li key={part.basis}>
+                      {t(`traffic.bases.${part.basis}`)}: {formatBytes(part.bytes, language)} ({' '}
+                      {part.origin === 'observed' ? t('provenance.observed') : t('provenance.inferred')},{' '}
+                      <code>{part.method}</code>)
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </>
+          )}
         </dl>
       </details>
     </span>
@@ -169,6 +231,23 @@ export function chartSeries(intervals: TrafficInterval[]): { xs: number[]; serie
   }
 }
 
+// The provisional NetFlow intervals as [start, end] in seconds, shaded in the chart.
+export function provisionalSpans(intervals: TrafficInterval[]): [number, number][] {
+  return intervals
+    .filter((i) => i.provisional)
+    .map((i) => {
+      const start = Date.parse(i.start) / 1000
+      return [start, start + i.seconds]
+    })
+}
+
+// The legend of a series: sFlow estimates and counters, or NetFlow values.
+export function seriesLabel(key: Series['key'], source: FlowSource): string {
+  if (source === 'netflow' && key === 'est_in') return 'flow_in'
+  if (source === 'netflow' && key === 'est_out') return 'flow_out'
+  return key
+}
+
 const STROKES: Record<Series['key'], { stroke: string; dash?: number[] }> = {
   est_in: { stroke: '#2563eb' },
   est_out: { stroke: '#16a34a' },
@@ -176,11 +255,18 @@ const STROKES: Record<Series['key'], { stroke: string; dash?: number[] }> = {
   counter_out: { stroke: '#14532d', dash: [6, 4] },
 }
 
-function RateChart({ item }: { item: TrafficInterface }) {
+type Plot = {
+  ctx: CanvasRenderingContext2D
+  bbox: { left: number; top: number; width: number; height: number }
+  valToPos: (value: number, scale: string, canvas: boolean) => number
+}
+
+function RateChart({ item, source }: { item: TrafficInterface; source: FlowSource }) {
   const { t } = useTranslation()
   const language = useLanguage()
   const container = useRef<HTMLDivElement>(null)
   const { xs, series } = useMemo(() => chartSeries(item.intervals), [item])
+  const spans = useMemo(() => provisionalSpans(item.intervals), [item])
 
   useEffect(() => {
     let cancelled = false
@@ -198,7 +284,7 @@ function RateChart({ item }: { item: TrafficInterface }) {
           series: [
             { label: t('traffic.interval'), value: (_u: unknown, v: number | null) => (v === null ? '—' : time(v)) },
             ...series.map((s) => ({
-              label: t(`traffic.series.${s.key}`),
+              label: t(`traffic.series.${seriesLabel(s.key, source)}`),
               ...STROKES[s.key],
               spanGaps: false,
               value: (_u: unknown, v: number | null) => (v === null ? '—' : formatBitRate(v, language)),
@@ -208,6 +294,21 @@ function RateChart({ item }: { item: TrafficInterface }) {
             { values: (_u: unknown, values: number[]) => values.map(time) },
             { size: 80, values: (_u: unknown, values: number[]) => values.map((v) => formatBitRate(v, language)) },
           ],
+          // Provisional NetFlow intervals shaded behind the lines (web-ui delta).
+          hooks: {
+            drawClear: [
+              (u: Plot) => {
+                for (const [start, end] of spans) {
+                  const left = u.valToPos(start, 'x', true)
+                  const right = u.valToPos(end, 'x', true)
+                  u.ctx.save()
+                  u.ctx.fillStyle = 'rgba(234, 179, 8, 0.15)'
+                  u.ctx.fillRect(left, u.bbox.top, right - left, u.bbox.height)
+                  u.ctx.restore()
+                }
+              },
+            ],
+          },
         },
         [xs, ...series.map((s) => s.values)] as never,
         container.current,
@@ -217,7 +318,7 @@ function RateChart({ item }: { item: TrafficInterface }) {
       cancelled = true
       plot?.destroy()
     }
-  }, [xs, series, t, language])
+  }, [xs, series, spans, source, t, language])
 
   return (
     <div
@@ -230,7 +331,7 @@ function RateChart({ item }: { item: TrafficInterface }) {
   )
 }
 
-function ChartTable({ item }: { item: TrafficInterface }) {
+function ChartTable({ item, source }: { item: TrafficInterface; source: FlowSource }) {
   const { t } = useTranslation()
   const language = useLanguage()
   return (
@@ -239,16 +340,26 @@ function ChartTable({ item }: { item: TrafficInterface }) {
       <thead>
         <tr>
           <th>{t('traffic.interval')}</th>
-          <th>{t('traffic.series.est_in')}</th>
-          <th>{t('traffic.series.est_out')}</th>
+          <th>{t(`traffic.series.${seriesLabel('est_in', source)}`)}</th>
+          <th>{t(`traffic.series.${seriesLabel('est_out', source)}`)}</th>
           <th>{t('traffic.series.counter_in')}</th>
           <th>{t('traffic.series.counter_out')}</th>
         </tr>
       </thead>
       <tbody>
         {item.intervals.map((i) => (
-          <tr key={i.start}>
-            <td>{formatTime(i.start, language)}</td>
+          <tr key={i.start} data-testid={i.provisional ? 'point-provisional' : undefined}>
+            <td>
+              {formatTime(i.start, language)}
+              {i.provisional && (
+                <>
+                  {' '}
+                  <span className="badge badge-provisional" title={t('traffic.provisional_note')}>
+                    {t('traffic.provisional')}
+                  </span>
+                </>
+              )}
+            </td>
             <EstimateCell estimate={i.in} seconds testId="point-est-in" />
             <EstimateCell estimate={i.out} seconds testId="point-est-out" />
             <CounterCell rate={i.counter?.in} testId="point-counter-in" />
@@ -261,6 +372,26 @@ function ChartTable({ item }: { item: TrafficInterface }) {
 }
 
 // --- Sections ------------------------------------------------------------------------
+
+type UsageDevice = TrafficUsage['devices'][number]
+
+// sFlow rows keep their key; NetFlow rows of the same device are another row.
+export function usageKey(device: UsageDevice, item: TrafficInterface): string {
+  const base = `${device.device_id}:${item.if_index}`
+  return sourceOf(device) === 'netflow' ? `netflow-${base}` : base
+}
+
+function AttributionNote({ device }: { device: UsageDevice }) {
+  const { t } = useTranslation()
+  const methods = device.attribution?.methods ?? []
+  if (methods.length === 0) return null
+  return (
+    <div className="muted" data-testid="attribution">
+      {t('traffic.attribution_label')}:{' '}
+      {methods.map((m) => t(`traffic.attribution.${m}`, { defaultValue: m })).join(', ')}
+    </div>
+  )
+}
 
 function UsageSection({ usage, chosen, onChoose }: { usage: TrafficUsage; chosen: string | null; onChoose: (key: string) => void }) {
   const { t } = useTranslation()
@@ -280,11 +411,12 @@ function UsageSection({ usage, chosen, onChoose }: { usage: TrafficUsage; chosen
         <tbody>
           {usage.devices.flatMap((d) =>
             d.interfaces.map((item) => {
-              const key = `${d.device_id}:${item.if_index}`
+              const key = usageKey(d, item)
               return (
                 <tr key={key} data-testid={`usage-${key}`}>
                   <td>
                     <Link to={`/devices/${d.device_id}`}>{deviceName(d.device_id, d.sys_name, t)}</Link>
+                    <AttributionNote device={d} />
                   </td>
                   <td>
                     {interfaceName(item, t)}
@@ -310,13 +442,15 @@ function UsageSection({ usage, chosen, onChoose }: { usage: TrafficUsage; chosen
 function TopTable({ top }: { top: TrafficTop }) {
   const { t } = useTranslation()
   const language = useLanguage()
+  const source = sourceOf(top)
   const rows = [
     ...top.items.map((item) => ({ key: item.key, label: item.key, estimate: item as Estimate })),
     ...(top.other ? [{ key: 'other', label: t('traffic.other'), estimate: top.other }] : []),
   ]
+  const title = t(`traffic.top.${top.dimension}`)
   return (
-    <div className="card" data-testid={`top-${top.dimension}`}>
-      <h3>{t(`traffic.top.${top.dimension}`)}</h3>
+    <div className="card" data-testid={source === 'netflow' ? `top-netflow-${top.dimension}` : `top-${top.dimension}`}>
+      <h3>{source === 'netflow' ? t('traffic.top_source', { title, source: t('traffic.sources.netflow') }) : title}</h3>
       {rows.length === 0 ? (
         <p className="muted">{t('traffic.top_empty')}</p>
       ) : (
@@ -381,6 +515,7 @@ function DeviationsSection({ deviations }: { deviations: TrafficDeviations }) {
             <tr>
               <th>{t('traffic.interval')}</th>
               <th>{t('traffic.device')}</th>
+              <th>{t('traffic.source')}</th>
               <th>{t('traffic.dimension')}</th>
               <th>{t('traffic.key_label')}</th>
               <th>{t('traffic.bytes')}</th>
@@ -391,9 +526,10 @@ function DeviationsSection({ deviations }: { deviations: TrafficDeviations }) {
           </thead>
           <tbody>
             {deviations.deviations.map((d) => (
-              <tr key={`${d.interval_start}-${d.device_id}-${d.dimension}-${d.key}`} data-testid="deviation">
+              <tr key={`${d.interval_start}-${d.device_id}-${sourceOf(d)}-${d.dimension}-${d.key}`} data-testid="deviation">
                 <td>{formatTime(d.interval_start, language)}</td>
                 <td>{deviceName(d.device_id, d.sys_name, t)}</td>
+                <td>{t(`traffic.sources.${sourceOf(d)}`)}</td>
                 <td>{t(`traffic.dimensions.${d.dimension}`)}</td>
                 <td>{deviationKey(d, t)}</td>
                 <td>
@@ -426,6 +562,7 @@ function DeviationsSection({ deviations }: { deviations: TrafficDeviations }) {
             <tr>
               <th>{t('traffic.interval')}</th>
               <th>{t('traffic.device')}</th>
+              <th>{t('traffic.source')}</th>
               <th>{t('traffic.dimension')}</th>
               <th>{t('traffic.key_label')}</th>
               <th>{t('traffic.samples')}</th>
@@ -434,9 +571,10 @@ function DeviationsSection({ deviations }: { deviations: TrafficDeviations }) {
           </thead>
           <tbody>
             {deviations.insufficient.map((d) => (
-              <tr key={`${d.interval_start}-${d.device_id}-${d.dimension}-${d.key}`} data-testid="insufficient-row">
+              <tr key={`${d.interval_start}-${d.device_id}-${sourceOf(d)}-${d.dimension}-${d.key}`} data-testid="insufficient-row">
                 <td>{formatTime(d.interval_start, language)}</td>
                 <td>{deviceName(d.device_id, d.sys_name, t)}</td>
+                <td>{t(`traffic.sources.${sourceOf(d)}`)}</td>
                 <td>{t(`traffic.dimensions.${d.dimension}`)}</td>
                 <td>{deviationKey(d, t)}</td>
                 <td>{d.samples}</td>
@@ -455,16 +593,46 @@ function StatusSection({ status }: { status: TrafficStatus }) {
   const { t } = useTranslation()
   const language = useLanguage()
   const number = new Intl.NumberFormat(language)
-  const agents = new Map<string, { device: string; agent: string; datagrams: number; gaps: number }>()
+  type Sender = {
+    device: string
+    agent: string
+    source: FlowSource
+    port: number | null
+    attribution: string | null
+    datagrams: number
+    gaps: number
+    lost: number
+    offset: number | null
+  }
+  const agents = new Map<string, Sender>()
   for (const a of status.accepted) {
-    const key = `${a.device_id}|${a.agent_address}`
-    const found = agents.get(key) ?? { device: deviceName(a.device_id, a.sys_name, t), agent: a.agent_address, datagrams: 0, gaps: 0 }
+    const source = sourceOf(a)
+    const key = `${a.device_id}|${source}|${a.agent_address}|${a.listen_port ?? ''}`
+    const found = agents.get(key) ?? {
+      device: deviceName(a.device_id, a.sys_name, t),
+      agent: a.agent_address,
+      source,
+      port: a.listen_port ?? null,
+      attribution: a.attribution?.method ?? null,
+      datagrams: 0,
+      gaps: 0,
+      lost: 0,
+      offset: null,
+    }
     found.datagrams += a.datagrams
     found.gaps += a.sequence_gaps
+    found.lost += a.lost_flows ?? 0
+    const offset = a.clock_offset_ms ?? null
+    if (offset !== null && (found.offset === null || Math.abs(offset) > Math.abs(found.offset))) {
+      found.offset = offset
+    }
     agents.set(key, found)
   }
+  const anyNetflow = [...agents.values()].some((a) => a.source === 'netflow')
   const drops = Object.entries(status.drops_by_reason).sort(([a], [b]) => a.localeCompare(b))
   const protocols = Object.entries(status.drops_by_protocol).sort(([a], [b]) => a.localeCompare(b))
+  const ports = Object.entries(status.drops_by_port ?? {}).sort(([a], [b]) => Number(a) - Number(b))
+  const assignments = status.assignments ?? []
   return (
     <section className="card" data-testid="receiver-status">
       <h3>{t('traffic.status')}</h3>
@@ -474,22 +642,70 @@ function StatusSection({ status }: { status: TrafficStatus }) {
           <thead>
             <tr>
               <th>{t('traffic.device')}</th>
+              <th>{t('traffic.source')}</th>
               <th>{t('traffic.agent')}</th>
+              {anyNetflow && <th>{t('traffic.port')}</th>}
               <th>{t('traffic.datagrams')}</th>
               <th>{t('traffic.sequence_gaps')}</th>
+              {anyNetflow && <th>{t('traffic.lost_flows')}</th>}
+              {anyNetflow && <th>{t('traffic.clock_offset')}</th>}
             </tr>
           </thead>
           <tbody>
             {[...agents.values()].map((a) => (
-              <tr key={`${a.device}|${a.agent}`}>
-                <td>{a.device}</td>
+              <tr key={`${a.device}|${a.source}|${a.agent}|${a.port}`} data-testid={`sender-${a.source}`}>
+                <td>
+                  {a.device}
+                  {a.attribution && a.source === 'netflow' && (
+                    <div className="muted">
+                      {t('traffic.attribution_label')}: {t(`traffic.attribution.${a.attribution}`, { defaultValue: a.attribution })}
+                    </div>
+                  )}
+                </td>
+                <td>{t(`traffic.sources.${a.source}`)}</td>
                 <td>{a.agent}</td>
+                {anyNetflow && <td>{a.port ?? '—'}</td>}
                 <td>{number.format(a.datagrams)}</td>
-                <td>{number.format(a.gaps)}</td>
+                <td>{a.source === 'sflow' ? number.format(a.gaps) : '—'}</td>
+                {anyNetflow && <td data-testid="lost-flows">{a.source === 'netflow' ? number.format(a.lost) : '—'}</td>}
+                {anyNetflow && (
+                  <td>
+                    {a.offset === null
+                      ? '—'
+                      : t('traffic.clock_offset_value', { seconds: new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(a.offset / 1000) })}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {assignments.length > 0 && (
+        <>
+          <h4>{t('traffic.assignments')}</h4>
+          <table className="table" data-testid="assignments">
+            <thead>
+              <tr>
+                <th>{t('traffic.port')}</th>
+                <th>{t('traffic.assignment_address')}</th>
+                <th>{t('traffic.assignment_state')}</th>
+                <th>{t('traffic.device')}</th>
+                <th>{t('traffic.mismatch')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {assignments.map((a) => (
+                <tr key={a.port} data-testid={`assignment-${a.port}`}>
+                  <td>{a.port}</td>
+                  <td>{a.address}</td>
+                  <td>{t(`traffic.assignment_states.${a.state}`)}</td>
+                  <td>{a.device_id ? deviceName(a.device_id, a.sys_name, t) : '—'}</td>
+                  <td>{number.format(a.assignment_mismatch)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
       <h4>{t('traffic.dropped')}</h4>
       {drops.length === 0 ? (
@@ -517,6 +733,31 @@ function StatusSection({ status }: { status: TrafficStatus }) {
             ))}
           </tbody>
         </table>
+      )}
+      {ports.length > 0 && (
+        <>
+          <h4>{t('traffic.drops_per_port')}</h4>
+          <table className="table" data-testid="drops-per-port">
+            <thead>
+              <tr>
+                <th>{t('traffic.port')}</th>
+                <th>{t('traffic.reason')}</th>
+                <th>{t('traffic.datagrams')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ports.flatMap(([port, reasons]) =>
+                Object.entries(reasons).map(([reason, count]) => (
+                  <tr key={`${port}-${reason}`} data-testid={`port-drop-${port}-${reason}`}>
+                    <td>{port}</td>
+                    <td>{t(`traffic.drop_reasons.${reason}`, { defaultValue: reason })}</td>
+                    <td>{number.format(count)}</td>
+                  </tr>
+                )),
+              )}
+            </tbody>
+          </table>
+        </>
       )}
     </section>
   )
@@ -563,22 +804,35 @@ export function TrafficPage() {
       api.get<TrafficDeviations>(`/api/traffic/deviations?${q}`),
       api.get<TrafficStatus>(`/api/traffic/status?${q}`),
     ])
-      .then(([usage, sender, receiver, protocol, deviations, status]) => {
+      .then(async ([usage, sender, receiver, protocol, deviations, status]) => {
+        // The NetFlow tops are asked for only when NetFlow was received: the two
+        // sources are never added together, so each has its own tables.
+        const received = (status as TrafficStatus).accepted.some((a) => sourceOf(a) === 'netflow')
+        const netflow = received
+          ? await Promise.all(
+              DIMENSIONS.map((dimension) =>
+                api.get<TrafficTop>(`/api/traffic/top?${query(range, { dimension, source: 'netflow' })}`),
+              ),
+            )
+          : null
         if (cancelled) return
         setResult({
           key: q,
           load: {
-          state: 'ready',
-          data: {
-            usage: usage as TrafficUsage,
-            tops: {
-              sender: sender as TrafficTop,
-              receiver: receiver as TrafficTop,
-              protocol: protocol as TrafficTop,
+            state: 'ready',
+            data: {
+              usage: usage as TrafficUsage,
+              tops: {
+                sender: sender as TrafficTop,
+                receiver: receiver as TrafficTop,
+                protocol: protocol as TrafficTop,
+              },
+              netflowTops: netflow
+                ? { sender: netflow[0], receiver: netflow[1], protocol: netflow[2] }
+                : null,
+              deviations: deviations as TrafficDeviations,
+              status: status as TrafficStatus,
             },
-            deviations: deviations as TrafficDeviations,
-            status: status as TrafficStatus,
-          },
           },
         })
       })
@@ -598,8 +852,9 @@ export function TrafficPage() {
     data && chosen
       ? data.usage.devices
           .flatMap((device) => device.interfaces.map((item) => ({ device, item })))
-          .find(({ device, item }) => `${device.device_id}:${item.if_index}` === chosen) ?? null
+          .find(({ device, item }) => usageKey(device, item) === chosen) ?? null
       : null
+  const anySflow = data?.status.accepted.some((a) => sourceOf(a) === 'sflow') ?? false
 
   return (
     <section className="page" data-testid="traffic-page">
@@ -659,16 +914,27 @@ export function TrafficPage() {
                   name: interfaceName(chosenItem.item, t),
                 })}
               </h3>
-              <p className="muted">{t('traffic.chart_note')}</p>
-              <RateChart item={chosenItem.item} />
-              <ChartTable item={chosenItem.item} />
+              <p className="muted">
+                {sourceOf(chosenItem.device) === 'netflow' ? t('traffic.chart_note_netflow') : t('traffic.chart_note')}
+              </p>
+              <RateChart item={chosenItem.item} source={sourceOf(chosenItem.device)} />
+              <ChartTable item={chosenItem.item} source={sourceOf(chosenItem.device)} />
             </section>
           )}
-          <div className="traffic-tops">
-            {DIMENSIONS.map((dimension) => (
-              <TopTable key={dimension} top={data.tops[dimension]} />
-            ))}
-          </div>
+          {(anySflow || !data.netflowTops) && (
+            <div className="traffic-tops">
+              {DIMENSIONS.map((dimension) => (
+                <TopTable key={dimension} top={data.tops[dimension]} />
+              ))}
+            </div>
+          )}
+          {data.netflowTops && (
+            <div className="traffic-tops" data-testid="netflow-tops">
+              {DIMENSIONS.map((dimension) => (
+                <TopTable key={dimension} top={{ ...data.netflowTops![dimension], source: 'netflow' }} />
+              ))}
+            </div>
+          )}
           <DeviationsSection deviations={data.deviations} />
         </>
       )}

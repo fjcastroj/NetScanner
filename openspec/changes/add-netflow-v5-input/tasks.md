@@ -112,7 +112,7 @@
 
 ## 9. Web
 
-- [ ] 9.1 Update the API types and `TrafficPage.tsx`:
+- [x] 9.1 Update the API types and `TrafficPage.tsx`:
   - source and origin marks on every value, with the observed share of mixed values;
   - the attribution of each device;
   - provisional intervals in the chart and its table;

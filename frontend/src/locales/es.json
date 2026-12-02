@@ -458,7 +458,7 @@
   },
   "traffic": {
     "title": "Análisis de tráfico",
-    "intro": "Tráfico estimado a partir de las muestras sFlow que envían los equipos. Cada valor estimado está marcado; las tasas de las muestras de contadores son observadas.",
+    "intro": "Tráfico a partir del sFlow y el NetFlow v5 que envían los equipos. Cada valor indica su fuente y si es observado (contado por el equipo) o estimado; las fuentes nunca se suman.",
     "range": "Intervalo",
     "ranges": {
       "1h": "Última hora",
@@ -471,7 +471,7 @@
     "apply": "Aplicar",
     "range_error": "El intervalo no es válido: hacen falta las dos fechas y no puede ser más largo que la retención.",
     "load_error": "No se han podido cargar los datos de tráfico.",
-    "no_data": "No se han recibido datos sFlow en este intervalo. No significa que no hubiera tráfico: ningún agente ha enviado datagramas aceptados. Consulta el estado del receptor más abajo.",
+    "no_data": "No se han recibido datos de flujo (sFlow ni NetFlow) en este intervalo. No significa que no hubiera tráfico: ningún equipo ha enviado datagramas aceptados. Consulta el estado del receptor más abajo.",
     "estimated": "estimado",
     "details": "base",
     "method_estimate": "Suma de la longitud de trama de cada muestra por su propia tasa de muestreo.",
@@ -480,7 +480,9 @@
     "sampling_rates": "Tasas de muestreo",
     "error": "Error al 95 %",
     "flags": {
-      "samples_dropped": "muestras perdidas por el agente"
+      "samples_dropped": "muestras perdidas por el agente",
+      "flows_lost": "flujos perdidos",
+      "apportioned": "repartido entre intervalos"
     },
     "counter_reasons": {
       "counter_decrease": "el contador bajó: sin tasa",
@@ -505,7 +507,9 @@
       "est_in": "Entrada estimada",
       "est_out": "Salida estimada",
       "counter_in": "Entrada por contador",
-      "counter_out": "Salida por contador"
+      "counter_out": "Salida por contador",
+      "flow_in": "NetFlow entrada",
+      "flow_out": "NetFlow salida"
     },
     "top": {
       "sender": "Principales emisores",
@@ -529,7 +533,8 @@
     "no_insufficient": "Ninguna.",
     "insufficient_reasons": {
       "insufficient_samples": "pocas muestras en el intervalo",
-      "short_baseline": "pocos intervalos anteriores con los que comparar"
+      "short_baseline": "pocos intervalos anteriores con los que comparar",
+      "provisional": "el intervalo aún es provisional"
     },
     "deviation_limits": "Una clave sin intervalos anteriores no señala nada, no se modelan ciclos diarios y una clave fuera de los principales en intervalos anteriores no tiene base.",
     "dimension": "Tipo",
@@ -565,8 +570,52 @@
       "unknown_agent": "dirección de agente fuera del inventario",
       "ambiguous_agent": "dirección de agente de dos equipos",
       "out_of_scope": "equipo fuera del ámbito",
-      "store_unavailable": "intervalos perdidos con la base de datos no disponible"
+      "store_unavailable": "intervalos perdidos con la base de datos no disponible",
+      "unknown_exporter": "exportador no identificado (puerto sin asignar)"
     },
-    "other_protocol": "de ellos, {{protocol}}"
+    "other_protocol": "de ellos, {{protocol}}",
+    "sources": {
+      "sflow": "sFlow",
+      "netflow": "NetFlow"
+    },
+    "source": "Fuente",
+    "observed_share": "{{share}} observado",
+    "provisional": "provisional",
+    "provisional_note": "Provisional: aún pueden sumarse flujos exportados más tarde.",
+    "flows": "Flujos",
+    "parts": "Partes",
+    "bases": {
+      "counted": "contado por el equipo",
+      "apportioned": "repartido entre intervalos",
+      "sampled": "escalado desde muestras"
+    },
+    "method_netflow": {
+      "netflow-exporter-count": "Octetos y paquetes que contó el exportador, de flujos dentro del intervalo.",
+      "netflow-sample-scaling": "Octetos y paquetes de flujos muestreados por el intervalo de muestreo de su datagrama.",
+      "netflow-uniform-apportioning": "Incluye partes de flujos que cruzan límites de intervalo, repartidas en proporción al tiempo."
+    },
+    "attribution_label": "Atribución",
+    "attribution": {
+      "sflow-agent-address": "por su dirección de agente (observada)",
+      "netflow-port-assignment": "por su puerto (inferida)",
+      "netflow-source-address": "por su dirección de origen (inferida)"
+    },
+    "chart_note_netflow": "Líneas: bytes NetFlow por intervalo. Los intervalos sombreados son provisionales.",
+    "top_source": "{{title}} ({{source}})",
+    "port": "Puerto",
+    "lost_flows": "Flujos perdidos",
+    "clock_offset": "Desfase del reloj",
+    "clock_offset_value": "{{seconds}} s",
+    "assignments": "Asignación de puertos NetFlow",
+    "assignment_address": "Dirección asignada",
+    "assignment_state": "Estado",
+    "assignment_states": {
+      "resolved": "resuelta",
+      "unknown": "ningún equipo tiene esta dirección",
+      "ambiguous": "dirección de dos equipos",
+      "out_of_scope": "equipo fuera del ámbito"
+    },
+    "mismatch": "sFlow de otro equipo",
+    "drops_per_port": "Descartes NetFlow por puerto"
   }
 }
