@@ -236,7 +236,7 @@ describe('traffic page with NetFlow', () => {
     expect(within(assignment).getByText('resolved')).toBeTruthy()
     expect(within(assignment).getByText('srx-01')).toBeTruthy()
     expect(within(status).getByTestId('port-drop-2056-unknown_exporter').textContent).toContain(
-      'exporter not identified (port not assigned)',
+      'exporter not identified (port not assigned, or no device holds its address)',
     )
   })
 

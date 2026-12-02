@@ -20,6 +20,13 @@ configured UDP port (a free one); stopping it leaves health at 200; after the
 lab discovery, the synthetic sFlow of ``lab-sflow`` gives interface usage of
 ``lab-sw-01``, the pattern's top sender first, and accepted datagrams.
 
+add-netflow-v5-input (task 10.1): ``sflow`` also publishes its NetFlow port (a
+free one); the synthetic NetFlow of ``lab-netflow`` gives NetFlow interface
+usage of ``srx-01`` with counted parts marked observed, attributed by the
+assigned NetFlow port and, for the probe stream sent to the sFlow port, by its
+source address; the port assignment resolves to ``srx-01``, the withheld
+datagrams show as lost flows, and the sFlow of ``lab-sw-01`` is still there.
+
 Usage: python scripts/stack_test.py
 """
 
@@ -89,6 +96,10 @@ SFLOW_INTERFACE = 524  # every sampled frame enters lab-sw-01 here
 SFLOW_TOP_SENDER = "192.0.2.10"
 SFLOW_INTERVALS = 2
 SFLOW_SECONDS = 420
+# Synthetic NetFlow v5 of the lab (add-netflow-v5-input D13, lab/manifest.yaml).
+LAB_SRX = "10.99.0.13"
+NETFLOW_INTERFACE = 509  # every flow enters srx-01 here
+NETFLOW_SECONDS = 480
 
 
 class StackTestError(Exception):
@@ -106,11 +117,14 @@ def step(message: str) -> None:
 
 
 class Stack:
-    def __init__(self, project: str, env_file: Path, port: int, sflow_port: int = 0) -> None:
+    def __init__(
+        self, project: str, env_file: Path, port: int, sflow_port: int = 0, netflow_port: int = 0
+    ) -> None:
         self.project = project
         self.env_file = env_file
         self.port = port
         self.sflow_port = sflow_port
+        self.netflow_port = netflow_port
         self.base_url = f"http://127.0.0.1:{port}"
         self.cookie: str | None = None  # the session token, kept as a browser would
         self.health_url = f"{self.base_url}/api/health"
@@ -315,6 +329,7 @@ def run_checks(stack: Stack) -> None:
     check(stack.health() == (200, HEALTH_OK), f"GET {stack.health_url} is 200 ok")
 
     check(by_name.get("lab-sflow", {}).get("State") == "running", "lab-sflow is running")
+    check(by_name.get("lab-netflow", {}).get("State") == "running", "lab-netflow is running")
 
     step("only web publishes a TCP port and sflow its UDP port; containers are not root")
     for name, svc in by_name.items():
@@ -325,9 +340,11 @@ def run_checks(stack: Stack) -> None:
         if name == "web":
             check(published == [(stack.port, "tcp")], "web on the test port")
         elif name == "sflow":
+            expected = sorted([(stack.sflow_port, "udp"), (stack.netflow_port, "udp")])
             check(
-                published == [(stack.sflow_port, "udp")],
-                f"sflow publishes only UDP {stack.sflow_port} (found {published})",
+                published == expected,
+                f"sflow publishes only UDP {stack.sflow_port} and {stack.netflow_port}"
+                f" (found {published})",
             )
         else:
             check(not published, f"{name} publishes no host port")
@@ -521,6 +538,7 @@ def authenticated_lab_discovery(stack: Stack) -> None:
     lab_topology(stack, device_ids)
     lab_polling(stack, device_ids)
     lab_traffic(stack, device_ids)
+    lab_netflow(stack, device_ids)
 
     step("logout")
     old = stack.cookie
@@ -743,11 +761,85 @@ def lab_traffic(stack: Stack, device_ids: dict[str, int]) -> None:
     )
 
 
+def netflow_summary(usage: dict, status: dict, device_id: int, netflow_port: int) -> dict:
+    """What the stack test checks of the NetFlow of one device (add-netflow-v5-input)."""
+    device = next(
+        (d for d in usage.get("devices", [])
+         if d.get("device_id") == device_id and d.get("source") == "netflow"),
+        {},
+    )  # fmt: skip
+    item = next(
+        (i for i in device.get("interfaces", []) if i.get("if_index") == NETFLOW_INTERFACE), {}
+    )
+    parts = [p for i in item.get("intervals", []) for p in (i.get("in") or {}).get("parts", [])]
+    accepted = [
+        a for a in status.get("accepted", [])
+        if a.get("device_id") == device_id and a.get("source") == "netflow"
+    ]  # fmt: skip
+    assignment = next(
+        (a for a in status.get("assignments", []) if a.get("port") == netflow_port), {}
+    )
+    return {
+        "intervals": len(item.get("intervals", [])),
+        "counted_observed": any(
+            p.get("basis") == "counted" and p.get("origin") == "observed" for p in parts
+        ),
+        "attribution": sorted((device.get("attribution") or {}).get("methods", [])),
+        "methods_by_port": sorted(
+            {(a.get("listen_port"), a.get("attribution", {}).get("method")) for a in accepted}
+        ),
+        "lost_flows": sum(a.get("lost_flows", 0) for a in accepted),
+        "assignment": (assignment.get("state"), assignment.get("device_id")),
+    }
+
+
+def lab_netflow(stack: Stack, device_ids: dict[str, int]) -> None:
+    """add-netflow-v5-input 10.1: the synthetic NetFlow of the lab through the web port."""
+    step("synthetic NetFlow v5 of the lab")
+    srx = device_ids[LAB_SRX]
+    sw1 = device_ids[LAB_SW1]
+    started = time.monotonic()
+    summary: dict = {}
+    while time.monotonic() - started < NETFLOW_SECONDS:
+        query = traffic_range()
+        _, usage = stack.api("GET", f"/api/traffic/interfaces?{query}")
+        _, status = stack.api("GET", f"/api/traffic/status?{query}")
+        summary = netflow_summary(usage, status, srx, stack.netflow_port)
+        if (
+            summary["intervals"] >= 2
+            and summary["lost_flows"] > 0
+            and len(summary["attribution"]) == 2
+        ):
+            break
+        time.sleep(10)
+    took = time.monotonic() - started
+    print(f"    lab NetFlow after {took:.0f} s: {summary}", flush=True)
+    check(summary.get("intervals", 0) >= 2, "two NetFlow intervals of srx-01")
+    check(summary["counted_observed"], "srx-01: counted NetFlow parts marked observed")
+    check(
+        summary["attribution"] == ["netflow-port-assignment", "netflow-source-address"],
+        "srx-01 attributed by its NetFlow port and, on the sFlow port, by its source address",
+    )
+    check(
+        (stack.netflow_port, "netflow-port-assignment") in summary["methods_by_port"]
+        and (stack.sflow_port, "netflow-source-address") in summary["methods_by_port"],
+        "attribution per listen port",
+    )
+    check(summary["assignment"] == ("resolved", srx), "the NetFlow port resolves to srx-01")
+    check(summary["lost_flows"] > 0, "the withheld datagrams show as lost flows")
+    _, usage = stack.api("GET", f"/api/traffic/interfaces?{traffic_range()}")
+    still = [d for d in usage.get("devices", []) if d.get("device_id") == sw1]
+    check(any(d.get("source") == "sflow" for d in still), "the sFlow of lab-sw-01 is still there")
+
+
 def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args(argv)
 
     port = free_port()
     sflow_port = free_port(socket.SOCK_DGRAM)
+    netflow_port = free_port(socket.SOCK_DGRAM)
+    while netflow_port == sflow_port:
+        netflow_port = free_port(socket.SOCK_DGRAM)
     project = f"netscanner-stacktest-{secrets.token_hex(4)}"
     with tempfile.TemporaryDirectory(prefix="netscanner-stack-") as tmp:
         env_file = Path(tmp) / "stack.env"
@@ -760,6 +852,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"NETSCANNER_DB_NAME={DB_NAME}",
                     f"NETSCANNER_WEB_BIND=127.0.0.1:{port}",
                     f"NETSCANNER_SFLOW_PORTS={sflow_port}",
+                    f"NETSCANNER_NETFLOW_PORTS={netflow_port}",
                     "NETSCANNER_SFLOW_BIND_ADDRESS=127.0.0.1",
                     "NETSCANNER_COLLECTOR_CHECK_INTERVAL=2",
                 ]
@@ -768,9 +861,10 @@ def main(argv: list[str] | None = None) -> int:
             encoding="utf-8",
             newline="\n",
         )
-        stack = Stack(project, env_file, port, sflow_port)
+        stack = Stack(project, env_file, port, sflow_port, netflow_port)
         print(
-            f"stack test: project {project}, web port {port}, sFlow UDP port {sflow_port}",
+            f"stack test: project {project}, web port {port}, sFlow UDP port {sflow_port},"
+            f" NetFlow UDP port {netflow_port}",
             flush=True,
         )
         try:

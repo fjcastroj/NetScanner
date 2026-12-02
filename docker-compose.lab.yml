@@ -78,7 +78,7 @@ services:
   # Synthetic NetFlow v5 (add-netflow-v5-input D13), from the same image: it shares
   # lab-srx-01's network namespace, so its datagrams leave from 10.99.0.13. The
   # main stream goes to the NetFlow port, assigned to 10.99.0.13; a probe stream
-  # to the sFlow port, attributed by its source address; one datagram in five is
+  # to the sFlow port, attributed by its source address; one datagram in three is
   # withheld, to show lost flows.
   lab-netflow:
     build: ./lab/sflow
@@ -89,7 +89,7 @@ services:
       NETFLOW_GEN_TARGET: "sflow:${NETSCANNER_NETFLOW_PORTS:-2055}"
       NETFLOW_GEN_SECOND_TARGET: "sflow:${NETSCANNER_SFLOW_PORTS:-6343}"
       NETFLOW_GEN_INTERVAL: "60"
-      NETFLOW_GEN_DROP_EVERY: "5"
+      NETFLOW_GEN_DROP_EVERY: "3"
     depends_on:
       lab-srx-01:
         condition: service_started

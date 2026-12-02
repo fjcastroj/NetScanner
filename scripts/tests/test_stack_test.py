@@ -145,3 +145,45 @@ def test_traffic_range_has_both_bounds_with_a_time_zone() -> None:
 
     query = parse_qs(stack_test.traffic_range())
     assert all(value[0].endswith("+00:00") for value in (query["from"], query["to"]))
+
+
+def test_netflow_summary() -> None:
+    usage = {
+        "devices": [
+            {"device_id": 4, "source": "sflow", "interfaces": []},
+            {
+                "device_id": 4,
+                "source": "netflow",
+                "attribution": {"methods": ["netflow-source-address", "netflow-port-assignment"]},
+                "interfaces": [
+                    {
+                        "if_index": 509,
+                        "intervals": [
+                            {"in": {"parts": [{"basis": "counted", "origin": "observed"}]}},
+                            {"in": {"parts": [{"basis": "apportioned", "origin": "inferred"}]}},
+                        ],
+                    }
+                ],
+            },
+        ]
+    }
+    status = {
+        "accepted": [
+            {"device_id": 4, "source": "netflow", "listen_port": 40000, "lost_flows": 30,
+             "attribution": {"method": "netflow-port-assignment"}},
+            {"device_id": 4, "source": "netflow", "listen_port": 40001, "lost_flows": 0,
+             "attribution": {"method": "netflow-source-address"}},
+            {"device_id": 2, "source": "sflow", "lost_flows": 0},
+        ],
+        "assignments": [{"port": 40000, "state": "resolved", "device_id": 4}],
+    }  # fmt: skip
+    assert stack_test.netflow_summary(usage, status, 4, 40000) == {
+        "intervals": 2,
+        "counted_observed": True,
+        "attribution": ["netflow-port-assignment", "netflow-source-address"],
+        "methods_by_port": [(40000, "netflow-port-assignment"), (40001, "netflow-source-address")],
+        "lost_flows": 30,
+        "assignment": ("resolved", 4),
+    }
+    empty = stack_test.netflow_summary({}, {}, 4, 40000)
+    assert empty["intervals"] == 0 and empty["assignment"] == (None, None)

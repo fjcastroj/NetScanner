@@ -571,7 +571,7 @@
       "ambiguous_agent": "dirección de agente de dos equipos",
       "out_of_scope": "equipo fuera del ámbito",
       "store_unavailable": "intervalos perdidos con la base de datos no disponible",
-      "unknown_exporter": "exportador no identificado (puerto sin asignar)"
+      "unknown_exporter": "exportador no identificado (puerto sin asignar o dirección de ningún equipo)"
     },
     "other_protocol": "de ellos, {{protocol}}",
     "sources": {

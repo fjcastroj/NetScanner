@@ -124,7 +124,7 @@
 
 ## 10. Stack test, docs and final checks
 
-- [ ] 10.1 Extend `scripts/stack_test.py` and its tests:
+- [x] 10.1 Extend `scripts/stack_test.py` and its tests:
   - NetFlow usage of `srx-01`, with counted parts observed;
   - attribution by port on 2055 and by source on the sFlow port;
   - the generator's lost flows in the status;
@@ -132,7 +132,7 @@
   - sFlow of `lab-sw-01` still present.
 
   Back up and restore the image tags around it
-- [ ] 10.2 Update the README:
+- [x] 10.2 Update the README:
   - NetFlow setup with real devices: `.env` with `NETSCANNER_NETFLOW_PORTS` and `NETSCANNER_NETFLOW_EXPORTERS`, one port per exporter, a bind address that is the machine's network IP, the Windows firewall rule per exporter address and port, the source-address option and why it does not work behind Docker Desktop, and the recommended active timeout of 60 s;
   - a migration note: a port of `NETSCANNER_SFLOW_PORTS` that receives NetFlow moves to `NETSCANNER_NETFLOW_PORTS`, with `NETSCANNER_NETFLOW_EXPORTERS` added. Left in both settings, the services refuse to start; left only in the sFlow setting, NetFlow is dropped as `unknown_exporter`;
   - how to read the receiver status;
@@ -140,4 +140,4 @@
   - the security note.
 
   Also update `docs/architecture.md`, a CHANGELOG entry that states the table rename, and `openspec/config.yaml` project context (NetFlow v5 decided; v9 and IPFIX the next step)
-- [ ] 10.3 Run the full backend suite as in CI (non-root, new virtual environment and uv cache, `uv sync --locked`, the lab tools step), the scripts tests, the frontend (lint, tests, types, build) in Linux, the stack test with its own project and ports, the hooks, the confidentiality and header checks, and `npx @fission-ai/openspec@1.5.0 validate --all --strict`. Report each real exit code
+- [x] 10.3 Run the full backend suite as in CI (non-root, new virtual environment and uv cache, `uv sync --locked`, the lab tools step), the scripts tests, the frontend (lint, tests, types, build) in Linux, the stack test with its own project and ports, the hooks, the confidentiality and header checks, and `npx @fission-ai/openspec@1.5.0 validate --all --strict`. Report each real exit code

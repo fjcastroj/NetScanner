@@ -571,7 +571,7 @@
       "ambiguous_agent": "agent address held by two devices",
       "out_of_scope": "device outside the scope",
       "store_unavailable": "intervals lost while the database was unavailable",
-      "unknown_exporter": "exporter not identified (port not assigned)"
+      "unknown_exporter": "exporter not identified (port not assigned, or no device holds its address)"
     },
     "other_protocol": "of them, {{protocol}}",
     "sources": {

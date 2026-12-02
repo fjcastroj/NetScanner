@@ -177,7 +177,7 @@ the probe is attributed to `srx-01` by its source address.
 
 The pattern is in `lab/manifest.yaml` under `generators`: flows that lie
 inside an interval (counted, observed), one flow per interval that crosses
-into the next one (apportioned, estimated), one datagram in five withheld
+into the next one (apportioned, estimated), one datagram in three withheld
 (lost flows), and a spike after 13 regular intervals. The active timeout is
 60 s in the lab, so an interval stops being provisional two minutes after it
 ends. The same module builds the decoder test datagrams and writes NetFlow

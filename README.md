@@ -319,11 +319,13 @@ only.
   Without it, only `http://localhost:<port>` and `http://127.0.0.1:<port>`
   are accepted. Behind such a proxy every client shares one login-attempt
   window, because the API sees the proxy's address.
-- **sFlow has no authentication.** The receiver accepts datagrams whose
-  agent address belongs to an inventoried device in scope, but any host
-  that reaches the port can write such an address. Keep the port on
-  loopback until devices send to it, then allow only their addresses in the
-  host firewall ([setting up with real devices](#setting-up-with-real-devices)).
+- **sFlow and NetFlow have no authentication.** The receiver accepts sFlow
+  datagrams whose agent address belongs to an inventoried device in scope,
+  and NetFlow datagrams on a port assigned to such a device, but any host
+  that reaches the port can write such an address or send to that port. Keep
+  the ports on loopback until devices send to them, then allow only each
+  device's address to its own port in the host firewall
+  ([setting up with real devices](#setting-up-with-real-devices)).
 - **Lab mode has ended.** Until administrator authentication existed, the
   API had no login, so NetScanner ran in *lab mode*: it accepted only the lab
   range 10.99.0.0/24 and loopback as allowed ranges, and every screen showed a
@@ -391,8 +393,14 @@ above zero for `lab-sw-01` and an inferred, unreliable rate without
 that `sflow` publishes only that port and that stopping it leaves health at
 200, and after the discovery reads the synthetic sFlow of `lab-sflow`: the
 inbound estimate of `lab-sw-01`, an observed counter-sample rate, the top
-sender of the pattern and the datagrams accepted from its agent. Then it logs
-out and checks the routes answer 401 again. It removes everything at the end:
+sender of the pattern and the datagrams accepted from its agent. With a free
+UDP port for NetFlow too, it checks that `sflow` publishes both ports and reads
+the synthetic NetFlow of `lab-netflow`: the NetFlow usage of `srx-01` with
+counted parts marked observed, its attribution by the assigned port and, for
+the probe stream on the sFlow port, by its source address, the assignment
+resolved to `srx-01`, the lost flows of the withheld datagrams, and the sFlow
+of `lab-sw-01` still there. Then it logs out and checks the routes answer 401
+again. It removes everything at the end:
 
 ```sh
 python scripts/stack_test.py
