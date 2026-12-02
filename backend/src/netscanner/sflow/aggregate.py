@@ -75,7 +75,7 @@ class Aggregator(FlowAggregator):
         self.sequences: dict[tuple[Address, int], int] = {}
 
     @property
-    def agents(self) -> dict[tuple[int, Address], ReceptionInterval]:
+    def agents(self) -> dict[tuple[int, str, Address, int | None], ReceptionInterval]:
         """The receptions of the current interval, one per agent of a device."""
         return self.receptions
 

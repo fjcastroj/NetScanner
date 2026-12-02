@@ -190,7 +190,10 @@ def test_protocol_key(kwargs: dict[str, object], key: str | None) -> None:
         {"rate": 0},
         {"packets": 0},
         {"bytes": -1},
-        {"basis": "apportioned"},
+        {"basis": "measured"},
+        {"basis": "counted", "rate": None, "variance": 1.0},
+        {"variance": -1.0},
+        {"packets": 0, "apportioned": False},
     ],
 )
 def test_invalid_records(kwargs: dict[str, object]) -> None:
@@ -259,3 +262,17 @@ def test_without_a_traffic_interval_every_part_is_the_reception_s() -> None:
     out = close([record(), record(basis="counted", rate=None)])
     assert {i.interval_start for i in out.interfaces} == {out.reception.interval_start}
     assert {t.interval_start for t in out.tops} == {out.reception.interval_start}
+
+
+def test_apportioned_parts() -> None:
+    # A part of a counted flow may hold no packet after an integer split.
+    part = record(basis="apportioned", rate=None, bytes=10, packets=0)
+    # A part of a sampled flow keeps its basis, carries its own variance and the flag.
+    sampled = record(bytes=1500, packets=1, rate=100, variance=12.5, apportioned=True)
+    out = close([part, sampled])
+    by_basis = {i.basis: i for i in out.interfaces if i.if_index == 7}
+    assert by_basis["apportioned"].inbound.bytes == 10
+    assert by_basis["apportioned"].inbound.flows == 1
+    assert by_basis["sampled"].inbound.variance == 12.5
+    assert by_basis["sampled"].inbound.apportioned
+    assert [i.basis for i in out.interfaces] == ["sampled", "sampled", "apportioned", "apportioned"]

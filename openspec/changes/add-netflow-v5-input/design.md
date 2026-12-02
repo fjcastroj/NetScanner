@@ -124,8 +124,8 @@ Drop reasons gain `unknown_exporter`, and the per-protocol drop row is used for 
 | per-device rate | `rate_limited` | `rate_limited`, the same `NETSCANNER_SFLOW_MAX_RATE_PER_AGENT` per exporter device |
 | decoding | `malformed` | `malformed` |
 
-- `flow_drops` records the protocol label for every reason, not only for `other_protocol`.
-- It also records the listen port. The port is a setting, not network data, and it tells the operator which port receives datagrams nobody claims.
+- `flow_drops` records the protocol label of NetFlow drops (`netflow/5`) as well as of `other_protocol` drops. sFlow drops keep `''`, as before, so that no sFlow value changes; the database allows, per reason, only the protocols that reason can have.
+- NetFlow drops also record the listen port. The port is a setting, not network data, and it tells the operator which port receives datagrams nobody claims. sFlow drops record no port (implementation note, group 2).
 - It never records an address or a byte.
 
 ### D5. Exporter attribution — Decision (Inferred)
@@ -421,8 +421,8 @@ What a later change needs on top of this model:
   - `sflow_receptions` → `flow_receptions`. `agent_address` becomes `exporter_address`. New columns: `protocol` (`sflow/5`, `netflow/5`), `listen_port`, `attribution_method`, `attribution_origin`, `attribution_evidence` (JSONB, validated), `flows`, `lost_flows`, `out_of_order`, `exporter_restarts`, `clock_offset_ms` and `assignment_mismatch`.
   - The unique key becomes (device, protocol, exporter address, listen port, interval).
   - Existing rows get `sflow/5`, `sflow-agent-address`, `observed` and a null port.
-  - `sflow_drops` → `flow_drops`, with `listen_port`. The protocol label is allowed for every reason.
-  - Aggregates gain `interval_start` (traffic interval), `basis` and `flows`, with checks on (basis, origin, method). The unique keys include them. Existing rows get `sampled` and their reception's interval.
+  - `sflow_drops` → `flow_drops`, with `listen_port` (NetFlow drops only). The protocol allowed depends on the reason (D4).
+  - Aggregates gain `interval_start` (traffic interval), `basis`, `flows` and `apportioned` (a sampled row holding parts of flows spread over intervals), with checks on (basis, origin, method). The unique keys include them, with NULLs not distinct. `interval_start` is NULL when the traffic interval is the reception's own, which is always the case for sFlow; reading uses the reception's interval then. Existing rows get `sampled` and NULL, so the migration rewrites no data (implementation note, group 2).
   - `sflow_counter_samples` is unchanged.
   - Downgrade is possible only while there are no NetFlow rows; it refuses otherwise and says so.
 - **Registry and `docs/provenance.md`:** the new methods `netflow-sample-scaling`, `netflow-exporter-count` (observed), `netflow-uniform-apportioning`, `netflow-mean-deviation`, `netflow-port-assignment` and `netflow-source-address`, and the attribution method `sflow-agent-address`.

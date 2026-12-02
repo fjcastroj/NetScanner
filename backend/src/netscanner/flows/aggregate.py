@@ -24,13 +24,16 @@ Pure code: the caller gives the time and decides what is accepted.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from netscanner.flows.model import BASES, Address, Basis, FlowRecord, protocol_key
-from netscanner.store.models import OTHER_KEY, SFLOW_DIMENSIONS
+from netscanner.store.models import OTHER_KEY, SFLOW_ATTRIBUTION, SFLOW_DIMENSIONS
 from netscanner.store.traffic import (
     CounterRecord,
+    DropKey,
     Estimate,
     InterfaceAggregate,
     IntervalRecord,
@@ -55,9 +58,10 @@ class Sum:
     variance: int | float = 0
     min_rate: int = 0
     max_rate: int = 0
+    apportioned: bool = False
 
     def add(self, record: FlowRecord) -> None:
-        if record.basis == "counted":
+        if record.basis != "sampled":
             self.bytes += record.bytes
             self.frames += record.packets
             self.flows += 1
@@ -67,9 +71,13 @@ class Sum:
         self.bytes += record.bytes * rate
         self.frames += record.packets * rate
         self.samples += record.packets
-        term = rate * (rate - 1) * record.bytes * record.bytes
-        # Exact integers for one frame per record, as sFlow always gives.
-        self.variance += term if record.packets == 1 else term / record.packets
+        if record.variance is not None:
+            self.variance += record.variance
+        else:
+            term = rate * (rate - 1) * record.bytes * record.bytes
+            # Exact integers for one frame per record, as sFlow always gives.
+            self.variance += term if record.packets == 1 else term / record.packets
+        self.apportioned = self.apportioned or record.apportioned
         self.min_rate = rate if not self.min_rate else min(self.min_rate, rate)
         self.max_rate = max(self.max_rate, rate)
 
@@ -79,6 +87,7 @@ class Sum:
         self.samples += other.samples
         self.flows += other.flows
         self.variance += other.variance
+        self.apportioned = self.apportioned or other.apportioned
         if other.max_rate:
             self.min_rate = (
                 other.min_rate if not self.min_rate else min(self.min_rate, other.min_rate)
@@ -86,10 +95,13 @@ class Sum:
             self.max_rate = max(self.max_rate, other.max_rate)
 
     def used(self) -> bool:
-        return bool(self.samples or self.flows)
+        return bool(self.samples or self.flows or self.bytes)
 
     def estimate(self) -> Estimate:
-        return Estimate(self.bytes, self.frames, self.samples, float(self.variance), self.flows)
+        return Estimate(
+            self.bytes, self.frames, self.samples, float(self.variance), self.flows,
+            self.apportioned,
+        )  # fmt: skip
 
 
 @dataclass
@@ -133,6 +145,22 @@ class ReceptionInterval:
     key_limit: bool = False
     counters: dict[int, CounterRecord] = field(default_factory=dict)
     interval: datetime | None = None  # the reception's own interval, if known
+    # add-netflow-v5-input D5, D8, D10
+    protocol: str = "sflow/5"
+    listen_port: int | None = None
+    attribution_method: str = SFLOW_ATTRIBUTION
+    attribution_evidence: Mapping[str, Any] = field(default_factory=dict)
+    flows: int = 0
+    lost_flows: int = 0
+    out_of_order: int = 0
+    exporter_restarts: int = 0
+    clock_offset_ms: int | None = None
+    assignment_mismatch: int = 0
+
+    def clock_offset(self, offset_ms: int) -> None:
+        """Keep the largest absolute clock offset of the exporter (D8)."""
+        if self.clock_offset_ms is None or abs(offset_ms) > abs(self.clock_offset_ms):
+            self.clock_offset_ms = offset_ms
 
     def received(self, at: datetime, source: Address | None) -> None:
         self.datagrams += 1
@@ -208,6 +236,16 @@ class ReceptionInterval:
             sequence_gaps=self.sequence_gaps,
             skipped=dict(self.skipped),
             key_limit=self.key_limit,
+            protocol=self.protocol,
+            listen_port=self.listen_port,
+            attribution_method=self.attribution_method,
+            attribution_evidence=dict(self.attribution_evidence),
+            flows=self.flows,
+            lost_flows=self.lost_flows,
+            out_of_order=self.out_of_order,
+            exporter_restarts=self.exporter_restarts,
+            clock_offset_ms=self.clock_offset_ms,
+            assignment_mismatch=self.assignment_mismatch,
         )
         counters = tuple(c for _, c in sorted(self.counters.items()))
         return IntervalRecord(reception, tuple(interfaces), tuple(tops), counters)
@@ -290,18 +328,39 @@ class FlowAggregator:
         self.seconds = interval_seconds
         self.top_n = top_n
         self.start = interval_start(now, interval_seconds)
-        self.receptions: dict[tuple[int, Address], ReceptionInterval] = {}
-        self.drops: Counter[tuple[str, str]] = Counter()
+        self.receptions: dict[tuple[int, str, Address, int | None], ReceptionInterval] = {}
+        self.drops: Counter[DropKey] = Counter()
 
     def reception(
-        self, device_id: int, address: Address, received_at: datetime, source: Address | None
+        self,
+        device_id: int,
+        address: Address,
+        received_at: datetime,
+        source: Address | None,
+        *,
+        protocol: str = "sflow/5",
+        listen_port: int | None = None,
+        attribution_method: str = SFLOW_ATTRIBUTION,
+        attribution_evidence: Mapping[str, Any] | None = None,
     ) -> ReceptionInterval:
-        """The reception of a datagram just accepted, counted as received."""
-        key = (device_id, address)
+        """The reception of a datagram just accepted, counted as received.
+
+        One per device, protocol, exporter address and listen port (NetFlow);
+        sFlow receptions have no listen port.
+        """
+        key = (device_id, protocol, address, listen_port)
         found = self.receptions.get(key)
         if found is None:
             found = self.receptions[key] = ReceptionInterval(
-                device_id, address, received_at, received_at, interval=self.start
+                device_id,
+                address,
+                received_at,
+                received_at,
+                interval=self.start,
+                protocol=protocol,
+                listen_port=listen_port,
+                attribution_method=attribution_method,
+                attribution_evidence=dict(attribution_evidence or {}),
             )
         found.received(received_at, source)
         return found
@@ -319,5 +378,6 @@ class FlowAggregator:
         self.drops = Counter()
         return flushed
 
-    def drop(self, reason: str, protocol: str = "") -> None:
-        self.drops[(reason, protocol)] += 1
+    def drop(self, reason: str, protocol: str = "", port: int | None = None) -> None:
+        """Count a dropped datagram; NetFlow drops carry their listen port (D4)."""
+        self.drops[(reason, protocol) if port is None else (reason, protocol, port)] += 1

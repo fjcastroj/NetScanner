@@ -43,11 +43,11 @@ from .sflow_db import T0, make_device
 pytestmark = pytest.mark.db
 
 SFLOW_TABLES = {
-    "sflow_receptions",
+    "flow_receptions",
     "traffic_interface_aggregates",
     "traffic_top_aggregates",
     "sflow_counter_samples",
-    "sflow_drops",
+    "flow_drops",
 }
 
 
@@ -199,7 +199,7 @@ async def test_rows_without_a_reception_of_the_same_device_are_refused(
 @pytest.mark.parametrize(
     ("values", "constraint"),
     [
-        ({"origin": "observed"}, "always_inferred"),
+        ({"origin": "observed"}, "provenance"),
         ({"method": "counter-delta"}, "method"),
         ({"dimension": "vlan"}, "dimension"),
         ({"min_rate": 0}, "rates"),
@@ -262,7 +262,7 @@ async def test_drop_counts_add_up_and_carry_no_address(engine: AsyncEngine) -> N
         ).all()
     assert rows == [("other_protocol", "netflow/9", 1), ("unknown_agent", "", 5)]
     assert {c.name for c in sflow_drops.columns} == {
-        "id", "interval_start", "interval_seconds", "reason", "protocol", "count",
+        "id", "interval_start", "interval_seconds", "reason", "protocol", "listen_port", "count",
     }  # fmt: skip
 
 

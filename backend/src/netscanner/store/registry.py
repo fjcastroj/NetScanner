@@ -298,8 +298,79 @@ _SFLOW_METHODS = (
     ),
 )
 
+# NetFlow v5 and the attribution of pushed flow data (add-netflow-v5-input D5-D8, D11).
+_NETFLOW_METHODS = (
+    Method(
+        "netflow-sample-scaling",
+        Origin.INFERRED,
+        1,
+        "Bytes and frames that NetFlow v5 records of a sampled exporter stand for: each "
+        "record's octets and packets times the sampling interval of its own datagram header.",
+        "The header's interval is the one the exporter applied (hypothesis N1); random 1-in-N "
+        "sampling. V adds N(N-1) octets^2 / packets per record, every packet at the flow's mean "
+        "length, so V is underestimated when sizes vary within a flow; under deterministic "
+        "1-in-N sampling the random model is itself an approximation.",
+    ),
+    Method(
+        "netflow-exporter-count",
+        Origin.OBSERVED,
+        1,
+        "Octets and packets the exporter counted itself, for NetFlow v5 flows lying wholly "
+        "inside one interval, under a header that declares no sampling: a plain sum.",
+        "Holds only if the header's declaration of no sampling is true (hypothesis N1). NetFlow "
+        "v5 counts Layer 3 bytes (IP header and payload), not frames.",
+    ),
+    Method(
+        "netflow-uniform-apportioning",
+        Origin.INFERRED,
+        1,
+        "The part of a NetFlow v5 flow that crosses interval boundaries that falls in each "
+        "interval: its octets and packets times the share of its span inside the interval, the "
+        "parts adding up exactly to the flow.",
+        "A constant rate within the flow; flow times from sys_uptime are right (N4); later "
+        "parts of an interval may still arrive while it is provisional.",
+    ),
+    Method(
+        "netflow-mean-deviation",
+        Origin.INFERRED,
+        1,
+        "A key whose NetFlow bytes in a final interval exceed the factor times its mean over "
+        "the previous intervals in which it appeared, on the NetFlow series only.",
+        "The factor and baseline are hypotheses (S1, S2); the minimum samples apply to sampled "
+        "values only; provisional intervals are never evaluated.",
+    ),
+    Method(
+        "netflow-port-assignment",
+        Origin.INFERRED,
+        1,
+        "The device of a NetFlow v5 datagram: the inventory device holding the address that "
+        "NETSCANNER_NETFLOW_EXPORTERS assigns to the port the datagram arrived on.",
+        "Only that device sends to that port; nothing in a NetFlow v5 datagram names its "
+        "exporter, and NetFlow has no authentication.",
+    ),
+    Method(
+        "netflow-source-address",
+        Origin.INFERRED,
+        1,
+        "The device of a NetFlow v5 datagram on a port without assignment: the one in-scope "
+        "inventory device holding its UDP source address, never a gateway of the container.",
+        "The source address was not rewritten on its way (it is behind Docker Desktop); "
+        "NetFlow has no authentication.",
+    ),
+    Method(
+        "sflow-agent-address",
+        Origin.OBSERVED,
+        1,
+        "The device of an sFlow v5 datagram: the inventory device holding the agent address "
+        "the datagram carries, a field sFlow defines.",
+        "None beyond sFlow v5 and the inventory; sFlow has no authentication, so it keeps out "
+        "what is not ours, never an attacker.",
+    ),
+)
+
 METHODS: dict[str, Method] = {
-    m.name: m for m in (*_METHODS, *_RATE_METHODS, *_NEIGHBOR_METHODS, *_SFLOW_METHODS)
+    m.name: m
+    for m in (*_METHODS, *_RATE_METHODS, *_NEIGHBOR_METHODS, *_SFLOW_METHODS, *_NETFLOW_METHODS)
 }
 MATCH_METHODS = ("neighbor-chassis-id", "neighbor-management-address")
 IDENTITY_METHODS = frozenset({"chassis-id", "address"})

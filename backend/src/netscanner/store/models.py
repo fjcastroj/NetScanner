@@ -738,9 +738,10 @@ agent_restarts = Table(
 )
 
 
-# --- sFlow traffic analysis (add-sflow-analysis D6) --------------------------
+# --- Flow traffic analysis (add-sflow-analysis D6, add-netflow-v5-input D4-D8) --
 
 SFLOW_DIMENSIONS = ("sender", "receiver", "protocol")
+FLOW_PROTOCOLS = ("sflow/5", "netflow/5")
 SFLOW_DROP_REASONS = (
     "too_large",
     "rate_limited",
@@ -748,23 +749,62 @@ SFLOW_DROP_REASONS = (
     "other_protocol",
     "unknown_agent",
     "ambiguous_agent",
+    "unknown_exporter",
     "out_of_scope",
     "store_unavailable",
 )
 SFLOW_PROTOCOL_LABELS = ("sflow/4", "sflow/2", "netflow/5", "netflow/9", "ipfix/10", "unknown")
 SFLOW_ESTIMATE_METHOD = "sflow-sample-scaling"
+NETFLOW_SAMPLED_METHOD = "netflow-sample-scaling"
+NETFLOW_COUNTED_METHOD = "netflow-exporter-count"
+NETFLOW_APPORTIONED_METHOD = "netflow-uniform-apportioning"
+SFLOW_ATTRIBUTION = "sflow-agent-address"
+NETFLOW_ATTRIBUTIONS = ("netflow-port-assignment", "netflow-source-address")
+FLOW_BASES = ("sampled", "counted", "apportioned")
+# The origin and method of each (protocol, basis) of a stored value (add-netflow-v5-input D7).
+FLOW_VALUE_METHODS: dict[tuple[str, str], tuple[str, str]] = {
+    ("sflow/5", "sampled"): ("inferred", SFLOW_ESTIMATE_METHOD),
+    ("netflow/5", "sampled"): ("inferred", NETFLOW_SAMPLED_METHOD),
+    ("netflow/5", "counted"): ("observed", NETFLOW_COUNTED_METHOD),
+    ("netflow/5", "apportioned"): ("inferred", NETFLOW_APPORTIONED_METHOD),
+}
+FLOW_VALUE_METHOD_NAMES = (
+    SFLOW_ESTIMATE_METHOD,
+    NETFLOW_SAMPLED_METHOD,
+    NETFLOW_COUNTED_METHOD,
+    NETFLOW_APPORTIONED_METHOD,
+)
+# The protocol a drop may carry, per reason (add-netflow-v5-input D4): sFlow drops
+# keep '' as before; NetFlow drops name netflow/5.
+_DROP_PROTOCOLS: dict[str, tuple[str, ...]] = {
+    "other_protocol": SFLOW_PROTOCOL_LABELS,
+    "unknown_agent": ("",),
+    "ambiguous_agent": ("",),
+    "unknown_exporter": ("netflow/5",),
+    "out_of_scope": ("", "netflow/5"),
+    "malformed": ("", "netflow/5"),
+    "rate_limited": ("", "netflow/5"),
+    "too_large": ("",),
+    "store_unavailable": ("",),
+}
 OTHER_KEY = "other"
 KEY_LENGTH = 64
 
-# The source of sFlow data (data-provenance delta): one row per agent of a
-# device and interval. The UDP source address is the last one seen and is
-# unreliable (D3): port publishing may rewrite it; it never identifies anything.
-sflow_receptions = Table(
-    "sflow_receptions",
+# The source of flow data (data-provenance delta): one row per device,
+# protocol, exporter address, listen port and interval. For sFlow the exporter
+# address is the agent address of the datagram and the attribution is observed,
+# with no listen port; for NetFlow it is the address the device was attributed
+# by, and the attribution is inferred, with its port and evidence
+# (add-netflow-v5-input D5). The UDP source address is the last one seen and is
+# unreliable (add-sflow-analysis D3).
+flow_receptions = Table(
+    "flow_receptions",
     metadata,
     _id(),
     Column("device_id", BigInteger, ForeignKey("devices.id"), nullable=False),
-    Column("agent_address", INET, nullable=False),
+    Column("protocol", String(16), nullable=False),
+    Column("exporter_address", INET, nullable=False),
+    Column("listen_port", Integer),
     Column("source_address", INET),
     _ts("interval_start", nullable=False),
     Column("interval_seconds", Integer, nullable=False),
@@ -774,27 +814,60 @@ sflow_receptions = Table(
     _ts("first_received_at", nullable=False),
     _ts("last_received_at", nullable=False),
     Column("key_limit", Boolean, nullable=False, server_default=text("false")),
+    Column("attribution_method", String(32), nullable=False),
+    Column("attribution_origin", String(16), nullable=False),
+    Column("attribution_evidence", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("flows", BigInteger, nullable=False, server_default=text("0")),
+    Column("lost_flows", BigInteger, nullable=False, server_default=text("0")),
+    Column("out_of_order", BigInteger, nullable=False, server_default=text("0")),
+    Column("exporter_restarts", BigInteger, nullable=False, server_default=text("0")),
+    Column("clock_offset_ms", BigInteger),
+    Column("assignment_mismatch", BigInteger, nullable=False, server_default=text("0")),
     UniqueConstraint(
         "device_id",
-        "agent_address",
+        "protocol",
+        "exporter_address",
+        "listen_port",
         "interval_start",
-        name="uq_sflow_receptions_device_agent_interval",
+        name="uq_flow_receptions_reception_key",
+        postgresql_nulls_not_distinct=True,
     ),
-    UniqueConstraint("id", "device_id", name="uq_sflow_receptions_id_device_id"),
+    UniqueConstraint("id", "device_id", name="uq_flow_receptions_id_device_id"),
     CheckConstraint("interval_seconds BETWEEN 60 AND 3600", name="interval_seconds"),
-    CheckConstraint("datagrams >= 1 AND sequence_gaps >= 0", name="counts"),
+    CheckConstraint(
+        "datagrams >= 1 AND sequence_gaps >= 0 AND flows >= 0 AND lost_flows >= 0"
+        " AND out_of_order >= 0 AND exporter_restarts >= 0 AND assignment_mismatch >= 0",
+        name="counts",
+    ),
     CheckConstraint("last_received_at >= first_received_at", name="receive_order"),
+    CheckConstraint(_in("protocol", FLOW_PROTOCOLS), name="protocol"),
+    CheckConstraint(
+        f"(protocol = 'sflow/5' AND attribution_method = '{SFLOW_ATTRIBUTION}'"
+        " AND attribution_origin = 'observed' AND listen_port IS NULL)"
+        f" OR (protocol = 'netflow/5' AND {_in('attribution_method', NETFLOW_ATTRIBUTIONS)}"
+        " AND attribution_origin = 'inferred' AND listen_port IS NOT NULL"
+        " AND listen_port BETWEEN 1 AND 65535"
+        " AND attribution_evidence <> '{}'::jsonb)",
+        name="attribution",
+    ),
+    CheckConstraint(
+        "(protocol = 'netflow/5' AND sequence_gaps = 0 AND assignment_mismatch = 0)"
+        " OR (protocol = 'sflow/5' AND flows = 0 AND lost_flows = 0 AND out_of_order = 0"
+        " AND exporter_restarts = 0 AND clock_offset_ms IS NULL)",
+        name="protocol_counts",
+    ),
 )
 Index(
-    "ix_sflow_receptions_interval_start",
-    sflow_receptions.c.interval_start,
+    "ix_flow_receptions_interval_start",
+    flow_receptions.c.interval_start,
 )
+sflow_receptions = flow_receptions  # its name before add-netflow-v5-input
 
 
 def _reception_fk(table: str) -> ForeignKeyConstraint:
     return ForeignKeyConstraint(
         ["reception_id", "device_id"],
-        ["sflow_receptions.id", "sflow_receptions.device_id"],
+        ["flow_receptions.id", "flow_receptions.device_id"],
         name=f"fk_{table}_reception",
         ondelete="CASCADE",
     )
@@ -805,75 +878,121 @@ def _estimate_checks(prefixes: tuple[str, ...]) -> list[CheckConstraint]:
     for p in prefixes:
         checks.append(
             CheckConstraint(
-                f"{p}bytes >= 0 AND {p}frames >= 0 AND {p}samples >= 0 AND {p}variance >= 0",
+                f"{p}bytes >= 0 AND {p}frames >= 0 AND {p}samples >= 0 AND {p}variance >= 0"
+                f" AND {p}flows >= 0",
                 name=f"{p or 'estimate_'}values",
             )
         )
     return checks
 
 
-# Estimates per interface of an agent and interval (D5). Evidence is built
-# when reading from the stored samples, rates, drops and variance.
+def _value_checks() -> list[CheckConstraint]:
+    """Each basis with its fixed origin and method (add-netflow-v5-input D7)."""
+    return [
+        CheckConstraint(_in("basis", FLOW_BASES), name="basis"),
+        CheckConstraint(_in("method", FLOW_VALUE_METHOD_NAMES), name="method"),
+        CheckConstraint(
+            "(basis = 'sampled' AND origin = 'inferred'"
+            f" AND method IN ('{SFLOW_ESTIMATE_METHOD}', '{NETFLOW_SAMPLED_METHOD}'))"
+            " OR (basis = 'counted' AND origin = 'observed'"
+            f" AND method = '{NETFLOW_COUNTED_METHOD}' AND NOT apportioned)"
+            " OR (basis = 'apportioned' AND origin = 'inferred'"
+            f" AND method = '{NETFLOW_APPORTIONED_METHOD}')",
+            name="provenance",
+        ),
+    ]
+
+
+def _rates_check(extra: str = "") -> CheckConstraint:
+    return CheckConstraint(
+        "((basis = 'sampled' AND min_rate >= 1 AND max_rate >= min_rate)"
+        " OR (basis <> 'sampled' AND min_rate = 0 AND max_rate = 0))" + extra,
+        name="rates",
+    )
+
+
+# Values per interface of a reception, traffic interval and basis (D5, D7, D8).
+# ``interval_start`` is the traffic interval when it is not the reception's own
+# (a late part of a NetFlow flow); NULL means the reception's interval. Evidence
+# is built when reading from the stored samples, flows, rates, drops and variance.
 traffic_interface_aggregates = Table(
     "traffic_interface_aggregates",
     metadata,
     _id(),
     Column("reception_id", BigInteger, nullable=False),
     Column("device_id", BigInteger, nullable=False),
+    _ts("interval_start"),
+    Column("basis", String(16), nullable=False, server_default=text("'sampled'")),
     Column("if_index", Integer, nullable=False),
     Column("interface_id", BigInteger),
     Column("in_bytes", BigInteger, nullable=False),
     Column("in_frames", BigInteger, nullable=False),
     Column("in_samples", Integer, nullable=False),
     Column("in_variance", Double, nullable=False),
+    Column("in_flows", BigInteger, nullable=False, server_default=text("0")),
     Column("out_bytes", BigInteger, nullable=False),
     Column("out_frames", BigInteger, nullable=False),
     Column("out_samples", Integer, nullable=False),
     Column("out_variance", Double, nullable=False),
+    Column("out_flows", BigInteger, nullable=False, server_default=text("0")),
     Column("min_rate", BigInteger, nullable=False),
     Column("max_rate", BigInteger, nullable=False),
     Column("drops", BigInteger, nullable=False, server_default=text("0")),
+    Column("apportioned", Boolean, nullable=False, server_default=text("false")),
     Column("origin", String(16), nullable=False),
     Column("method", String(64), nullable=False),
     _reception_fk("traffic_interface_aggregates"),
     _interface_fk("traffic_interface_aggregates", "interface_id"),
     UniqueConstraint(
-        "reception_id", "if_index", name="uq_traffic_interface_aggregates_reception_if_index"
+        "reception_id",
+        "interval_start",
+        "basis",
+        "if_index",
+        name="uq_traffic_interface_aggregates_reception_if_index",
+        postgresql_nulls_not_distinct=True,
     ),
     CheckConstraint(f"if_index BETWEEN 1 AND {IF_INDEX_MAX}", name="if_index"),
     *_estimate_checks(("in_", "out_")),
-    CheckConstraint("min_rate >= 1 AND max_rate >= min_rate AND drops >= 0", name="rates"),
-    CheckConstraint("origin = 'inferred'", name="always_inferred"),
-    CheckConstraint(f"method = '{SFLOW_ESTIMATE_METHOD}'", name="method"),
+    _rates_check(" AND drops >= 0"),
+    *_value_checks(),
 )
 
-# Top senders, receivers and protocols of an agent and interval; ``other``
-# holds the rest of the dimension (D8).
+# Top senders, receivers and protocols of a reception, traffic interval and
+# basis; ``other`` holds the rest of the dimension (D8).
 traffic_top_aggregates = Table(
     "traffic_top_aggregates",
     metadata,
     _id(),
     Column("reception_id", BigInteger, nullable=False),
     Column("device_id", BigInteger, nullable=False),
+    _ts("interval_start"),
+    Column("basis", String(16), nullable=False, server_default=text("'sampled'")),
     Column("dimension", String(16), nullable=False),
     Column("key", String(KEY_LENGTH), nullable=False),
     Column("bytes", BigInteger, nullable=False),
     Column("frames", BigInteger, nullable=False),
     Column("samples", Integer, nullable=False),
     Column("variance", Double, nullable=False),
+    Column("flows", BigInteger, nullable=False, server_default=text("0")),
     Column("min_rate", BigInteger, nullable=False),
     Column("max_rate", BigInteger, nullable=False),
+    Column("apportioned", Boolean, nullable=False, server_default=text("false")),
     Column("origin", String(16), nullable=False),
     Column("method", String(64), nullable=False),
     _reception_fk("traffic_top_aggregates"),
     UniqueConstraint(
-        "reception_id", "dimension", "key", name="uq_traffic_top_aggregates_reception_key"
+        "reception_id",
+        "interval_start",
+        "basis",
+        "dimension",
+        "key",
+        name="uq_traffic_top_aggregates_reception_key",
+        postgresql_nulls_not_distinct=True,
     ),
     CheckConstraint(_in("dimension", SFLOW_DIMENSIONS), name="dimension"),
     *_estimate_checks(("",)),
-    CheckConstraint("min_rate >= 1 AND max_rate >= min_rate", name="rates"),
-    CheckConstraint("origin = 'inferred'", name="always_inferred"),
-    CheckConstraint(f"method = '{SFLOW_ESTIMATE_METHOD}'", name="method"),
+    _rates_check(),
+    *_value_checks(),
 )
 
 # The last counter sample of each interface of an agent and interval (D7, D8):
@@ -925,30 +1044,45 @@ Index(
     sflow_counter_samples.c.received_at,
 )
 
-# Dropped datagrams per interval and reason, counts only: no address, no
-# device, no byte (D3). ``protocol`` is the label of ``other_protocol``
-# drops (D14) and empty for every other reason.
-sflow_drops = Table(
-    "sflow_drops",
+# Dropped datagrams per interval, reason, protocol and listen port, counts only:
+# no address, no device, no byte (add-sflow-analysis D3). ``protocol`` is the
+# label of ``other_protocol`` drops (D14), ``netflow/5`` for NetFlow drops and
+# '' for sFlow ones; ``listen_port`` is recorded for NetFlow drops
+# (add-netflow-v5-input D4).
+flow_drops = Table(
+    "flow_drops",
     metadata,
     _id(),
     _ts("interval_start", nullable=False),
     Column("interval_seconds", Integer, nullable=False),
     Column("reason", String(32), nullable=False),
     Column("protocol", String(16), nullable=False, server_default=text("''")),
+    Column("listen_port", Integer),
     Column("count", BigInteger, nullable=False),
     UniqueConstraint(
-        "interval_start", "reason", "protocol", name="uq_sflow_drops_interval_reason_protocol"
+        "interval_start",
+        "reason",
+        "protocol",
+        "listen_port",
+        name="uq_flow_drops_interval_reason_protocol",
+        postgresql_nulls_not_distinct=True,
     ),
     CheckConstraint(_in("reason", SFLOW_DROP_REASONS), name="reason"),
     CheckConstraint(
-        f"(reason = 'other_protocol' AND {_in('protocol', SFLOW_PROTOCOL_LABELS)})"
-        " OR (reason <> 'other_protocol' AND protocol = '')",
+        " OR ".join(
+            f"(reason = '{reason}' AND {_in('protocol', protocols)})"
+            for reason, protocols in _DROP_PROTOCOLS.items()
+        ),
         name="protocol",
+    ),
+    CheckConstraint(
+        "listen_port IS NULL OR (protocol = 'netflow/5' AND listen_port BETWEEN 1 AND 65535)",
+        name="listen_port",
     ),
     CheckConstraint("count >= 1", name="count"),
     CheckConstraint("interval_seconds BETWEEN 60 AND 3600", name="interval_seconds"),
 )
+sflow_drops = flow_drops  # its name before add-netflow-v5-input
 
 
 # --- ORM classes ------------------------------------------------------------

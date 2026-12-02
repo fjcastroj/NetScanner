@@ -326,11 +326,11 @@ async def test_run_device_reason_rules(engine: AsyncEngine, values: dict, constr
 
 AUTH_TABLES = {"admin_account", "sessions", "login_attempts"}
 SFLOW_TABLES = {
-    "sflow_receptions",
+    "flow_receptions",
     "traffic_interface_aggregates",
     "traffic_top_aggregates",
     "sflow_counter_samples",
-    "sflow_drops",
+    "flow_drops",
 }
 
 

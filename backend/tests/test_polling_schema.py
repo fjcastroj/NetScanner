@@ -39,11 +39,11 @@ T0 = datetime(2026, 11, 26, 9, 0, tzinfo=UTC)
 POLLING_TABLES = {"monitored_interfaces", "interface_samples", "agent_restarts"}
 # Going down to 0005 also undoes 0008 (add-sflow-analysis).
 SFLOW_TABLES = {
-    "sflow_receptions",
+    "flow_receptions",
     "traffic_interface_aggregates",
     "traffic_top_aggregates",
     "sflow_counter_samples",
-    "sflow_drops",
+    "flow_drops",
 }
 C32, C64 = 2**32 - 1, 2**64 - 1
 

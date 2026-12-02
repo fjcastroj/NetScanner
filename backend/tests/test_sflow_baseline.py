@@ -77,17 +77,78 @@ ADDED: frozenset[str] = frozenset(
         # task 1.3: the traffic interval of every part (the reception's own for sFlow)
         "aggregator[].records[].interfaces[].interval_start",
         "aggregator[].records[].tops[].interval_start",
+        # task 2.1, migration 0009: NetFlow fields of receptions, aggregates and drops
+        "aggregator[].records[].interfaces[].inbound.apportioned",
+        "aggregator[].records[].interfaces[].outbound.apportioned",
+        "aggregator[].records[].tops[].estimate.apportioned",
+        *(
+            f"aggregator[].records[].reception.{name}"
+            for name in (
+                "protocol",
+                "listen_port",
+                "attribution_method",
+                "attribution_evidence",
+                "flows",
+                "lost_flows",
+                "out_of_order",
+                "exporter_restarts",
+                "clock_offset_ms",
+                "assignment_mismatch",
+            )
+        ),
+        *(
+            f"stored.sflow_receptions[].{name}"
+            for name in (
+                "protocol",
+                "listen_port",
+                "attribution_method",
+                "attribution_origin",
+                "attribution_evidence",
+                "flows",
+                "lost_flows",
+                "out_of_order",
+                "exporter_restarts",
+                "clock_offset_ms",
+                "assignment_mismatch",
+            )
+        ),
+        *(
+            f"stored.{table}[].{name}"
+            for table in ("traffic_interface_aggregates", "traffic_top_aggregates")
+            for name in ("interval_start", "basis", "apportioned")
+        ),
+        "stored.traffic_interface_aggregates[].in_flows",
+        "stored.traffic_interface_aggregates[].out_flows",
+        "stored.traffic_top_aggregates[].flows",
+        "stored.sflow_drops[].listen_port",
     }
 )
-# What every added field holds for sFlow; RECEPTION_INTERVAL: that record's
-# own reception interval.
-RECEPTION_INTERVAL = object()
+# What every added field holds for sFlow. RECEPTION_INTERVAL: that record's own
+# reception interval (stored as NULL, which means the same).
+RECEPTION_INTERVAL = "<the reception's own interval>"
 ADDED_VALUES: dict[str, object] = {
     "basis": "sampled",
     "flows": 0,
+    "in_flows": 0,
+    "out_flows": 0,
     "interval_start": RECEPTION_INTERVAL,
+    "apportioned": False,
+    "protocol": "sflow/5",
+    "listen_port": None,
+    "attribution_method": "sflow-agent-address",
+    "attribution_origin": "observed",
+    "attribution_evidence": {},
+    "lost_flows": 0,
+    "out_of_order": 0,
+    "exporter_restarts": 0,
+    "clock_offset_ms": None,
+    "assignment_mismatch": 0,
 }
-RENAMED: dict[str, str] = {}
+# task 2.1, migration 0009: tables renamed, and their columns (new name: old name)
+RENAMED: dict[str, str] = {"sflow_receptions": "flow_receptions", "sflow_drops": "flow_drops"}
+RENAMED_COLUMNS: dict[str, dict[str, str]] = {
+    "sflow_receptions": {"exporter_address": "agent_address"}
+}
 
 
 # --- input ---------------------------------------------------------------------
@@ -192,7 +253,8 @@ async def stored_rows(engine: AsyncEngine, ids: Ids) -> dict[str, list[dict[str,
         for name in TABLES:
             table = models.metadata.tables[RENAMED.get(name, name)]
             rows = (await conn.execute(select(table).order_by(table.c.id))).mappings().all()
-            out[name] = [plain(dict(r), ids) for r in rows]
+            renamed = RENAMED_COLUMNS.get(name, {})
+            out[name] = [plain({renamed.get(k, k): v for k, v in r.items()}, ids) for r in rows]
     return out
 
 
@@ -306,15 +368,16 @@ async def test_sflow_results_equal_the_baseline(engine: AsyncEngine, settings: S
     expected = json.loads(BASELINE.read_text(encoding="utf-8"))
     found = sorted(set(differences(expected, result)))
     assert not found, "differences from the baseline:\n" + "\n".join(found)
-    assert added_values(result) <= set(ADDED_VALUES.items())
+    unexpected = [(k, v) for k, v in added_values(result) if ADDED_VALUES.get(k, ...) != v]
+    assert not unexpected, f"added fields with values sFlow never gives: {unexpected[:10]}"
 
 
 def added_values(
     value: Any, path: str = "", reception_interval: str | None = None
-) -> set[tuple[str, object]]:
+) -> list[tuple[str, object]]:
     """The (field, value) pairs found at the paths of ADDED; a value equal to the
     enclosing record's reception interval is reported as RECEPTION_INTERVAL."""
-    out: set[tuple[str, object]] = set()
+    out: list[tuple[str, object]] = []
     if isinstance(value, dict):
         reception = value.get("reception")
         if isinstance(reception, dict) and "interval_start" in reception:
@@ -323,12 +386,12 @@ def added_values(
             here = f"{path}.{key}" if path else key
             if here in ADDED:
                 same = key == "interval_start" and item == reception_interval
-                out.add((key, RECEPTION_INTERVAL if same else item))
+                out.append((key, RECEPTION_INTERVAL if same else item))
             else:
-                out |= added_values(item, here, reception_interval)
+                out += added_values(item, here, reception_interval)
     elif isinstance(value, list):
         for item in value:
-            out |= added_values(item, f"{path}[]", reception_interval)
+            out += added_values(item, f"{path}[]", reception_interval)
     return out
 
 
@@ -348,9 +411,9 @@ def test_the_comparison_names_every_difference() -> None:
 def test_added_values_are_checked() -> None:
     record = {"reception": {"interval_start": "t1"}, "interfaces": [{"interval_start": "t1"}]}
     good = {"aggregator": [{"records": [record]}]}
-    assert added_values(good) == {("interval_start", RECEPTION_INTERVAL)}
+    assert added_values(good) == [("interval_start", RECEPTION_INTERVAL)]
     bad = {"aggregator": [{"records": [{**record, "interfaces": [{"interval_start": "t0"}]}]}]}
-    assert added_values(bad) == {("interval_start", "t0")}
+    assert added_values(bad) == [("interval_start", "t0")]
 
 
 def test_the_baseline_holds_what_the_design_asks_for() -> None:

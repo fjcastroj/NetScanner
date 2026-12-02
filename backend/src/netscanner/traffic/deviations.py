@@ -28,9 +28,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from netscanner.store.models import (
     OTHER_KEY,
-    sflow_receptions,
     traffic_interface_aggregates,
     traffic_top_aggregates,
+)
+from netscanner.store.models import (
+    flow_receptions as sflow_receptions,
 )
 from netscanner.traffic.reading import device_names
 

@@ -26,10 +26,14 @@ from netscanner.store.models import (
     devices,
     interfaces,
     sflow_counter_samples,
-    sflow_drops,
-    sflow_receptions,
     traffic_interface_aggregates,
     traffic_top_aggregates,
+)
+from netscanner.store.models import (
+    flow_drops as sflow_drops,
+)
+from netscanner.store.models import (
+    flow_receptions as sflow_receptions,
 )
 from netscanner.traffic.estimates import Counter, Sum, counter_rates, estimate_view
 
@@ -65,8 +69,13 @@ async def device_names(conn: AsyncConnection, ids: set[int]) -> dict[int, str | 
 async def load_interface_rows(
     conn: AsyncConnection, since: datetime, until: datetime, device_id: int | None = None
 ) -> list[InterfaceRow]:
+    traffic_interval = func.coalesce(A.c.interval_start, R.c.interval_start)
     query = (
-        select(A, R.c.interval_start, R.c.interval_seconds)
+        select(
+            *(c for c in A.c if c.name != "interval_start"),
+            traffic_interval.label("interval_start"),
+            R.c.interval_seconds,
+        )
         .join(R, R.c.id == A.c.reception_id)
         .where(_in_range(since, until))
         .order_by(A.c.device_id, A.c.if_index, R.c.interval_start)
@@ -274,7 +283,7 @@ async def status(conn: AsyncConnection, since: datetime, until: datetime) -> dic
                 "interval_start": r["interval_start"],
                 "interval_seconds": r["interval_seconds"],
                 "device_id": r["device_id"],
-                "agent_address": str(r["agent_address"]),
+                "agent_address": str(r["exporter_address"]),
                 "datagrams": r["datagrams"],
                 "sequence_gaps": r["sequence_gaps"],
                 "skipped": r["skipped"],

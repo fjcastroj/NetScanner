@@ -2,13 +2,16 @@
 # Copyright 2026 Francisco Javier Castro Jiménez
 # Developed as part of the Final Degree Project (TFE), Bachelor's Degree in
 # Computer Engineering, Universidad Internacional de La Rioja (UNIR).
-"""Storage of sFlow data (add-sflow-analysis D6, data-provenance delta).
+"""Storage of flow data (add-sflow-analysis D6, add-netflow-v5-input D4-D8).
 
 Every aggregate and counter sample is written with its reception record, the
-source of sFlow data, in the same transaction: the composite foreign key
-``(reception_id, device_id)`` refuses a row without a reception of the same
-device. Dropped datagrams are counted per interval and reason only. Nothing
-here stores a packet header, a MAC address or a datagram byte.
+source of sFlow and NetFlow data, in the same transaction: the composite
+foreign key ``(reception_id, device_id)`` refuses a row without a reception of
+the same device. A NetFlow reception carries its inferred attribution and
+its evidence, or it is refused. Each aggregate row has one basis, whose origin
+and method follow from the protocol (``FLOW_VALUE_METHODS``). Dropped
+datagrams are counted per interval, reason, protocol and listen port only.
+Nothing here stores a packet header, a MAC address or a datagram byte.
 """
 
 from __future__ import annotations
@@ -17,22 +20,25 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from ipaddress import IPv4Address, IPv6Address
-from typing import Any
+from typing import Any, Literal
 
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import and_, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from netscanner.store.models import (
+    FLOW_VALUE_METHODS,
+    NETFLOW_ATTRIBUTIONS,
     OTHER_KEY,
+    SFLOW_ATTRIBUTION,
     SFLOW_DIMENSIONS,
-    SFLOW_ESTIMATE_METHOD,
     device_addresses,
     devices,
+    flow_drops,
+    flow_receptions,
     interfaces,
     sflow_counter_samples,
-    sflow_drops,
-    sflow_receptions,
     snmp_queries,
     traffic_interface_aggregates,
     traffic_top_aggregates,
@@ -40,6 +46,9 @@ from netscanner.store.models import (
 
 type Address = IPv4Address | IPv6Address
 PROTOCOL = "sFlow v5"
+PROTOCOL_NAMES = {"sflow/5": "sFlow v5", "netflow/5": "NetFlow v5"}
+# (reason, protocol) as sFlow has always counted it, or with the listen port.
+type DropKey = tuple[str, str] | tuple[str, str, int]
 
 
 @dataclass(frozen=True)
@@ -51,6 +60,7 @@ class Estimate:
     samples: int = 0
     variance: float = 0.0
     flows: int = 0  # counted records (add-netflow-v5-input D7); 0 for sampled ones
+    apportioned: bool = False  # holds parts of sampled flows spread over intervals (D8)
 
 
 @dataclass(frozen=True)
@@ -106,6 +116,22 @@ class Reception:
     sequence_gaps: int = 0
     skipped: Mapping[str, int] = field(default_factory=dict)
     key_limit: bool = False
+    # add-netflow-v5-input D5, D10: agent_address is the exporter address of a
+    # NetFlow reception, the address the device was attributed by.
+    protocol: str = "sflow/5"
+    listen_port: int | None = None
+    attribution_method: str = SFLOW_ATTRIBUTION
+    attribution_evidence: Mapping[str, Any] = field(default_factory=dict)
+    flows: int = 0
+    lost_flows: int = 0
+    out_of_order: int = 0
+    exporter_restarts: int = 0
+    clock_offset_ms: int | None = None
+    assignment_mismatch: int = 0
+
+    @property
+    def attribution_origin(self) -> str:
+        return "observed" if self.attribution_method == SFLOW_ATTRIBUTION else "inferred"
 
 
 @dataclass(frozen=True)
@@ -132,17 +158,81 @@ async def _interface_ids(
     return {if_index: id_ for if_index, id_ in rows}
 
 
+class AddressMatch(BaseModel):
+    """The inventory address row an attribution matched (add-netflow-v5-input D5)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    device_id: int = Field(ge=1)
+    source: Literal["management", "address_table"]
+    run_id: int = Field(ge=1)
+
+
+class AttributionEvidence(BaseModel):
+    """Why a NetFlow reception belongs to its device: port, address and the row it matched."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    listen_port: int = Field(ge=1, le=65535)
+    address: str = Field(max_length=45)
+    matched: AddressMatch
+
+
+class StoreError(ValueError):
+    """A record the store refuses; nothing of it is written."""
+
+
+def _attribution(r: Reception) -> dict[str, Any]:
+    if r.protocol == "sflow/5":
+        if r.attribution_method != SFLOW_ATTRIBUTION or r.listen_port is not None:
+            raise StoreError("an sFlow reception is attributed by its agent address")
+        return {}
+    if r.protocol != "netflow/5" or r.attribution_method not in NETFLOW_ATTRIBUTIONS:
+        raise StoreError("a NetFlow reception needs a NetFlow attribution method")
+    try:
+        evidence = AttributionEvidence.model_validate(dict(r.attribution_evidence))
+    except ValidationError:
+        raise StoreError("a NetFlow reception needs its attribution evidence") from None
+    if evidence.listen_port != r.listen_port or evidence.matched.device_id != r.device_id:
+        raise StoreError("the attribution evidence does not match its reception")
+    return evidence.model_dump()
+
+
+def _value_provenance(protocol: str, basis: str) -> tuple[str, str]:
+    try:
+        return FLOW_VALUE_METHODS[(protocol, basis)]
+    except KeyError:
+        raise StoreError(f"no {basis} values for {protocol}") from None
+
+
+def _traffic_interval(row: Any, reception: Reception) -> datetime | None:
+    """NULL when the row belongs to its reception's own interval (D8)."""
+    start = row.interval_start
+    if start is None or start == reception.interval_start:
+        return None
+    if start > reception.interval_start:
+        raise StoreError("a traffic interval cannot be later than its reception")
+    return start
+
+
 async def store_interval(conn: AsyncConnection, record: IntervalRecord) -> int | None:
-    """Write one agent's interval; None if that interval was already stored.
+    """Write one reception's interval; None if that interval was already stored.
 
     Call inside a transaction: the reception and its rows are written together.
+    Raises StoreError, before writing anything, for a record that breaks the
+    provenance rules.
     """
     r = record.reception
+    evidence = _attribution(r)
+    provenance = {
+        (a.basis): _value_provenance(r.protocol, a.basis)
+        for a in (*record.interfaces, *record.tops)
+    }
     reception_id = await conn.scalar(
-        insert(sflow_receptions)
+        insert(flow_receptions)
         .values(
             device_id=r.device_id,
-            agent_address=str(r.agent_address),
+            protocol=r.protocol,
+            exporter_address=str(r.agent_address),
+            listen_port=r.listen_port,
             source_address=str(r.source_address) if r.source_address is not None else None,
             interval_start=r.interval_start,
             interval_seconds=r.interval_seconds,
@@ -152,9 +242,18 @@ async def store_interval(conn: AsyncConnection, record: IntervalRecord) -> int |
             first_received_at=r.first_received_at,
             last_received_at=r.last_received_at,
             key_limit=r.key_limit,
+            attribution_method=r.attribution_method,
+            attribution_origin=r.attribution_origin,
+            attribution_evidence=evidence,
+            flows=r.flows,
+            lost_flows=r.lost_flows,
+            out_of_order=r.out_of_order,
+            exporter_restarts=r.exporter_restarts,
+            clock_offset_ms=r.clock_offset_ms,
+            assignment_mismatch=r.assignment_mismatch,
         )
-        .on_conflict_do_nothing(constraint="uq_sflow_receptions_device_agent_interval")
-        .returning(sflow_receptions.c.id)
+        .on_conflict_do_nothing(constraint="uq_flow_receptions_reception_key")
+        .returning(flow_receptions.c.id)
     )
     if reception_id is None:
         return None
@@ -170,21 +269,26 @@ async def store_interval(conn: AsyncConnection, record: IntervalRecord) -> int |
             [
                 {
                     **base,
+                    "interval_start": _traffic_interval(a, r),
+                    "basis": a.basis,
                     "if_index": a.if_index,
                     "interface_id": ids.get(a.if_index),
                     "in_bytes": a.inbound.bytes,
                     "in_frames": a.inbound.frames,
                     "in_samples": a.inbound.samples,
                     "in_variance": a.inbound.variance,
+                    "in_flows": a.inbound.flows,
                     "out_bytes": a.outbound.bytes,
                     "out_frames": a.outbound.frames,
                     "out_samples": a.outbound.samples,
                     "out_variance": a.outbound.variance,
+                    "out_flows": a.outbound.flows,
                     "min_rate": a.min_rate,
                     "max_rate": a.max_rate,
                     "drops": a.drops,
-                    "origin": "inferred",
-                    "method": SFLOW_ESTIMATE_METHOD,
+                    "apportioned": a.inbound.apportioned or a.outbound.apportioned,
+                    "origin": provenance[a.basis][0],
+                    "method": provenance[a.basis][1],
                 }
                 for a in record.interfaces
             ],
@@ -195,16 +299,20 @@ async def store_interval(conn: AsyncConnection, record: IntervalRecord) -> int |
             [
                 {
                     **base,
+                    "interval_start": _traffic_interval(t, r),
+                    "basis": t.basis,
                     "dimension": t.dimension,
                     "key": t.key,
                     "bytes": t.estimate.bytes,
                     "frames": t.estimate.frames,
                     "samples": t.estimate.samples,
                     "variance": t.estimate.variance,
+                    "flows": t.estimate.flows,
                     "min_rate": t.min_rate,
                     "max_rate": t.max_rate,
-                    "origin": "inferred",
-                    "method": SFLOW_ESTIMATE_METHOD,
+                    "apportioned": t.estimate.apportioned,
+                    "origin": provenance[t.basis][0],
+                    "method": provenance[t.basis][1],
                 }
                 for t in record.tops
             ],
@@ -239,26 +347,30 @@ async def record_drops(
     conn: AsyncConnection,
     interval_start: datetime,
     interval_seconds: int,
-    counts: Mapping[tuple[str, str], int],
+    counts: Mapping[DropKey, int],
 ) -> None:
-    """Add drop counts of one interval per (reason, protocol).
+    """Add drop counts of one interval per (reason, protocol[, listen port]).
 
-    The protocol is a label for ``other_protocol`` and '' for every other reason.
+    The protocol is a label for ``other_protocol``, ``netflow/5`` for NetFlow
+    drops, and '' for sFlow ones; only NetFlow drops carry the listen port.
     """
-    for (reason, protocol), count in sorted(counts.items()):
+    for key, count in sorted(counts.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2:])):
         if count <= 0:
             continue
-        stmt = insert(sflow_drops).values(
+        reason, protocol = key[0], key[1]
+        port = key[2] if len(key) == 3 else None
+        stmt = insert(flow_drops).values(
             interval_start=interval_start,
             interval_seconds=interval_seconds,
             reason=reason,
             protocol=protocol,
+            listen_port=port,
             count=count,
         )
         await conn.execute(
             stmt.on_conflict_do_update(
-                constraint="uq_sflow_drops_interval_reason_protocol",
-                set_={"count": sflow_drops.c.count + stmt.excluded.count},
+                constraint="uq_flow_drops_interval_reason_protocol",
+                set_={"count": flow_drops.c.count + stmt.excluded.count},
             )
         )
 
@@ -281,10 +393,10 @@ async def apply_retention(
     limit = now - retention
     return {
         "receptions": await _delete_batches(
-            conn, sflow_receptions, sflow_receptions.c.interval_start < limit, batch
+            conn, flow_receptions, flow_receptions.c.interval_start < limit, batch
         ),
         "drops": await _delete_batches(
-            conn, sflow_drops, sflow_drops.c.interval_start < limit, batch
+            conn, flow_drops, flow_drops.c.interval_start < limit, batch
         ),
     }
 
@@ -295,9 +407,16 @@ async def apply_retention(
 def _reception(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "id": row["reception_id"],
-        "interval_start": row["interval_start"],
+        "protocol": row["protocol"],
+        "interval_start": row["reception_interval_start"],
         "interval_seconds": row["interval_seconds"],
-        "agent_address": str(row["agent_address"]),
+        "agent_address": str(row["exporter_address"]),
+        "listen_port": row["listen_port"],
+        "attribution": {
+            "method": row["attribution_method"],
+            "origin": row["attribution_origin"],
+            "evidence": row["attribution_evidence"],
+        },
         "source_address": (
             {"value": str(row["source_address"]), "reliable": False}
             if row["source_address"] is not None
@@ -305,20 +424,28 @@ def _reception(row: Mapping[str, Any]) -> dict[str, Any]:
         ),
         "datagrams": row["datagrams"],
         "sequence_gaps": row["sequence_gaps"],
+        "lost_flows": row["lost_flows"],
         "first_received_at": row["first_received_at"],
         "last_received_at": row["last_received_at"],
     }
 
 
+R = flow_receptions
 _RECEPTION_COLUMNS = (
-    sflow_receptions.c.interval_start,
-    sflow_receptions.c.interval_seconds,
-    sflow_receptions.c.agent_address,
-    sflow_receptions.c.source_address,
-    sflow_receptions.c.datagrams,
-    sflow_receptions.c.sequence_gaps,
-    sflow_receptions.c.first_received_at,
-    sflow_receptions.c.last_received_at,
+    R.c.protocol,
+    R.c.interval_start.label("reception_interval_start"),
+    R.c.interval_seconds,
+    R.c.exporter_address,
+    R.c.listen_port,
+    R.c.attribution_method,
+    R.c.attribution_origin,
+    R.c.attribution_evidence,
+    R.c.source_address,
+    R.c.datagrams,
+    R.c.sequence_gaps,
+    R.c.lost_flows,
+    R.c.first_received_at,
+    R.c.last_received_at,
 )
 
 
@@ -327,7 +454,7 @@ async def read_counter_samples(conn: AsyncConnection, device_id: int) -> list[di
     c = sflow_counter_samples
     rows = await conn.execute(
         select(c, devices.c.sys_name, *_RECEPTION_COLUMNS)
-        .join(sflow_receptions, sflow_receptions.c.id == c.c.reception_id)
+        .join(R, R.c.id == c.c.reception_id)
         .join(devices, devices.c.id == c.c.device_id)
         .where(c.c.device_id == device_id)
         .order_by(c.c.received_at, c.c.id)
@@ -358,7 +485,7 @@ async def trace_top(conn: AsyncConnection, top_id: int) -> dict[str, Any] | None
         (
             await conn.execute(
                 select(t, devices.c.sys_name, *_RECEPTION_COLUMNS)
-                .join(sflow_receptions, sflow_receptions.c.id == t.c.reception_id)
+                .join(R, R.c.id == t.c.reception_id)
                 .join(devices, devices.c.id == t.c.device_id)
                 .where(t.c.id == top_id)
             )
@@ -371,11 +498,14 @@ async def trace_top(conn: AsyncConnection, top_id: int) -> dict[str, Any] | None
     return {
         "device_id": row["device_id"],
         "sys_name": row["sys_name"],
-        "protocol": PROTOCOL,
+        "protocol": PROTOCOL_NAMES[row["protocol"]],
+        "interval_start": row["interval_start"] or row["reception_interval_start"],
+        "basis": row["basis"],
         "dimension": row["dimension"],
         "key": row["key"],
         "bytes": row["bytes"],
         "samples": row["samples"],
+        "flows": row["flows"],
         "origin": row["origin"],
         "method": row["method"],
         "reception": _reception(row),
@@ -412,9 +542,7 @@ async def agent_address_rows(conn: AsyncConnection) -> list[AddressRow]:
 
 
 def interval_condition(since: datetime, until: datetime) -> Any:
-    return and_(
-        sflow_receptions.c.interval_start >= since, sflow_receptions.c.interval_start < until
-    )
+    return and_(R.c.interval_start >= since, R.c.interval_start < until)
 
 
 async def count_rows(conn: AsyncConnection, table: Any) -> int:
@@ -424,13 +552,17 @@ async def count_rows(conn: AsyncConnection, table: Any) -> int:
 __all__ = [
     "OTHER_KEY",
     "PROTOCOL",
+    "PROTOCOL_NAMES",
     "SFLOW_DIMENSIONS",
     "AddressRow",
+    "AttributionEvidence",
     "CounterRecord",
+    "DropKey",
     "Estimate",
     "InterfaceAggregate",
     "IntervalRecord",
     "Reception",
+    "StoreError",
     "TopAggregate",
     "agent_address_rows",
     "apply_retention",

@@ -6,20 +6,20 @@
 
 ## 2. Storage and provenance
 
-- [ ] 2.1 Write migration 0009 (design, data model):
+- [x] 2.1 Write migration 0009 (design, data model):
   - rename `sflow_receptions` → `flow_receptions` (`exporter_address`, `protocol`, `listen_port`, attribution method, origin and evidence, `flows`, `lost_flows`, `out_of_order`, `exporter_restarts`, `clock_offset_ms`, `assignment_mismatch`) and `sflow_drops` → `flow_drops` (`listen_port`, protocol label for every reason);
   - add `interval_start`, `basis` and `flows` to both aggregate tables, with checks on (basis, origin, method) and new unique keys;
   - migrate existing rows as `sflow/5`, `sflow-agent-address`, `sampled`;
   - downgrade refuses while NetFlow rows exist.
 
   Add migration tests for upgrade with sFlow data, downgrade, and the refused downgrade; update the older migration and schema tests
-- [ ] 2.2 Update `store/traffic.py`:
+- [x] 2.2 Update `store/traffic.py`:
   - store an interval with rows for several traffic intervals;
   - reject a NetFlow reception without attribution evidence, and a row whose (basis, origin, method) is not allowed;
   - retention by reception interval, deleting late parts with their reception.
 
   Add tests for each rule
-- [ ] 2.3 Register the methods `netflow-sample-scaling`, `netflow-exporter-count` (observed), `netflow-uniform-apportioning`, `netflow-mean-deviation`, `netflow-port-assignment`, `netflow-source-address` and `sflow-agent-address`, with assumptions and descriptions. The counted method states that it relies on the header and on Layer 3 bytes. Document them in `docs/provenance.md`; the registry test covers them
+- [x] 2.3 Register the methods `netflow-sample-scaling`, `netflow-exporter-count` (observed), `netflow-uniform-apportioning`, `netflow-mean-deviation`, `netflow-port-assignment`, `netflow-source-address` and `sflow-agent-address`, with assumptions and descriptions. The counted method states that it relies on the header and on Layer 3 bytes. Document them in `docs/provenance.md`; the registry test covers them
 
 ## 3. NetFlow v5 decoder and classification
 
