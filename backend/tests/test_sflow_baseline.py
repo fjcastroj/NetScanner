@@ -74,10 +74,19 @@ ADDED: frozenset[str] = frozenset(
         "aggregator[].records[].interfaces[].outbound.flows",
         "aggregator[].records[].tops[].basis",
         "aggregator[].records[].tops[].estimate.flows",
+        # task 1.3: the traffic interval of every part (the reception's own for sFlow)
+        "aggregator[].records[].interfaces[].interval_start",
+        "aggregator[].records[].tops[].interval_start",
     }
 )
-# What every added field holds for sFlow.
-ADDED_VALUES: dict[str, object] = {"basis": "sampled", "flows": 0}
+# What every added field holds for sFlow; RECEPTION_INTERVAL: that record's
+# own reception interval.
+RECEPTION_INTERVAL = object()
+ADDED_VALUES: dict[str, object] = {
+    "basis": "sampled",
+    "flows": 0,
+    "interval_start": RECEPTION_INTERVAL,
+}
 RENAMED: dict[str, str] = {}
 
 
@@ -300,19 +309,26 @@ async def test_sflow_results_equal_the_baseline(engine: AsyncEngine, settings: S
     assert added_values(result) <= set(ADDED_VALUES.items())
 
 
-def added_values(value: Any, path: str = "") -> set[tuple[str, object]]:
-    """The (field, value) pairs found at the paths of ADDED."""
+def added_values(
+    value: Any, path: str = "", reception_interval: str | None = None
+) -> set[tuple[str, object]]:
+    """The (field, value) pairs found at the paths of ADDED; a value equal to the
+    enclosing record's reception interval is reported as RECEPTION_INTERVAL."""
     out: set[tuple[str, object]] = set()
     if isinstance(value, dict):
+        reception = value.get("reception")
+        if isinstance(reception, dict) and "interval_start" in reception:
+            reception_interval = reception["interval_start"]
         for key, item in value.items():
             here = f"{path}.{key}" if path else key
             if here in ADDED:
-                out.add((key, item))
+                same = key == "interval_start" and item == reception_interval
+                out.add((key, RECEPTION_INTERVAL if same else item))
             else:
-                out |= added_values(item, here)
+                out |= added_values(item, here, reception_interval)
     elif isinstance(value, list):
         for item in value:
-            out |= added_values(item, f"{path}[]")
+            out |= added_values(item, f"{path}[]", reception_interval)
     return out
 
 
@@ -327,6 +343,14 @@ def test_the_comparison_names_every_difference() -> None:
     ]
     assert differences(expected, {"a": [], "d": "x"}) == ["a: 1 items expected, 0 found"]
     assert differences({"n": 1}, {"n": 1.0}) == ["n: expected 1, found 1.0"]
+
+
+def test_added_values_are_checked() -> None:
+    record = {"reception": {"interval_start": "t1"}, "interfaces": [{"interval_start": "t1"}]}
+    good = {"aggregator": [{"records": [record]}]}
+    assert added_values(good) == {("interval_start", RECEPTION_INTERVAL)}
+    bad = {"aggregator": [{"records": [{**record, "interfaces": [{"interval_start": "t0"}]}]}]}
+    assert added_values(bad) == {("interval_start", "t0")}
 
 
 def test_the_baseline_holds_what_the_design_asks_for() -> None:

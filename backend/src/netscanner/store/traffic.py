@@ -62,6 +62,7 @@ class InterfaceAggregate:
     max_rate: int
     drops: int = 0
     basis: str = "sampled"  # add-netflow-v5-input D7
+    interval_start: datetime | None = None  # the traffic interval (D8); None: the reception's
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,7 @@ class TopAggregate:
     min_rate: int
     max_rate: int
     basis: str = "sampled"  # add-netflow-v5-input D7
+    interval_start: datetime | None = None  # the traffic interval (D8); None: the reception's
 
 
 @dataclass(frozen=True)

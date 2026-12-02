@@ -196,3 +196,66 @@ def test_protocol_key(kwargs: dict[str, object], key: str | None) -> None:
 def test_invalid_records(kwargs: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         record(**kwargs)
+
+
+# --- traffic intervals (task 1.3) ------------------------------------------------
+
+
+def two_intervals() -> tuple[FlowAggregator, IntervalRecord]:
+    """A reception of the interval at T0+60 holding a late part of the one at T0."""
+    agg = FlowAggregator(60, 20, T0 + timedelta(seconds=60))
+    reception = agg.reception(DEVICE, EXPORTER, T0 + timedelta(seconds=65), None)
+    counted = record(basis="counted", rate=None, bytes=6000, packets=4)
+    reception.add(counted, traffic_start=T0 + timedelta(seconds=60))
+    reception.add(record(basis="counted", rate=None, bytes=3000, packets=2), traffic_start=T0)
+    reception.add(counted)  # None: the reception's own interval
+    flushed = agg.rollover(T0 + timedelta(seconds=120))
+    assert flushed is not None
+    (out,) = flushed.records
+    return agg, out
+
+
+def test_late_part_points_to_its_traffic_interval() -> None:
+    _, out = two_intervals()
+    assert out.reception.interval_start == T0 + timedelta(seconds=60)
+    rows = [(i.interval_start, i.if_index, i.basis, i.inbound.bytes) for i in out.interfaces]
+    assert rows == [
+        (T0, 7, "counted", 3000),
+        (T0, 9, "counted", 0),
+        (T0 + timedelta(seconds=60), 7, "counted", 12_000),
+        (T0 + timedelta(seconds=60), 9, "counted", 0),
+    ]
+    senders = [(t.interval_start, t.estimate.bytes) for t in out.tops if t.dimension == "sender"]
+    assert senders == [(T0, 3000), (T0 + timedelta(seconds=60), 12_000)]
+
+
+def test_own_interval_given_explicitly_is_the_same_part() -> None:
+    _, out = two_intervals()
+    own = [i for i in out.interfaces if i.interval_start == out.reception.interval_start]
+    assert len(own) == 2  # interfaces 7 and 9, one part, not two
+
+
+def test_traffic_interval_after_its_reception_is_refused() -> None:
+    agg = FlowAggregator(60, 20, T0)
+    reception = agg.reception(DEVICE, EXPORTER, T0, None)
+    with pytest.raises(ValueError):
+        reception.add(record(), traffic_start=T0 + timedelta(seconds=60))
+
+
+def test_key_limit_counts_keys_across_traffic_intervals() -> None:
+    agg = FlowAggregator(60, 20, T0 + timedelta(seconds=60))
+    reception = agg.reception(DEVICE, EXPORTER, T0 + timedelta(seconds=60), None)
+    reception.add(record(), 3, traffic_start=T0)  # sender, receiver, protocol
+    reception.add(record(src=ip_address("192.0.2.99")), 3)
+    flushed = agg.rollover(T0, force=True)
+    assert flushed is not None
+    (out,) = flushed.records
+    assert out.reception.key_limit
+    own = [(t.dimension, t.key) for t in out.tops if t.interval_start != T0]
+    assert own == [("sender", "other"), ("receiver", "other"), ("protocol", "other")]
+
+
+def test_without_a_traffic_interval_every_part_is_the_reception_s() -> None:
+    out = close([record(), record(basis="counted", rate=None)])
+    assert {i.interval_start for i in out.interfaces} == {out.reception.interval_start}
+    assert {t.interval_start for t in out.tops} == {out.reception.interval_start}

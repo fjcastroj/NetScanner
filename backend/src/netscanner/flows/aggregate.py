@@ -4,9 +4,12 @@
 # Computer Engineering, Universidad Internacional de La Rioja (UNIR).
 """Interval aggregation of flow records (add-netflow-v5-input D2, D7; add-sflow-analysis D5, D8).
 
-Per reception (device, exporter address, interval) and per basis: the bytes and
-frames per interface and direction, and the top N senders, receivers and
-protocols with the rest in ``other``.
+Per reception (device, exporter address, interval), traffic interval and
+basis: the bytes and frames per interface and direction, and the top N
+senders, receivers and protocols with the rest in ``other``. The traffic
+interval is the reception's own unless the caller places a record in another
+one: a NetFlow flow exported now can hold part of an earlier interval
+(add-netflow-v5-input D8). sFlow records always stay in the reception's.
 
 - A ``sampled`` record adds ``bytes × rate`` bytes, ``packets × rate`` frames,
   ``packets`` samples and ``rate × (rate − 1) × bytes² / packets`` to the
@@ -125,10 +128,11 @@ class ReceptionInterval:
     datagrams: int = 0
     sequence_gaps: int = 0
     skipped: Counter[str] = field(default_factory=Counter)
-    parts: dict[Basis, Part] = field(default_factory=dict)
+    parts: dict[tuple[datetime | None, Basis], Part] = field(default_factory=dict)
     keys: int = 0
     key_limit: bool = False
     counters: dict[int, CounterRecord] = field(default_factory=dict)
+    interval: datetime | None = None  # the reception's own interval, if known
 
     def received(self, at: datetime, source: Address | None) -> None:
         self.datagrams += 1
@@ -136,10 +140,10 @@ class ReceptionInterval:
         self.last = max(self.last, at)
         self.source = source
 
-    def _part(self, basis: Basis) -> Part:
-        found = self.parts.get(basis)
+    def _part(self, traffic_start: datetime | None, basis: Basis) -> Part:
+        found = self.parts.get((traffic_start, basis))
         if found is None:
-            found = self.parts[basis] = Part()
+            found = self.parts[(traffic_start, basis)] = Part()
         return found
 
     def _top(self, part: Part, dimension: str, key: str, record: FlowRecord, limit: int) -> None:
@@ -153,8 +157,23 @@ class ReceptionInterval:
             self.keys += 1
         bucket.add(record)
 
-    def add(self, record: FlowRecord, key_limit: int = KEY_LIMIT) -> None:
-        part = self._part(record.basis)
+    def add(
+        self,
+        record: FlowRecord,
+        key_limit: int = KEY_LIMIT,
+        traffic_start: datetime | None = None,
+    ) -> None:
+        """Add a record to the traffic interval ``traffic_start`` (None: the reception's).
+
+        A traffic interval is the reception's own or an earlier one: a flow is
+        exported after it happened, never before.
+        """
+        if traffic_start is not None and self.interval is not None:
+            if traffic_start > self.interval:
+                raise ValueError("a traffic interval cannot be later than its reception")
+            if traffic_start == self.interval:
+                traffic_start = None
+        part = self._part(traffic_start, record.basis)
         if record.input is not None:
             found = part.interface(record.input)
             found.inbound.add(record)
@@ -171,12 +190,12 @@ class ReceptionInterval:
     def record(self, start: datetime, seconds: int, top_n: int) -> IntervalRecord:
         interfaces = []
         tops = []
-        for basis in BASES:
-            part = self.parts.get(basis)
-            if part is None:
-                continue
-            interfaces += _interfaces(part, basis)
-            tops += _tops(part, basis, top_n)
+        order = {basis: n for n, basis in enumerate(BASES)}
+        keyed = [(traffic or start, basis, part) for (traffic, basis), part in self.parts.items()]
+        keyed.sort(key=lambda kv: (kv[0], order[kv[1]]))
+        for traffic, basis, part in keyed:
+            interfaces += _interfaces(part, basis, traffic)
+            tops += _tops(part, basis, traffic, top_n)
         reception = Reception(
             device_id=self.device_id,
             agent_address=self.address,
@@ -194,7 +213,7 @@ class ReceptionInterval:
         return IntervalRecord(reception, tuple(interfaces), tuple(tops), counters)
 
 
-def _interfaces(part: Part, basis: Basis) -> list[InterfaceAggregate]:
+def _interfaces(part: Part, basis: Basis, traffic: datetime) -> list[InterfaceAggregate]:
     out = []
     for if_index, i in sorted(part.interfaces.items()):
         rated = [s for s in (i.inbound, i.outbound) if s.max_rate]
@@ -207,12 +226,13 @@ def _interfaces(part: Part, basis: Basis) -> list[InterfaceAggregate]:
                 max((s.max_rate for s in rated), default=0),
                 i.drops,
                 basis,
+                traffic,
             )
         )
     return out
 
 
-def _tops(part: Part, basis: Basis, top_n: int) -> list[TopAggregate]:
+def _tops(part: Part, basis: Basis, traffic: datetime, top_n: int) -> list[TopAggregate]:
     out = []
     for dimension in SFLOW_DIMENSIONS:
         ranked = sorted(part.tops[dimension].items(), key=lambda kv: (-kv[1].bytes, kv[0]))
@@ -222,7 +242,13 @@ def _tops(part: Part, basis: Basis, top_n: int) -> list[TopAggregate]:
             if n < top_n and key != OTHER_KEY:
                 out.append(
                     TopAggregate(
-                        dimension, key, total.estimate(), total.min_rate, total.max_rate, basis
+                        dimension,
+                        key,
+                        total.estimate(),
+                        total.min_rate,
+                        total.max_rate,
+                        basis,
+                        traffic,
                     )
                 )
             else:
@@ -230,7 +256,13 @@ def _tops(part: Part, basis: Basis, top_n: int) -> list[TopAggregate]:
         if other.used():
             out.append(
                 TopAggregate(
-                    dimension, OTHER_KEY, other.estimate(), other.min_rate, other.max_rate, basis
+                    dimension,
+                    OTHER_KEY,
+                    other.estimate(),
+                    other.min_rate,
+                    other.max_rate,
+                    basis,
+                    traffic,
                 )
             )
     return out
@@ -269,7 +301,7 @@ class FlowAggregator:
         found = self.receptions.get(key)
         if found is None:
             found = self.receptions[key] = ReceptionInterval(
-                device_id, address, received_at, received_at
+                device_id, address, received_at, received_at, interval=self.start
             )
         found.received(received_at, source)
         return found
