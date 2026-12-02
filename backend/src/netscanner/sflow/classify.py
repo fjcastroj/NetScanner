@@ -30,7 +30,7 @@ def classify(data: bytes) -> str:
     if size < 4:
         return "unknown"
     first, second = struct.unpack_from("!HH", data)
-    if first == 5 and 1 <= second <= 30 and size == 24 + 48 * second:
+    if first == 5 and size >= 24:  # the decoder checks count and length (add-netflow-v5-input D3)
         return "netflow/5"
     if first == 9 and size >= 24:
         (flowset,) = struct.unpack_from("!H", data, 20)

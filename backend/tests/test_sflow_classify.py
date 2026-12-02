@@ -47,10 +47,6 @@ def test_every_label(data: bytes, label: str) -> None:
 @pytest.mark.parametrize(
     "data",
     [
-        gen.netflow_v5(2, length=24 + 48 * 2 + 1),  # length does not match the count
-        gen.netflow_v5(2, length=24 + 48),
-        struct.pack("!HH", 5, 0) + bytes(20),  # zero records
-        struct.pack("!HH", 5, 31) + bytes(20 + 48 * 31),  # more than 30
         gen.netflow_v9(2),  # reserved flowset ids 2 to 255
         gen.netflow_v9(255),
         gen.netflow_v9(0)[:23],  # shorter than header and flowset header
@@ -63,6 +59,26 @@ def test_every_label(data: bytes, label: str) -> None:
 )
 def test_boundary_cases_are_unknown(data: bytes) -> None:
     assert classify(data) == "unknown"
+
+
+# add-netflow-v5-input D3: NetFlow v5 is recognised by its version and a full
+# header; the decoder decides whether its count and length are coherent, so
+# these are netflow/5 (malformed) and no longer unknown.
+@pytest.mark.parametrize(
+    "data",
+    [
+        gen.netflow_v5(2, length=24 + 48 * 2 + 1),  # length does not match the count
+        gen.netflow_v5(2, length=24 + 48),
+        struct.pack("!HH", 5, 0) + bytes(20),  # zero records
+        struct.pack("!HH", 5, 31) + bytes(20 + 48 * 31),  # more than 30
+    ],
+)
+def test_incoherent_netflow_v5_is_still_netflow_v5(data: bytes) -> None:
+    assert classify(data) == "netflow/5"
+
+
+def test_netflow_v5_needs_a_full_header() -> None:
+    assert classify(struct.pack("!HH", 5, 1) + bytes(19)) == "unknown"
 
 
 def test_sflow_and_netflow_never_overlap() -> None:

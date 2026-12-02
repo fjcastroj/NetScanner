@@ -23,9 +23,9 @@
 
 ## 3. NetFlow v5 decoder and classification
 
-- [ ] 3.1 Add `lab/sflow/netflow.py` with the datagram builder of the NetFlow pattern (design D13). It is needed by the decoder tests: valid datagrams, truncated, count not matching the length, count 0 and 31, trailing bytes, zero packets, short octets, `last < first`, and sequence gaps. Add tests of the builder
-- [ ] 3.2 Add `netscanner/netflow/decode.py` (design D3), standard library only, never raising, keeping no next hop, AS, mask, flags or ToS. Add tests with the builder's datagrams for every case of 3.1, plus property tests with random bytes and random truncations
-- [ ] 3.3 Change `netflow/5` classification to version 5 with at least 24 bytes, in `sflow/classify.py` and its copy in `scripts/flow_census.py`. Extend the agreement test with truncated, inconsistent and 0/31-count NetFlow v5 datagrams. The sFlow classification tests stay unchanged
+- [x] 3.1 Add `lab/sflow/netflow.py` with the datagram builder of the NetFlow pattern (design D13). It is needed by the decoder tests: valid datagrams, truncated, count not matching the length, count 0 and 31, trailing bytes, zero packets, short octets, `last < first`, and sequence gaps. Add tests of the builder
+- [x] 3.2 Add `netscanner/netflow/decode.py` (design D3), standard library only, never raising, keeping no next hop, AS, mask, flags or ToS. Add tests with the builder's datagrams for every case of 3.1, plus property tests with random bytes and random truncations
+- [x] 3.3 Change `netflow/5` classification to version 5 with at least 24 bytes, in `sflow/classify.py` and its copy in `scripts/flow_census.py`. Extend the agreement test with truncated, inconsistent and 0/31-count NetFlow v5 datagrams. The sFlow classification tests stay unchanged
 
 ## 4. Settings and exporter attribution
 

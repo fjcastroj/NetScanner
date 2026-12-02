@@ -171,6 +171,12 @@ AGREEMENT = [
     gen.sflow_other_version(2),
     gen.netflow_v5(1),
     gen.netflow_v5(2, length=200),
+    # add-netflow-v5-input task 3.3: incoherent NetFlow v5, recognised alike by both
+    gen.netflow_v5(2, length=24 + 48 * 2 + 1),
+    gen.netflow_v5(2, length=24 + 48),
+    struct.pack("!HH", 5, 0) + bytes(20),
+    struct.pack("!HH", 5, 31) + bytes(20 + 48 * 31),
+    struct.pack("!HH", 5, 1) + bytes(19),
     gen.netflow_v9(0),
     gen.netflow_v9(2),
     gen.ipfix(2),
