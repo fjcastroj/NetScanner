@@ -49,10 +49,14 @@ def test_mixed_protocols(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
 def test_fixed_output_format(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _, counts, out = run(capsys, write(tmp_path / "m.pcap", udp_records(MIXED)))
     assert all(LINE.fullmatch(line) for line in out.splitlines())
+    # add-netflow-v5-input (approved change): the NetFlow v5 lines follow, with one
+    # line per sampling mode and interval seen (the lab header has mode 0, interval 0).
     expected = (
         ["files", *flow_census.RECORD_FIELDS]
         + [f"protocol {label}" for label in flow_census.LABELS]
         + [f"sflow/5 {name}" for name in flow_census.SFLOW_FIELDS]
+        + [f"netflow/5 {name}" for name in flow_census.NETFLOW_FIELDS]
+        + ["netflow/5 sampling mode 0 interval 0", "netflow/5 sampling other"]
     )
     assert list(counts) == expected
 
@@ -171,6 +175,12 @@ AGREEMENT = [
     gen.sflow_other_version(2),
     gen.netflow_v5(1),
     gen.netflow_v5(2, length=200),
+    # add-netflow-v5-input task 3.3: incoherent NetFlow v5, recognised alike by both
+    gen.netflow_v5(2, length=24 + 48 * 2 + 1),
+    gen.netflow_v5(2, length=24 + 48),
+    struct.pack("!HH", 5, 0) + bytes(20),
+    struct.pack("!HH", 5, 31) + bytes(20 + 48 * 31),
+    struct.pack("!HH", 5, 1) + bytes(19),
     gen.netflow_v9(0),
     gen.netflow_v9(2),
     gen.ipfix(2),

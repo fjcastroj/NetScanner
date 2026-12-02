@@ -6,7 +6,8 @@
 # Single-server deployment (RNF-09). Copy .env.example to .env, replace the
 # "change-me" secrets and run `docker compose up -d`. Only `web` publishes a
 # TCP port, on NETSCANNER_WEB_BIND (default 127.0.0.1:8080), and `sflow`
-# exactly the UDP ports of NETSCANNER_SFLOW_PORTS (add-sflow-analysis D2), on
+# exactly the UDP ports of NETSCANNER_SFLOW_PORTS (add-sflow-analysis D2) and of
+# NETSCANNER_NETFLOW_PORTS (add-netflow-v5-input D1), on
 # NETSCANNER_SFLOW_BIND_ADDRESS (default 127.0.0.1).
 
 name: netscanner
@@ -55,6 +56,14 @@ x-sflow-env: &sflow-env
   NETSCANNER_SFLOW_BASELINE_INTERVALS: ${NETSCANNER_SFLOW_BASELINE_INTERVALS:-12}
   NETSCANNER_SFLOW_MIN_BASELINE: ${NETSCANNER_SFLOW_MIN_BASELINE:-6}
   NETSCANNER_SFLOW_MIN_SAMPLES: ${NETSCANNER_SFLOW_MIN_SAMPLES:-30}
+  # NetFlow v5 (add-netflow-v5-input D1, D5, D8): the receiver listens and
+  # attributes with them; the api validates them and reads the assignments and
+  # the active timeout for the receiver status and provisional intervals.
+  NETSCANNER_NETFLOW_PORTS: ${NETSCANNER_NETFLOW_PORTS:-2055}
+  NETSCANNER_NETFLOW_EXPORTERS: ${NETSCANNER_NETFLOW_EXPORTERS:-}
+  NETSCANNER_NETFLOW_SOURCE_ATTRIBUTION: ${NETSCANNER_NETFLOW_SOURCE_ATTRIBUTION:-false}
+  NETSCANNER_NETFLOW_UNTRUSTED_SOURCES: ${NETSCANNER_NETFLOW_UNTRUSTED_SOURCES:-}
+  NETSCANNER_NETFLOW_ACTIVE_TIMEOUT: ${NETSCANNER_NETFLOW_ACTIVE_TIMEOUT:-1800}
 
 x-backend: &backend
   build: ./backend
@@ -146,10 +155,12 @@ services:
     stop_grace_period: 15s
     restart: unless-stopped
 
-  # sFlow receiver (add-sflow-analysis D1, D2): its own service, no SNMP and
-  # no credential. It publishes exactly the configured UDP ports, the same
-  # numbers inside and outside: one port or one contiguous range. For ports
-  # that are not contiguous, see the override example in the README.
+  # Flow receiver (add-sflow-analysis D1, D2; add-netflow-v5-input D1): its own
+  # service, no SNMP and no credential, for sFlow v5 and NetFlow v5. It
+  # publishes exactly the configured UDP ports, the same numbers inside and
+  # outside: one port or one contiguous range for each protocol. For sFlow ports
+  # that are not contiguous, see the override example in the README; a NetFlow
+  # port with an exporter assignment is always published one to one.
   sflow:
     <<: *backend
     command: ["python", "-m", "netscanner.sflow"]
@@ -158,6 +169,7 @@ services:
       NETSCANNER_SFLOW_HEARTBEAT_FILE: /tmp/netscanner-sflow.heartbeat
     ports:
       - "${NETSCANNER_SFLOW_BIND_ADDRESS:-127.0.0.1}:${NETSCANNER_SFLOW_PORTS:-6343}:${NETSCANNER_SFLOW_PORTS:-6343}/udp"
+      - "${NETSCANNER_SFLOW_BIND_ADDRESS:-127.0.0.1}:${NETSCANNER_NETFLOW_PORTS:-2055}:${NETSCANNER_NETFLOW_PORTS:-2055}/udp"
     read_only: true
     tmpfs: ["/tmp"]
     depends_on:

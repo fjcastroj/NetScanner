@@ -5,7 +5,8 @@
 #
 # SNMP lab (design D9, snmp-lab spec): one snmpsim container per lab device on
 # netscanner-lab (10.99.0.0/24), the collector and the sFlow receiver attached
-# to that network, and the synthetic sFlow generator (add-sflow-analysis D11).
+# to that network, and the synthetic sFlow and NetFlow v5 generators
+# (add-sflow-analysis D11, add-netflow-v5-input D13).
 # Used only together with the main file:
 #
 #   docker compose -f docker-compose.yml -f docker-compose.lab.yml up -d --build
@@ -34,6 +35,13 @@ x-lab-monitor-env: &lab-monitor-env
 # same value for the receiver and the api.
 x-lab-sflow-env: &lab-sflow-env
   NETSCANNER_SFLOW_INTERVAL: "60"
+  # NetFlow v5 in the lab (add-netflow-v5-input D13): the NetFlow port belongs to
+  # lab-srx-01; on the sFlow port, which has no assignment, the lab network keeps
+  # the source address, so NetFlow there is attributed by it. Short active
+  # timeout, so that lab intervals are final two minutes after they end.
+  NETSCANNER_NETFLOW_EXPORTERS: "${NETSCANNER_NETFLOW_PORTS:-2055}=10.99.0.13"
+  NETSCANNER_NETFLOW_SOURCE_ATTRIBUTION: "true"
+  NETSCANNER_NETFLOW_ACTIVE_TIMEOUT: "60"
 
 services:
   api:
@@ -59,6 +67,31 @@ services:
       SFLOW_GEN_INTERVAL: "60"
     depends_on:
       lab-sw-01:
+        condition: service_started
+      sflow:
+        condition: service_started
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+  # Synthetic NetFlow v5 (add-netflow-v5-input D13), from the same image: it shares
+  # lab-srx-01's network namespace, so its datagrams leave from 10.99.0.13. The
+  # main stream goes to the NetFlow port, assigned to 10.99.0.13; a probe stream
+  # to the sFlow port, attributed by its source address; one datagram in three is
+  # withheld, to show lost flows.
+  lab-netflow:
+    build: ./lab/sflow
+    image: netscanner-sflowgen:local
+    command: ["python", "netflow.py", "send"]
+    network_mode: "service:lab-srx-01"
+    environment:
+      NETFLOW_GEN_TARGET: "sflow:${NETSCANNER_NETFLOW_PORTS:-2055}"
+      NETFLOW_GEN_SECOND_TARGET: "sflow:${NETSCANNER_SFLOW_PORTS:-6343}"
+      NETFLOW_GEN_INTERVAL: "60"
+      NETFLOW_GEN_DROP_EVERY: "3"
+    depends_on:
+      lab-srx-01:
         condition: service_started
       sflow:
         condition: service_started

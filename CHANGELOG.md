@@ -32,6 +32,33 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- NetFlow v5 input (`add-netflow-v5-input`, OE5, RF-23 to RF-28):
+  - the `sflow` service also receives NetFlow v5 on
+    `NETSCANNER_NETFLOW_PORTS` (2055 by default, published on the same bind
+    address); the protocol is decided by the header, never by the port;
+  - a decoder for the 24-byte header and 48-byte records, tolerant to
+    truncated, inconsistent and malformed datagrams;
+  - exporter attribution by port (`NETSCANNER_NETFLOW_EXPORTERS`, an address
+    the inventory holds) or, where enabled and preserved, by source address,
+    inferred with its evidence; unattributed datagrams are dropped as
+    `unknown_exporter` and counted per port;
+  - sampling from each header; flows placed in time with `sys_uptime`,
+    spread over the intervals they cross, with provisional intervals; lost
+    flows from `flow_sequence`;
+  - one flow record model for both sources: counted NetFlow values are
+    observed, sampled and apportioned ones inferred, and the sources are never
+    added together; sFlow results are unchanged, checked against a recorded
+    baseline;
+  - deviations per source, the receiver status with port assignments, drops
+    per port, lost flows and clock offsets, and the web page marking the
+    source and origin of every value, in Spanish and English;
+  - `python -m netscanner.sflow.coherence --source netflow --counters snmp`
+    compares NetFlow bytes with SNMP-polled counters;
+  - lab: a synthetic NetFlow v5 generator from `lab-srx-01`; the census
+    counts NetFlow v5 records, sampling modes and lost flows;
+  - hypotheses NF1 to NF5 on Juniper SRX exporters, and the set-up with real
+    devices in the README.
+
 - Traffic analysis with sFlow v5 (`add-sflow-analysis`, OE5, RF-23 to
   RF-27):
   - a separate `sflow` service, listening on the UDP ports of
@@ -278,6 +305,19 @@ project uses [Semantic Versioning](https://semver.org/).
   stack test and `openspec validate --all --strict`.
 
 ### Changed
+
+- **Breaking for direct database queries:** migration 0009 renames
+  `sflow_receptions` to `flow_receptions` (`agent_address` becomes
+  `exporter_address`) and `sflow_drops` to `flow_drops`; the aggregates gain
+  the traffic interval and the basis. Existing sFlow data is kept, and the
+  API only gains fields (`add-netflow-v5-input`).
+- A port in both `NETSCANNER_SFLOW_PORTS` and `NETSCANNER_NETFLOW_PORTS` stops
+  every service at start-up; a port of `NETSCANNER_SFLOW_PORTS` that receives
+  NetFlow must move to `NETSCANNER_NETFLOW_PORTS` (see the README).
+- NetFlow v5 is no longer dropped as `other_protocol`; a NetFlow v5 datagram
+  whose length does not match its count is counted as `malformed`.
+- The start-up log no longer shows `sflow_bind_address` or `web_bind`, which
+  are the host side only; `sflow` logs what it listens on inside the container.
 
 - The status endpoint reports `authentication` and whether the
   administrator exists, instead of lab mode.

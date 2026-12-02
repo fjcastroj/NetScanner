@@ -32,7 +32,7 @@ def test_defaults(canaries: Canaries) -> None:
 
 @pytest.mark.parametrize(
     ("value", "ports"),
-    [("2055", (2055,)), ("6343-6344", (6343, 6344)), (" 1024-1031 ", tuple(range(1024, 1032)))],
+    [("6400", (6400,)), ("6343-6344", (6343, 6344)), (" 1024-1031 ", tuple(range(1024, 1032)))],
 )
 def test_one_port_or_one_range(canaries: Canaries, value: str, ports: tuple[int, ...]) -> None:
     assert make_settings(canaries, sflow_ports=value).sflow_port_list == ports

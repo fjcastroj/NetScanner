@@ -539,18 +539,20 @@ the operator's view.
   neither the SNMP client nor the credential store, sends nothing to the
   network, and an architecture test checks both. Stopping it affects no other
   service.
-- **Ports.** It listens on the UDP ports of `NETSCANNER_SFLOW_PORTS`, one
-  port or one contiguous range of at most 8, and Compose publishes exactly
-  those, the same numbers, on `NETSCANNER_SFLOW_BIND_ADDRESS` (loopback by
-  default). Besides `web`, they are the only published ports. The deployment
-  test and the stack test check that no other port, and no TCP port, is
-  published.
+- **Ports.** It listens on the UDP ports of `NETSCANNER_SFLOW_PORTS` and of
+  `NETSCANNER_NETFLOW_PORTS`, one port or one contiguous range of at most 8
+  each, never sharing a port, and Compose publishes exactly those, the same
+  numbers, on `NETSCANNER_SFLOW_BIND_ADDRESS` (loopback by default). Besides
+  `web`, they are the only published ports. The deployment test and the stack
+  test check that no other port, and no TCP port, is published.
 - **Order of the checks.** Size (`too_large`), total rate (`rate_limited`),
-  protocol (`other_protocol`, per protocol and version: NetFlow v5 and v9,
-  IPFIX, sFlow 2 and 4, unknown), agent (`unknown_agent`, `ambiguous_agent`,
-  `out_of_scope`), agent rate (`rate_limited`), decoding (`malformed`).
-  Drops are counted per interval and reason only: no address and no byte of
-  a dropped datagram is stored or logged.
+  protocol, decided by the header, never by the port (`other_protocol`, per
+  protocol and version: NetFlow v9, IPFIX, sFlow 2 and 4, unknown); then for
+  sFlow v5 the agent (`unknown_agent`, `ambiguous_agent`, `out_of_scope`) and
+  for NetFlow v5 the exporter (`unknown_exporter`, `out_of_scope`); the rate per
+  agent or exporter (`rate_limited`); decoding (`malformed`). Drops are counted
+  per interval, reason, protocol and, for NetFlow, listen port only: no
+  address and no byte of a dropped datagram is stored or logged.
 
 ### Which device a datagram belongs to
 
@@ -638,3 +640,68 @@ stack test with the lab generator through the web port.
 | S2 | 30 samples are enough at the sampling rates in use | Error bounds of the coherence check per sampling rate |
 | S3 | On the evaluation server the UDP source address reaches the container unchanged | Compare the recorded source address with the agent address of accepted devices |
 | S4 | A real agent announces an address that discovery stores for its device | The `unknown_agent` count of the receiver status after a replay or real reception |
+
+### NetFlow v5
+
+`add-netflow-v5-input` feeds NetFlow v5 to the same analysis. sFlow is
+unchanged: a baseline recorded before the change, of stored rows, API
+responses and coherence output, is compared on every test run.
+
+- **One flow record model.** sFlow samples and NetFlow records become common
+  flow records with a basis: `sampled` (scaled by a sampling rate, inferred),
+  `counted` (the exporter's own counts of a flow inside one interval,
+  observed) or `apportioned` (the part of a counted flow that crosses interval
+  boundaries, inferred). A value read over several parts is observed only when
+  every part is counted, and shows its observed share otherwise. The two
+  sources are never added together: a device that sends both appears once
+  per source.
+- **Decoding.** A 24-byte header and `count` records of 48 bytes; a count of 0
+  or above 30, or a length that is not exactly `24 + 48 × count`, makes the
+  whole datagram malformed. Next hop, AS numbers, masks, TCP flags and ToS are
+  never kept.
+- **Which device a datagram belongs to.** NetFlow v5 names no exporter, and
+  Docker Desktop rewrites the source address. `NETSCANNER_NETFLOW_EXPORTERS`
+  assigns each listen port to an address the inventory holds for the
+  exporter, resolved like an sFlow agent address (`netflow-port-assignment`).
+  Only on a port without an assignment, and only when enabled, the source
+  address is used if it belongs to exactly one in-scope device and is neither
+  a default gateway of the container nor an untrusted source
+  (`netflow-source-address`). Both are inferred, with the port, the address and
+  the inventory row as evidence, stored on the reception record apart from the
+  origin of the values. sFlow on a port assigned to another device keeps its
+  agent attribution, and the mismatch is counted per port.
+- **Sampling** comes from each datagram's header: an interval of 0 or 1 means
+  the exporter's own counts; 2 or more scales the records, with the variance
+  term `N(N−1)·octets²/packets` (every packet at the flow's mean length).
+- **Flow time.** `first` and `last` are placed with `sys_uptime` against the
+  receive time, never the exporter's clock, whose offset is only shown. A flow
+  that crosses interval boundaries is spread in proportion to time, in integer
+  milliseconds, the parts adding up exactly; a late part is a row of the newer
+  reception pointing to the earlier interval, so stored rows are never
+  rewritten. An interval stays provisional until the active timeout and one
+  interval have passed; deviations and the coherence check skip it.
+- **Lost flows** come from `flow_sequence` per device, port, engine type and
+  id; a late datagram takes back the loss of its gap, and a jump or an uptime
+  more than 60 s lower is a restart.
+- **Coherence with SNMP polling.** `python -m netscanner.sflow.coherence
+  --source netflow --counters snmp` compares the NetFlow bytes of each final
+  interval with the octet increase integrated from the polling rates of the
+  same interface, printing the relative error, the error with 18 bytes per
+  packet of Layer 2 overhead and, for sampled values, the 95 % bound, with
+  numbered devices, interfaces and intervals only. On a firewall NetFlow is
+  expected a little below the counters (its own traffic, denied packets,
+  non-IP frames); the interpretation is in the command's documentation.
+- **Validation.** The NetFlow generator of the lab (`lab/sflow/netflow.py`)
+  checks every number. A real capture is checked by the author as for sFlow,
+  one exporter per capture, replayed to the port assigned to it; the census
+  prints the sampling modes and intervals and the lost flows (NF1, NF3). The
+  comparison with SNMP needs the same interfaces polled over the same period,
+  so it is run on a live export.
+
+| Id | Hypothesis | How it will be verified |
+|----|------------|-------------------------|
+| NF1 | A Juniper SRX header carries the sampling it applies | Census of sampling modes and intervals against the exporter's configuration; a ratio near 1/N in the coherence check refutes it |
+| NF2 | The SRX fills `input` and `output` with its SNMP `ifIndex` | Share of NetFlow interface rows not in the inventory; coherence rows for polled interfaces |
+| NF3 | `flow_sequence` counts flows per engine | Lost flows of the census equal those of the receiver after a clean replay |
+| NF4 | Flows respect the timeouts and agree with `sys_uptime` | `flow_time_invalid` and `flow_span_exceeded` near 0, stable clock offset |
+| NF5 | On the evaluation host the source is rewritten, so port assignment is the usable method | Receiver status after a replay or live export |

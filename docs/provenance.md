@@ -239,12 +239,28 @@ method with its origin and version.
 | `cdp-capabilities-bits` | observed | 1 | CDP capabilities decoded from `cdpCacheCapabilities` as a 32-bit value, least significant bit first (`netscanner.discovery.cdp`); computed when reading | None beyond CISCO-CDP-MIB |
 | `sflow-sample-scaling` | inferred | 1 | Bytes and frames that a set of sFlow flow samples stands for: the sum of each sample's frame length times its own sampling rate, and of the sampling rates; with the samples, the lowest and highest rate, the drops and the variance estimate `Σ N(N−1)L²` (`add-sflow-analysis` D5) | Random 1-in-N sampling as sFlow.org describes; the agent's rate and frame length are right; error at 95 % `1.96·√V / bytes` |
 | `sflow-mean-deviation` | inferred | 1 | A sender, receiver, protocol or interface whose estimated bytes in an interval exceed the factor times its mean over the previous intervals in which it appeared, with minimum samples and baseline; computed when reading, never stored (`add-sflow-analysis` D9) | Factor, baseline and minimum samples are hypotheses (S1, S2); daily cycles are not modelled |
+| `netflow-sample-scaling` | inferred | 1 | Bytes and frames that NetFlow v5 records of a sampled exporter stand for: each record's octets and packets times the sampling interval of its own datagram header, with the variance `Σ N(N−1)·octets²/packets` (`add-netflow-v5-input` D6) | The header's interval is the one applied (NF1); random 1-in-N sampling; V is underestimated when packet sizes vary within a flow |
+| `netflow-exporter-count` | observed | 1 | Octets and packets the exporter counted itself, for flows lying wholly inside one interval under a header that declares no sampling: a plain sum (`add-netflow-v5-input` D6, D7) | The header's declaration of no sampling is true (NF1); NetFlow v5 counts Layer 3 bytes, not frames |
+| `netflow-uniform-apportioning` | inferred | 1 | The part of a flow that crosses interval boundaries that falls in each interval, in proportion to time, the parts adding up exactly to the flow (`add-netflow-v5-input` D8) | Constant rate within the flow; right flow times (NF4); recent intervals are provisional |
+| `netflow-mean-deviation` | inferred | 1 | `sflow-mean-deviation` on the NetFlow series of a key, final intervals only; computed when reading, never stored (`add-netflow-v5-input` D11) | As `sflow-mean-deviation`; minimum samples only for sampled values |
+| `netflow-port-assignment` | inferred | 1 | Device of a NetFlow v5 datagram: the inventory device holding the address `NETSCANNER_NETFLOW_EXPORTERS` assigns to its listen port (`add-netflow-v5-input` D5) | Only that device sends to that port; NetFlow v5 names no exporter and has no authentication |
+| `netflow-source-address` | inferred | 1 | Device of a NetFlow v5 datagram on an unassigned port: the one in-scope device holding its UDP source address, never a gateway of the container (`add-netflow-v5-input` D5) | The source was not rewritten on its way (false behind Docker Desktop) |
+| `sflow-agent-address` | observed | 1 | Device of an sFlow v5 datagram: the inventory device holding the agent address the datagram carries (`add-sflow-analysis` D3) | None beyond sFlow v5; it has no authentication |
 
-sFlow data has no SNMP query: its source is the reception record of the
-agent's device and interval (`sflow_receptions`), which holds the agent
-address, the last UDP source address (unreliable, never used to identify a
-device), the datagrams accepted, the sequence gaps and the receive times.
-Interface counters of sFlow counter samples are observed, like the same
+Flow data has no SNMP query: its source is the reception record of the
+device, protocol, exporter address, listen port and interval
+(`flow_receptions`). It holds the agent or exporter address, the last UDP
+source address (unreliable), the datagrams accepted, the sequence gaps
+(sFlow) or the flows and lost flows (NetFlow), the receive times, and how the
+device was attributed: `sflow-agent-address` (observed: the agent address is
+a field the protocol defines) or, for NetFlow, `netflow-port-assignment` or
+`netflow-source-address` (inferred, with the listen port, the address and
+the inventory address row it matched as evidence). The attribution is a
+group of fields of its own: a counted NetFlow value is observed even when
+its reception's attribution is inferred. Each stored traffic value has one
+basis: `sampled` (inferred, scaled), `counted` (observed) or `apportioned`
+(inferred); a value read over several parts is observed only when every part
+is. Interface counters of sFlow counter samples are observed, like the same
 counters read over SNMP; their rates use `counter-delta`.
 
 The LLDP local port mapping tries the rules in this order: name (observed),

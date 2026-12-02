@@ -458,7 +458,7 @@
   },
   "traffic": {
     "title": "Traffic analysis",
-    "intro": "Traffic estimated from the sFlow samples that devices send. Every estimated value is marked; counter-sample rates are observed.",
+    "intro": "Traffic from the sFlow and NetFlow v5 that devices send. Every value says its source and whether it is observed (counted by the device) or estimated; the sources are never added together.",
     "range": "Range",
     "ranges": {
       "1h": "Last hour",
@@ -471,7 +471,7 @@
     "apply": "Apply",
     "range_error": "The range is not valid: both dates are needed and it cannot be longer than the retention.",
     "load_error": "Traffic data could not be loaded.",
-    "no_data": "No sFlow data was received in this range. This does not mean there was no traffic: no agent sent datagrams that were accepted. Check the receiver status below.",
+    "no_data": "No flow data (sFlow or NetFlow) was received in this range. This does not mean there was no traffic: no device sent datagrams that were accepted. Check the receiver status below.",
     "estimated": "estimated",
     "details": "basis",
     "method_estimate": "Sum of each sample’s frame length times its own sampling rate.",
@@ -480,7 +480,9 @@
     "sampling_rates": "Sampling rates",
     "error": "Error at 95 %",
     "flags": {
-      "samples_dropped": "samples dropped by the agent"
+      "samples_dropped": "samples dropped by the agent",
+      "flows_lost": "flows lost",
+      "apportioned": "spread over intervals"
     },
     "counter_reasons": {
       "counter_decrease": "counter decreased: no rate",
@@ -505,7 +507,9 @@
       "est_in": "Estimated in",
       "est_out": "Estimated out",
       "counter_in": "Counter in",
-      "counter_out": "Counter out"
+      "counter_out": "Counter out",
+      "flow_in": "NetFlow in",
+      "flow_out": "NetFlow out"
     },
     "top": {
       "sender": "Top senders",
@@ -529,7 +533,8 @@
     "no_insufficient": "None.",
     "insufficient_reasons": {
       "insufficient_samples": "too few samples in the interval",
-      "short_baseline": "too few earlier intervals to compare with"
+      "short_baseline": "too few earlier intervals to compare with",
+      "provisional": "the interval is still provisional"
     },
     "deviation_limits": "A key without earlier intervals raises nothing, daily cycles are not modelled, and a key below the top in earlier intervals has no baseline.",
     "dimension": "Kind",
@@ -565,8 +570,52 @@
       "unknown_agent": "agent address not in the inventory",
       "ambiguous_agent": "agent address held by two devices",
       "out_of_scope": "device outside the scope",
-      "store_unavailable": "intervals lost while the database was unavailable"
+      "store_unavailable": "intervals lost while the database was unavailable",
+      "unknown_exporter": "exporter not identified (port not assigned, or no device holds its address)"
     },
-    "other_protocol": "of them, {{protocol}}"
+    "other_protocol": "of them, {{protocol}}",
+    "sources": {
+      "sflow": "sFlow",
+      "netflow": "NetFlow"
+    },
+    "source": "Source",
+    "observed_share": "{{share}} observed",
+    "provisional": "provisional",
+    "provisional_note": "Provisional: flows exported later may still add to this interval.",
+    "flows": "Flows",
+    "parts": "Parts",
+    "bases": {
+      "counted": "counted by the device",
+      "apportioned": "spread over intervals",
+      "sampled": "scaled from samples"
+    },
+    "method_netflow": {
+      "netflow-exporter-count": "Octets and packets the exporter counted, for flows inside the interval.",
+      "netflow-sample-scaling": "Octets and packets of sampled flows times the sampling interval of their datagram.",
+      "netflow-uniform-apportioning": "Includes parts of flows that cross interval boundaries, spread in proportion to time."
+    },
+    "attribution_label": "Attributed",
+    "attribution": {
+      "sflow-agent-address": "by its agent address (observed)",
+      "netflow-port-assignment": "by its port (inferred)",
+      "netflow-source-address": "by its source address (inferred)"
+    },
+    "chart_note_netflow": "Lines: NetFlow bytes per interval. Shaded intervals are provisional.",
+    "top_source": "{{title}} ({{source}})",
+    "port": "Port",
+    "lost_flows": "Lost flows",
+    "clock_offset": "Clock offset",
+    "clock_offset_value": "{{seconds}} s",
+    "assignments": "NetFlow port assignments",
+    "assignment_address": "Assigned address",
+    "assignment_state": "State",
+    "assignment_states": {
+      "resolved": "resolved",
+      "unknown": "no device holds this address",
+      "ambiguous": "address held by two devices",
+      "out_of_scope": "device outside the scope"
+    },
+    "mismatch": "sFlow of another device",
+    "drops_per_port": "NetFlow drops per port"
   }
 }

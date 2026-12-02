@@ -6,7 +6,7 @@ context: |
   ## What it is
   NetScanner is a self-hosted web application for SNMP-based discovery,
   inventory, topology and basic monitoring of enterprise networks, plus
-  traffic analysis with sFlow v5. It is the Final Degree Project (TFE) of
+  traffic analysis with sFlow v5 and NetFlow v5. It is the Final Degree Project (TFE) of
   the Bachelor's Degree in Computer Engineering at UNIR (Universidad
   Internacional de La Rioja). One developer, limited time: essential
   requirements first, a small well-tested core beats broad coverage.
@@ -124,6 +124,11 @@ context: |
     external C binary whose text output would have to be parsed again, and
     it would not let the service validate every field it stores. Validated
     with synthetic sFlow only; real devices are a documented limitation.
+  - NetFlow: DECIDED in add-netflow-v5-input: NetFlow v5 decoded by the same
+    `sflow` service with its own parser (standard library only), on a common
+    flow record model; exporters attributed by port assignment (inferred).
+    NetFlow v9 and IPFIX (templates) are the next step, described in that
+    change's design (D15).
   - Frontend: React, TypeScript, Vite, react-i18next.
   - Topology map library: DECIDED in add-topology-view (iteration 3):
     Cytoscape.js 3.35.0, exact version, MIT licence, no runtime

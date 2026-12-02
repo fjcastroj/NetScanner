@@ -397,7 +397,23 @@ export const ACTIVE_STATUSES: RunStatus[] = ['pending', 'running']
 
 // --- Traffic analysis (add-sflow-analysis D10) ----------------------------------
 
-// A value estimated from flow samples: always inferred, with what it rests on.
+// A traffic value: sFlow estimates are always inferred; NetFlow values are
+// observed only when every part was counted by the device
+// (add-netflow-v5-input D7). The fields added for NetFlow are optional, so
+// values without them read as sFlow.
+export type FlowSource = 'sflow' | 'netflow'
+export type FlowBasis = 'sampled' | 'counted' | 'apportioned'
+
+export type ValuePart = {
+  basis: FlowBasis
+  bytes: number
+  frames: number
+  samples: number
+  flows: number
+  origin: 'observed' | 'inferred'
+  method: string
+}
+
 export type Estimate = {
   bytes: number
   frames: number
@@ -408,8 +424,14 @@ export type Estimate = {
   drops: number
   relative_error_95: number | null
   flags: string[]
-  origin: 'inferred'
+  origin: 'inferred' | 'observed'
   method: string
+  source?: FlowSource
+  basis?: FlowBasis
+  flows?: number
+  observed_share?: number | null
+  parts?: ValuePart[]
+  provisional?: boolean | null
 }
 
 // A rate from two counter samples: observed, or a gap with its reason.
@@ -426,6 +448,7 @@ export type TrafficInterval = {
   in: Estimate
   out: Estimate
   counter: { in: CounterRate; out: CounterRate } | null
+  provisional?: boolean | null
 }
 
 export type TrafficInterface = {
@@ -438,10 +461,19 @@ export type TrafficInterface = {
   intervals: TrafficInterval[]
 }
 
+export type Attribution = { origin: 'observed' | 'inferred'; methods: string[] }
+
 export type TrafficUsage = {
   from: string
   to: string
-  devices: { device_id: number; sys_name: string | null; seconds: number; interfaces: TrafficInterface[] }[]
+  devices: {
+    device_id: number
+    sys_name: string | null
+    seconds: number
+    interfaces: TrafficInterface[]
+    source?: FlowSource
+    attribution?: Attribution | null
+  }[]
 }
 
 export type TrafficDimension = 'sender' | 'receiver' | 'protocol'
@@ -451,6 +483,7 @@ export type TrafficTop = {
   items: (Estimate & { key: string })[]
   other: Estimate | null
   total_bytes: number
+  source?: FlowSource
 }
 
 export type Deviation = {
@@ -461,8 +494,9 @@ export type Deviation = {
   interval_start: string
   bytes: number
   samples: number
+  source?: FlowSource
   ratio?: number | null
-  reason?: 'insufficient_samples' | 'short_baseline'
+  reason?: 'insufficient_samples' | 'short_baseline' | 'provisional'
   evidence?: { factor: number; mean_bytes: number; baseline_intervals: string[]; samples: number }
 }
 
@@ -472,6 +506,8 @@ export type TrafficDeviations = {
   insufficient: Deviation[]
 }
 
+export type AssignmentState = 'resolved' | 'unknown' | 'ambiguous' | 'out_of_scope'
+
 export type TrafficStatus = {
   accepted: {
     interval_start: string
@@ -480,8 +516,25 @@ export type TrafficStatus = {
     agent_address: string
     datagrams: number
     sequence_gaps: number
+    source?: FlowSource
+    listen_port?: number | null
+    attribution?: { method: string; origin: 'observed' | 'inferred' }
+    lost_flows?: number
+    out_of_order?: number
+    exporter_restarts?: number
+    clock_offset_ms?: number | null
   }[]
   accepted_total: number
   drops_by_reason: Record<string, number>
   drops_by_protocol: Record<string, number>
+  drops_by_port?: Record<string, Record<string, number>>
+  assignments?: {
+    port: number
+    address: string
+    state: AssignmentState
+    device_id: number | null
+    sys_name: string | null
+    assignment_mismatch: number
+  }[]
+  lost_flows?: number
 }

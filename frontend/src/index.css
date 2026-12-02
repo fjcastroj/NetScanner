@@ -570,6 +570,22 @@ table.neighbors tr.stale td {
   border-style: dashed;
 }
 
+/* The source of a traffic value (add-netflow-v5-input D11). */
+.badge-source {
+  font-weight: 600;
+}
+
+.badge-netflow {
+  border-color: #7c3aed;
+  color: #6d28d9;
+}
+
+.badge-provisional {
+  border-color: #ca8a04;
+  color: #a16207;
+  border-style: dotted;
+}
+
 .traffic-range {
   display: flex;
   flex-wrap: wrap;

@@ -163,6 +163,30 @@ synthetic pcap files of the census and replay tests:
 python lab/sflow/generate.py pcap lab-sflow.pcap --intervals 2
 ```
 
+## Synthetic NetFlow v5
+
+`lab-netflow` (`lab/sflow/netflow.py`, standard library only, the same image
+as `lab-sflow` with another command) sends NetFlow v5 to the `sflow` service
+from `lab-srx-01`'s namespace (`network_mode: "service:lab-srx-01"`), so its
+datagrams leave from 10.99.0.13. NetFlow v5 names no exporter: the lab
+assigns the NetFlow port 2055 to 10.99.0.13 (`NETSCANNER_NETFLOW_EXPORTERS`),
+so the main stream is attributed to `srx-01` by its port. A probe stream of
+one flow per interval goes to the sFlow port, which has no assignment; the lab
+enables source attribution, and the lab network keeps the source address, so
+the probe is attributed to `srx-01` by its source address.
+
+The pattern is in `lab/manifest.yaml` under `generators`: flows that lie
+inside an interval (counted, observed), one flow per interval that crosses
+into the next one (apportioned, estimated), one datagram in three withheld
+(lost flows), and a spike after 13 regular intervals. The active timeout is
+60 s in the lab, so an interval stops being provisional two minutes after it
+ends. The same module builds the decoder test datagrams and writes NetFlow
+pcap files:
+
+```sh
+python lab/sflow/netflow.py pcap lab-netflow.pcap --intervals 2
+```
+
 ## Regenerating the synthetic data
 
 ```sh
