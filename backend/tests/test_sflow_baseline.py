@@ -66,7 +66,18 @@ TABLES = (
 ID_KEYS = frozenset({"id", "device_id", "reception_id", "interface_id"})
 
 # Fields added since the baseline was recorded, and tables or columns renamed.
-ADDED: frozenset[str] = frozenset()
+ADDED: frozenset[str] = frozenset(
+    {
+        # task 1.2: the basis of every part, and the counted flows (0 for sFlow)
+        "aggregator[].records[].interfaces[].basis",
+        "aggregator[].records[].interfaces[].inbound.flows",
+        "aggregator[].records[].interfaces[].outbound.flows",
+        "aggregator[].records[].tops[].basis",
+        "aggregator[].records[].tops[].estimate.flows",
+    }
+)
+# What every added field holds for sFlow.
+ADDED_VALUES: dict[str, object] = {"basis": "sampled", "flows": 0}
 RENAMED: dict[str, str] = {}
 
 
@@ -284,7 +295,25 @@ async def test_sflow_results_equal_the_baseline(engine: AsyncEngine, settings: S
         BASELINE.write_text(json.dumps(result, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         pytest.skip("baseline recorded; run again without NETSCANNER_RECORD_SFLOW_BASELINE")
     expected = json.loads(BASELINE.read_text(encoding="utf-8"))
-    assert differences(expected, result) == []
+    found = sorted(set(differences(expected, result)))
+    assert not found, "differences from the baseline:\n" + "\n".join(found)
+    assert added_values(result) <= set(ADDED_VALUES.items())
+
+
+def added_values(value: Any, path: str = "") -> set[tuple[str, object]]:
+    """The (field, value) pairs found at the paths of ADDED."""
+    out: set[tuple[str, object]] = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            here = f"{path}.{key}" if path else key
+            if here in ADDED:
+                out.add((key, item))
+            else:
+                out |= added_values(item, here)
+    elif isinstance(value, list):
+        for item in value:
+            out |= added_values(item, f"{path}[]")
+    return out
 
 
 def test_the_comparison_names_every_difference() -> None:

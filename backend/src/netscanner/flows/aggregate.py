@@ -1,0 +1,291 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Francisco Javier Castro Jiménez
+# Developed as part of the Final Degree Project (TFE), Bachelor's Degree in
+# Computer Engineering, Universidad Internacional de La Rioja (UNIR).
+"""Interval aggregation of flow records (add-netflow-v5-input D2, D7; add-sflow-analysis D5, D8).
+
+Per reception (device, exporter address, interval) and per basis: the bytes and
+frames per interface and direction, and the top N senders, receivers and
+protocols with the rest in ``other``.
+
+- A ``sampled`` record adds ``bytes × rate`` bytes, ``packets × rate`` frames,
+  ``packets`` samples and ``rate × (rate − 1) × bytes² / packets`` to the
+  variance estimate V. With one frame per record (sFlow) that is ``N(N−1)L²``.
+- A ``counted`` record adds its bytes and packets and one flow, with no
+  variance: the device counted them.
+
+Values of different bases are kept in separate parts, never added together.
+Pure code: the caller gives the time and decides what is accepted.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+from netscanner.flows.model import BASES, Address, Basis, FlowRecord, protocol_key
+from netscanner.store.models import OTHER_KEY, SFLOW_DIMENSIONS
+from netscanner.store.traffic import (
+    CounterRecord,
+    Estimate,
+    InterfaceAggregate,
+    IntervalRecord,
+    Reception,
+    TopAggregate,
+)
+
+KEY_LIMIT = 10_000  # distinct keys per reception, across its parts (add-sflow-analysis D8)
+
+
+def interval_start(when: datetime, seconds: int) -> datetime:
+    epoch = int(when.timestamp())
+    return datetime.fromtimestamp(epoch - epoch % seconds, tz=UTC)
+
+
+@dataclass
+class Sum:
+    bytes: int = 0
+    frames: int = 0
+    samples: int = 0
+    flows: int = 0
+    variance: int | float = 0
+    min_rate: int = 0
+    max_rate: int = 0
+
+    def add(self, record: FlowRecord) -> None:
+        if record.basis == "counted":
+            self.bytes += record.bytes
+            self.frames += record.packets
+            self.flows += 1
+            return
+        rate = record.rate
+        assert rate is not None  # noqa: S101 - checked by FlowRecord
+        self.bytes += record.bytes * rate
+        self.frames += record.packets * rate
+        self.samples += record.packets
+        term = rate * (rate - 1) * record.bytes * record.bytes
+        # Exact integers for one frame per record, as sFlow always gives.
+        self.variance += term if record.packets == 1 else term / record.packets
+        self.min_rate = rate if not self.min_rate else min(self.min_rate, rate)
+        self.max_rate = max(self.max_rate, rate)
+
+    def merge(self, other: Sum) -> None:
+        self.bytes += other.bytes
+        self.frames += other.frames
+        self.samples += other.samples
+        self.flows += other.flows
+        self.variance += other.variance
+        if other.max_rate:
+            self.min_rate = (
+                other.min_rate if not self.min_rate else min(self.min_rate, other.min_rate)
+            )
+            self.max_rate = max(self.max_rate, other.max_rate)
+
+    def used(self) -> bool:
+        return bool(self.samples or self.flows)
+
+    def estimate(self) -> Estimate:
+        return Estimate(self.bytes, self.frames, self.samples, float(self.variance), self.flows)
+
+
+@dataclass
+class _Interface:
+    inbound: Sum = field(default_factory=Sum)
+    outbound: Sum = field(default_factory=Sum)
+    drops: int = 0
+
+
+@dataclass
+class Part:
+    """What the records of one basis add to a reception."""
+
+    interfaces: dict[int, _Interface] = field(default_factory=dict)
+    tops: dict[str, dict[str, Sum]] = field(
+        default_factory=lambda: {d: {} for d in SFLOW_DIMENSIONS}
+    )
+    others: dict[str, Sum] = field(default_factory=lambda: {d: Sum() for d in SFLOW_DIMENSIONS})
+
+    def interface(self, if_index: int) -> _Interface:
+        found = self.interfaces.get(if_index)
+        if found is None:
+            found = self.interfaces[if_index] = _Interface()
+        return found
+
+
+@dataclass
+class ReceptionInterval:
+    """One device and exporter address in one interval: the reception record to be."""
+
+    device_id: int
+    address: Address
+    first: datetime
+    last: datetime
+    source: Address | None = None
+    datagrams: int = 0
+    sequence_gaps: int = 0
+    skipped: Counter[str] = field(default_factory=Counter)
+    parts: dict[Basis, Part] = field(default_factory=dict)
+    keys: int = 0
+    key_limit: bool = False
+    counters: dict[int, CounterRecord] = field(default_factory=dict)
+
+    def received(self, at: datetime, source: Address | None) -> None:
+        self.datagrams += 1
+        self.first = min(self.first, at)
+        self.last = max(self.last, at)
+        self.source = source
+
+    def _part(self, basis: Basis) -> Part:
+        found = self.parts.get(basis)
+        if found is None:
+            found = self.parts[basis] = Part()
+        return found
+
+    def _top(self, part: Part, dimension: str, key: str, record: FlowRecord, limit: int) -> None:
+        bucket = part.tops[dimension].get(key)
+        if bucket is None:
+            if self.keys >= limit:
+                self.key_limit = True
+                part.others[dimension].add(record)
+                return
+            bucket = part.tops[dimension][key] = Sum()
+            self.keys += 1
+        bucket.add(record)
+
+    def add(self, record: FlowRecord, key_limit: int = KEY_LIMIT) -> None:
+        part = self._part(record.basis)
+        if record.input is not None:
+            found = part.interface(record.input)
+            found.inbound.add(record)
+            found.drops += record.drops
+        if record.output is not None:
+            part.interface(record.output).outbound.add(record)
+        if record.src is not None and record.dst is not None:
+            self._top(part, "sender", str(record.src), record, key_limit)
+            self._top(part, "receiver", str(record.dst), record, key_limit)
+        key = protocol_key(record)
+        if key is not None:
+            self._top(part, "protocol", key, record, key_limit)
+
+    def record(self, start: datetime, seconds: int, top_n: int) -> IntervalRecord:
+        interfaces = []
+        tops = []
+        for basis in BASES:
+            part = self.parts.get(basis)
+            if part is None:
+                continue
+            interfaces += _interfaces(part, basis)
+            tops += _tops(part, basis, top_n)
+        reception = Reception(
+            device_id=self.device_id,
+            agent_address=self.address,
+            interval_start=start,
+            interval_seconds=seconds,
+            datagrams=self.datagrams,
+            first_received_at=self.first,
+            last_received_at=self.last,
+            source_address=self.source,
+            sequence_gaps=self.sequence_gaps,
+            skipped=dict(self.skipped),
+            key_limit=self.key_limit,
+        )
+        counters = tuple(c for _, c in sorted(self.counters.items()))
+        return IntervalRecord(reception, tuple(interfaces), tuple(tops), counters)
+
+
+def _interfaces(part: Part, basis: Basis) -> list[InterfaceAggregate]:
+    out = []
+    for if_index, i in sorted(part.interfaces.items()):
+        rated = [s for s in (i.inbound, i.outbound) if s.max_rate]
+        out.append(
+            InterfaceAggregate(
+                if_index,
+                i.inbound.estimate(),
+                i.outbound.estimate(),
+                min((s.min_rate for s in rated), default=0),
+                max((s.max_rate for s in rated), default=0),
+                i.drops,
+                basis,
+            )
+        )
+    return out
+
+
+def _tops(part: Part, basis: Basis, top_n: int) -> list[TopAggregate]:
+    out = []
+    for dimension in SFLOW_DIMENSIONS:
+        ranked = sorted(part.tops[dimension].items(), key=lambda kv: (-kv[1].bytes, kv[0]))
+        other = Sum()
+        other.merge(part.others[dimension])
+        for n, (key, total) in enumerate(ranked):
+            if n < top_n and key != OTHER_KEY:
+                out.append(
+                    TopAggregate(
+                        dimension, key, total.estimate(), total.min_rate, total.max_rate, basis
+                    )
+                )
+            else:
+                other.merge(total)
+        if other.used():
+            out.append(
+                TopAggregate(
+                    dimension, OTHER_KEY, other.estimate(), other.min_rate, other.max_rate, basis
+                )
+            )
+    return out
+
+
+@dataclass(frozen=True)
+class IntervalDrops:
+    interval_start: datetime
+    interval_seconds: int
+    counts: dict[tuple[str, str], int]
+
+
+@dataclass(frozen=True)
+class Flushed:
+    """What one interval leaves to store: its records and its drop counts."""
+
+    records: tuple[IntervalRecord, ...]
+    drops: IntervalDrops
+
+
+class FlowAggregator:
+    """Receptions of the current interval, and the drops counted in it."""
+
+    def __init__(self, interval_seconds: int, top_n: int, now: datetime) -> None:
+        self.seconds = interval_seconds
+        self.top_n = top_n
+        self.start = interval_start(now, interval_seconds)
+        self.receptions: dict[tuple[int, Address], ReceptionInterval] = {}
+        self.drops: Counter[tuple[str, str]] = Counter()
+
+    def reception(
+        self, device_id: int, address: Address, received_at: datetime, source: Address | None
+    ) -> ReceptionInterval:
+        """The reception of a datagram just accepted, counted as received."""
+        key = (device_id, address)
+        found = self.receptions.get(key)
+        if found is None:
+            found = self.receptions[key] = ReceptionInterval(
+                device_id, address, received_at, received_at
+            )
+        found.received(received_at, source)
+        return found
+
+    def rollover(self, now: datetime, *, force: bool = False) -> Flushed | None:
+        """Close the current interval if ``now`` is past it, or at once with ``force``."""
+        if not force and now < self.start + timedelta(seconds=self.seconds):
+            return None
+        flushed = Flushed(
+            tuple(r.record(self.start, self.seconds, self.top_n) for r in self.receptions.values()),
+            IntervalDrops(self.start, self.seconds, dict(self.drops)),
+        )
+        self.start = interval_start(now, self.seconds)
+        self.receptions = {}
+        self.drops = Counter()
+        return flushed
+
+    def drop(self, reason: str, protocol: str = "") -> None:
+        self.drops[(reason, protocol)] += 1

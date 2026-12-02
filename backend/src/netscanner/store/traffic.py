@@ -50,6 +50,7 @@ class Estimate:
     frames: int = 0
     samples: int = 0
     variance: float = 0.0
+    flows: int = 0  # counted records (add-netflow-v5-input D7); 0 for sampled ones
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class InterfaceAggregate:
     min_rate: int
     max_rate: int
     drops: int = 0
+    basis: str = "sampled"  # add-netflow-v5-input D7
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ class TopAggregate:
     estimate: Estimate
     min_rate: int
     max_rate: int
+    basis: str = "sampled"  # add-netflow-v5-input D7
 
 
 @dataclass(frozen=True)
