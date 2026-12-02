@@ -296,6 +296,7 @@ NetFlow v5 `input` and `output` are 16-bit `ifIndex` values. They are matched wi
 - Every value gains `source` (`sflow`, `netflow`), `basis` or the `parts` list, `origin`, `method` and, for NetFlow, `provisional`.
 - Every device entry gains `attribution`: method, origin and evidence summary.
 - `sample`-related fields are null where a part has no samples. For a counted part, the samples are replaced by `flows`.
+- `GET /api/traffic/top` reads one source at a time, with `source=sflow` (the default, so existing calls are unchanged) or `source=netflow`, because values of different sources are never added together (implementation note, group 6).
 - `GET /api/traffic/status` adds per interval:
   - the port assignments with their resolution state (`resolved`, `unknown`, `ambiguous`, `out_of_scope`) and `assignment_mismatch` counts;
   - drops per reason, protocol and port;

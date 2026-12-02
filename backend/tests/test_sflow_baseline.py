@@ -121,12 +121,68 @@ ADDED: frozenset[str] = frozenset(
         "stored.traffic_interface_aggregates[].out_flows",
         "stored.traffic_top_aggregates[].flows",
         "stored.sflow_drops[].listen_port",
+        # task 6.1 to 6.3: every API value states its source (and basis); NetFlow
+        # receptions, assignments, drops per port and losses in the status
+        "api.interfaces.devices[].source",
+        "api.interfaces.devices[].attribution",
+        *(
+            f"api.interfaces.devices[].interfaces[].{where}.{name}"
+            for where in ("in", "out", "intervals[].in", "intervals[].out")
+            for name in ("source", "basis")
+        ),
+        "api.interfaces.devices[].interfaces[].intervals[].provisional",
+        *(
+            f"api.{query}.{name}"
+            for query in ("top_sender", "top_receiver", "top_protocol", "top_sender_limit_1")
+            for name in ("source", "items[].source", "items[].basis", "other.source", "other.basis")
+        ),
+        "api.deviations.deviations[].source",
+        "api.deviations_spike.deviations[].source",
+        "api.deviations.insufficient[].source",
+        "api.deviations_spike.insufficient[].source",
+        *(
+            f"api.status.accepted[].{name}"
+            for name in (
+                "protocol",
+                "source",
+                "listen_port",
+                "attribution",
+                "flows",
+                "lost_flows",
+                "out_of_order",
+                "exporter_restarts",
+                "clock_offset_ms",
+                "assignment_mismatch",
+                "assignment_mismatch_ports",
+            )
+        ),
+        "api.status.drops[].listen_port",
+        "api.status.drops_by_port",
+        "api.status.assignments",
+        "api.status.lost_flows",
     }
 )
 # What every added field holds for sFlow. RECEPTION_INTERVAL: that record's own
 # reception interval (stored as NULL, which means the same).
 RECEPTION_INTERVAL = "<the reception's own interval>"
+
+
+class Alternatives(tuple):
+    """An added field that holds one of these values, depending on where it is."""
+
+
 ADDED_VALUES: dict[str, object] = {
+    "source": "sflow",
+    "provisional": False,
+    "attribution": Alternatives(
+        (
+            {"origin": "observed", "methods": ["sflow-agent-address"]},  # per device
+            {"method": "sflow-agent-address", "origin": "observed"},  # per reception
+        )
+    ),
+    "assignment_mismatch_ports": {},
+    "drops_by_port": {},
+    "assignments": [],
     "basis": "sampled",
     "flows": 0,
     "in_flows": 0,
@@ -368,8 +424,15 @@ async def test_sflow_results_equal_the_baseline(engine: AsyncEngine, settings: S
     expected = json.loads(BASELINE.read_text(encoding="utf-8"))
     found = sorted(set(differences(expected, result)))
     assert not found, "differences from the baseline:\n" + "\n".join(found)
-    unexpected = [(k, v) for k, v in added_values(result) if ADDED_VALUES.get(k, ...) != v]
+    unexpected = [(k, v) for k, v in added_values(result) if not allowed(k, v)]
     assert not unexpected, f"added fields with values sFlow never gives: {unexpected[:10]}"
+
+
+def allowed(key: str, value: object) -> bool:
+    expected = ADDED_VALUES.get(key, ...)
+    if isinstance(expected, Alternatives):
+        return value in expected
+    return expected == value
 
 
 def added_values(

@@ -75,7 +75,7 @@
 
 ## 6. Reading, deviations and API
 
-- [ ] 6.1 Update `traffic/reading.py` and `traffic/estimates.py`:
+- [x] 6.1 Update `traffic/reading.py` and `traffic/estimates.py`:
   - values per source;
   - sums of parts across receptions per traffic interval;
   - origin `observed` only when every part is observed, with the observed share in the evidence;
@@ -84,8 +84,8 @@
   - the NetFlow status: assignments, mismatches, drops per port, lost flows, restarts, clock offset.
 
   Add tests for every scenario of the traffic-analysis and inventory-api deltas. The baseline of 1.1 passes
-- [ ] 6.2 Update `traffic/deviations.py`: series per source; the method per source; minimum samples only for sampled values (sampled packets for NetFlow); provisional intervals skipped. Add tests with the NetFlow generator's spike, provisional and final, and with a device that has both sources
-- [ ] 6.3 Update `api/routes/traffic.py` and its response models, adding fields only. Add API tests, including the comparison of every pre-existing field with the baseline. The route enumeration and authentication tests cover the routes unchanged
+- [x] 6.2 Update `traffic/deviations.py`: series per source; the method per source; minimum samples only for sampled values (sampled packets for NetFlow); provisional intervals skipped. Add tests with the NetFlow generator's spike, provisional and final, and with a device that has both sources
+- [x] 6.3 Update `api/routes/traffic.py` and its response models, adding fields only. Add API tests, including the comparison of every pre-existing field with the baseline. The route enumeration and authentication tests cover the routes unchanged
 
 ## 7. Coherence with SNMP polling
 
