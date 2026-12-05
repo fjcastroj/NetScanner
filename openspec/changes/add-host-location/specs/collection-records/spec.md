@@ -12,7 +12,7 @@ When a forwarding table walk reaches `NETSCANNER_FDB_MAX_ROWS`, the run summary 
 - **THEN** `fdb_row_limits` is empty and `fdb_max_rows` is not among the limits reached
 
 ### Requirement: Forwarding entries and host locations in evaluation snapshots
-Evaluation snapshots SHALL use schema version 2: each device SHALL include its forwarding entries with their provenance and its forwarding-table attempt in the run, and the snapshot SHALL include the host locations computed in the same read with their kind, reason, method, flags, candidate ports and unconfirmed sightings, so that location accuracy can be measured after the data changes. Snapshots of version 1 SHALL remain readable. When their run closed earlier than `NETSCANNER_HOST_RETENTION`, only their end-host data SHALL be removed, as the host-location spec defines, the time of removal SHALL be recorded as `host_data_removed_at`, and the rest SHALL be kept. The reader SHALL return a field `host_data` that tells the cases apart: `removed`, with that time, when the snapshot holds `host_data_removed_at`; otherwise `present` when the snapshot holds any end-host data (forwarding entries, host locations, or IP-MAC entries that are not `local` and do not hold a MAC address of a device in the snapshot), whatever its version; and `none_collected` only when it holds no end-host data at all.
+Evaluation snapshots SHALL use schema version 2: each device SHALL include its forwarding entries with their provenance and its forwarding-table attempt in the run, and the snapshot SHALL include the host locations computed in the same read with their kind, reason, method, flags, candidate ports and unconfirmed sightings, so that location accuracy can be measured after the data changes. Snapshots of version 1 SHALL remain readable. When the run of a snapshot of either version closed earlier than `NETSCANNER_HOST_RETENTION`, only its end-host data SHALL be removed, as the host-location spec defines, the time of removal SHALL be recorded as `host_data_removed_at`, and the rest SHALL be kept. The reader SHALL return a field `host_data` that tells the cases apart: `removed`, with that time, when the snapshot holds `host_data_removed_at`; otherwise `present` when the snapshot holds any end-host data (forwarding entries, host locations, or IP-MAC entries that are not `local` and do not hold a MAC address of a device in the snapshot), whatever its version; and `none_collected` only when it holds no end-host data at all.
 
 #### Scenario: Evaluating locations of an old run
 - **WHEN** a snapshot was requested for a lab run and a later run moves a host
@@ -25,6 +25,10 @@ Evaluation snapshots SHALL use schema version 2: each device SHALL include its f
 #### Scenario: Snapshot of version 1
 - **WHEN** a snapshot stored before this change is read
 - **THEN** it is returned with schema version 1 and without forwarding entries or locations, with `host_data` `present` when it holds end-host IP-MAC entries and `none_collected` when it holds none
+
+#### Scenario: Version 1 snapshot purged by the retention
+- **WHEN** a version 1 snapshot that held end-host IP-MAC entries is read after the retention purged it
+- **THEN** it is returned with schema version 1, without end-host IP-MAC entries, and with `host_data` `removed` and its `host_data_removed_at` time
 
 #### Scenario: Purged snapshot told apart from one without host data
 - **WHEN** two snapshots are read: a version 2 snapshot whose end-host data was removed by the retention, and a version 2 snapshot of a run with no forwarding entries, no locations and only `local` IP-MAC entries

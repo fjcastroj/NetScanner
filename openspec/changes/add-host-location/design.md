@@ -303,11 +303,13 @@ Remaining limitation: a host that leaves a port and later comes back to the same
   - devices, interfaces, addresses, neighbour entries, runs, queries or `fdb_attempts`.
 
   The collector runs it once an hour, in batches, like polling retention. Deletion depends on time since the last observation, not on staleness, so the data-provenance rule "nothing is deleted because it is stale" still holds.
-- **Snapshots** (review decision). Evaluation snapshots follow the same retention, for data minimisation, and keep everything that is not end-host data. When a snapshot's run closed earlier than the limit, the same hourly job rewrites its content:
-  - it removes every device's `fdb`;
-  - it removes the top-level `host_locations`;
+- **Snapshots** (review decision). Evaluation snapshots follow the same retention, for data minimisation, and keep everything that is not end-host data. This applies to every schema version: a version 1 snapshot holds the same end-host IP-MAC entries as a version 2 one, so it is purged too (final review). When a snapshot's run closed earlier than the limit, the same hourly job rewrites its content:
+  - it removes every device's `fdb` (version 2);
+  - it removes the top-level `host_locations` (version 2);
   - from every device's `ip_mac`, it removes the entries of end hosts (types `dynamic`, `static`, `other` with a MAC address that is not a managed device's);
-  - it records `host_data_removed_at`.
+  - it records `host_data_removed_at`, also in a version 1 snapshot, whose schema version does not change.
+
+  A snapshot without any end-host data is left unchanged and gets no `host_data_removed_at`.
 
   Devices, interfaces, neighbours, `local` IP-MAC entries and the run figures stay in the snapshot. The README documents this: location accuracy must be measured within the retention, or with a longer retention set for the evaluation period.
 
@@ -375,7 +377,7 @@ The reader returns a field `host_data` that tells the cases apart:
 | `present` | the snapshot holds any end-host data: forwarding entries, locations, or end-host IP-MAC entries (not `local`, not holding a MAC address of a device in the snapshot), whatever its version |
 | `none_collected` | no `host_data_removed_at` and no end-host data at all |
 
-The test is on data, not on the version (final review): a version 2 snapshot without forwarding entries or locations but with end-host IP-MAC entries is `present`, and so is a version 1 snapshot with end-host IP-MAC entries. Managed MAC addresses are taken from the devices and interfaces in the same snapshot.
+The test is on data, not on the version (final review): a version 2 snapshot without forwarding entries or locations but with end-host IP-MAC entries is `present`, and so is a version 1 snapshot with end-host IP-MAC entries, until the retention purges it and it becomes `removed`. Managed MAC addresses are taken from the devices and interfaces in the same snapshot.
 
 An evaluation can therefore tell "purged by the retention" from "this run never had host data".
 
@@ -523,6 +525,7 @@ Third review:
 16. Final review: the lab aggregate's role comes only from the LLDP signal of its member. `lab-sw-01` stops learning `lab-sw-02`'s MAC address on `ae0`, and a test removes that LLDP entry and gets another role (D14).
 17. Final review: `host_data` is decided on data, not on the version. Any end-host data (including end-host IP-MAC entries) gives `present`; `none_collected` needs no end-host data at all (D13).
 18. Final review: `unconfirmed_devices` and `unconfirmed_alternative` consider only devices with at least one complete forwarding-table attempt (D17).
+19. Final review: version 1 snapshots hold the same personal data in their end-host IP-MAC entries, so the retention purges them too and they then read as `removed` (D9, D13).
 
 ## Open Questions
 
