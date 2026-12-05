@@ -60,7 +60,11 @@ only by lab data.
   - `dot1qTpFdbTable` with FDB ids 3 and 4 mapped to VLANs 10 and 20 through
     `dot1qVlanFdbId`, so FDB ids differ from VLAN ids;
   - 30 host MAC addresses from `srx-01` learned on access ports, `srx-01`'s
-    MAC on the uplink, `self` entries and a `mgmt` entry.
+    MAC on the uplink, `self` entries and a `mgmt` entry;
+  - the host location cases (see [Host location cases](#host-location-cases)):
+    a logical unit `ge-0/0/23.0` under bridge port 24, a link aggregate `ae0`
+    under bridge port 25, their `ifStackTable` rows, and further forwarding
+    entries;
   - a small `ipNetToPhysicalTable` on `irb.0` with three entries: 10.99.0.13
     with `srx-01`'s MAC address (derived), 10.99.0.3 with `lab-sw-02`'s MAC
     address and 10.99.0.9 with an invented MAC address. The same three
@@ -90,6 +94,49 @@ only by lab data.
 
 Synthetic devices carry real vendor `sysObjectID` values. Their `sysDescr`
 says "synthetic lab device", and the manifest marks them as synthetic.
+
+## Host location cases
+
+`add-host-location` (design D14) adds to `lab-sw-01` the cases that the
+location rules need. They are written with fixed values, without drawing any
+random value, so every other line of the files is unchanged; a test
+generates the files with and without them and compares. The manifest lists
+them under `location_cases`.
+
+| Case | Data | Expected location |
+|------|------|-------------------|
+| Host on one access port | a `lab-sw-01` host learned only on `ge-0/0/1` | `direct`, `single_access_port` |
+| Host on two access ports | the first `lab-sw-01` host, on `ge-0/0/0` in VLAN 20 and on `ge-0/0/21` in VLAN 10 | `probable`, `multiple_access_ports` |
+| Hosts behind an aggregate | the five `lab-sw-02` hosts, also learned on `lab-sw-01` bridge port 25 (`ae0`) | `direct` on their `lab-sw-02` port, `stack_unverified` (no `ifStackTable` on `lab-sw-02`); the `ae0` sighting is infrastructure |
+| Hosts only on the uplink | two further `srx-01` ARP hosts, learned only on bridge port 24 | `probable`, `only_infrastructure_ports`, on `ge-0/0/23` after the stack translation |
+| Entries to discard | `self` and `mgmt` entries on `lab-sw-01`, a `self` entry on `lab-sw-02` | not stored |
+
+Interfaces and stack rows:
+
+- **Logical unit.** `ge-0/0/23.0`, `ifIndex` 550, `ifType` 53 (propVirtual),
+  over `ge-0/0/23` (524). Bridge port 24 points to it, as bridge ports point
+  to units on Junos. LLDP still reports `srx-01` on the physical
+  `ge-0/0/23`, so the uplink is infrastructure only if the translation works.
+- **Link aggregate.** `ae0`, `ifIndex` 560, `ifType` 161 (`ieee8023adLag`),
+  with members `ge-0/0/24` (525) and `ge-0/0/25` (526). Bridge port 25 points
+  to it; bridge port 26 is removed, because a member is not a bridge port of
+  its own, and `dot1dBaseNumPorts` is 25. LLDP reports `lab-sw-02` on the
+  member `ge-0/0/24`.
+- **`ifStackTable`**, all rows `active`: `0.550`, `550.524`, `524.0`,
+  `0.560`, `560.525`, `560.526`, `525.0` and `526.0`. `lab-sw-02` and
+  `lab-sw-03` have none.
+- The two new interfaces have constant counters and are not polled for
+  traffic.
+
+`lab-sw-02`'s own MAC address is not learned by `lab-sw-01`. Otherwise it
+would sit on `ae0` and the `managed_mac` signal alone would make `ae0`
+infrastructure, and the aggregate case would not show that a member's LLDP
+neighbour is enough. `managed_mac` is still exercised by `srx-01`'s MAC
+address on the uplink and by `lab-sw-01`'s MAC address on `lab-sw-02` port 1.
+
+The aggregate case tests the rule, not a vendor: which interface a real
+switch reports LLDP neighbours on, the aggregate or its members, is
+hypothesis HL8 of `add-host-location`, pending on real equipment.
 
 ## Traffic counters
 
@@ -242,6 +289,7 @@ community, which is the data file name.
 | N1 | A device advertises its own `lldpLocChassisId` to its LLDP neighbours | `lab-sw-01` advertising `srx-01`'s identifier is synthetic: the generator copies it, so the lab proves the matching code, not the behaviour |
 | N2 | The management address advertised over LLDP is one of the device's own addresses | Same reason: the lab's advertised addresses are chosen by the generator |
 | N3 | A device with a networkAddress chassis id has that address among its own | `lab-ph-01`'s chassis id is invented, and no agent answers on it |
+| HL8 | On Junos, LLDP neighbours of an aggregated link are reported on the members, not on `ae0` | `ae0` and its stack rows are synthetic; the lab tests the rule, not the vendor |
 
 H4 (`noSuchObject` versus `noSuchInstance` on a column probe) and H5
 (GETBULK with 25 repetitions) were confirmed for `srx-01`'s model and

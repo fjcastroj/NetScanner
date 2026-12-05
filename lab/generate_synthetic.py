@@ -18,6 +18,12 @@ add-interface-polling): the entries are written as
 otherwise have as ``initial``, so no other value of the files changes. The
 manifest lists them as synthetic variation.
 
+The forwarding cases of add-host-location (design D14) are written without
+drawing any random value: a logical unit and a link aggregate on lab-sw-01,
+with their interface stack rows, and further forwarding entries. Generating
+without them (``location_cases=False``) gives the previous output, so a test
+can check that only those lines change.
+
 Usage: python lab/generate_synthetic.py [--data DIR]
 """
 
@@ -27,7 +33,7 @@ import argparse
 import ipaddress
 import random
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 SEED = 20261103
@@ -75,6 +81,22 @@ UPTIME_RATE = 100
 SILENT_MAC = "020000aa0900"  # invented: the silent address has no device behind it
 # lab-ph-01 chassis id, subtype networkAddress: family 1 (IPv4), then 10.99.0.9.
 PH_CHASSIS = "01" + ipaddress.IPv4Address(SILENT_ADDRESS).packed.hex()
+
+
+# add-host-location D14 and D16, lab-sw-01, all written with fixed values:
+# - the logical unit ge-0/0/23.0 (propVirtual) over ge-0/0/23 (ifIndex 524),
+#   which bridge port 24 points to, as Junos bridge ports point to units;
+# - the link aggregate ae0 (ieee8023adLag) over ge-0/0/24 and ge-0/0/25
+#   (ifIndex 525 and 526), which bridge port 25 points to; bridge port 26 is
+#   removed, because a member is not a bridge port of its own.
+SW1_UNIT = 550
+SW1_AE0 = 560
+IF_TYPE_PROP_VIRTUAL = 53
+IF_TYPE_LAG = 161
+SW1_AE0_MAC = "020000aa01e0"  # invented, outside the 020000aa01xx port range
+SW1_EXTRA_HOSTS = 2  # srx-01 ARP hosts learned only on the uplink
+IF_STACK_STATUS = "1.3.6.1.2.1.31.1.2.1.3"
+ACTIVE = 1
 
 
 # --- Reading srx-01 ---------------------------------------------------------
@@ -166,6 +188,20 @@ def pick_hosts(srx: Srx, rng: random.Random) -> tuple[list[Host], list[Host]]:
         seen.update(h.mac for h in picked)
         chosen.append(picked)
     return chosen[0], chosen[1]
+
+
+def extra_hosts(srx: Srx, used: list[Host]) -> list[Host]:
+    """Further hosts for the uplink-only case, chosen without random values:
+    the lowest addresses of the busiest srx-01 interface not used elsewhere."""
+    busiest = min(srx.hosts_by_interface, key=lambda i: (-len(srx.hosts_by_interface[i]), i))
+    seen = {srx.mac} | {h.mac for h in used}
+    pool = [
+        h
+        for h in srx.hosts_by_interface[busiest]
+        if h.mac not in seen and not int(h.mac[:2], 16) & 1  # unicast only
+    ]
+    unique = list({h.mac: h for h in pool}.values())
+    return sorted(unique, key=lambda h: ipaddress.IPv4Address(h.ip))[:SW1_EXTRA_HOSTS]
 
 
 # --- Writing snmprec --------------------------------------------------------
@@ -274,6 +310,39 @@ def interfaces(
             r.add(f"{ext}.19.{i}", "67", 0)
 
 
+def fixed_interface(
+    r: Records, if_index: int, name: str, if_type: int, mac: str, speed: int
+) -> None:
+    """ifTable and ifXTable rows of an interface written with fixed values and
+    no random value: the same columns as ``interfaces``, constant counters."""
+    base = "1.3.6.1.2.1.2.2.1"
+    ext = "1.3.6.1.2.1.31.1.1.1"
+    i = if_index
+    r.add(f"{base}.1.{i}", "2", i)
+    r.add(f"{base}.2.{i}", "4", name)
+    r.add(f"{base}.3.{i}", "2", if_type)
+    r.add(f"{base}.4.{i}", "2", 1514)
+    r.add(f"{base}.5.{i}", "66", min(speed, 4294967295))
+    r.add(f"{base}.6.{i}", "4x", mac)
+    r.add(f"{base}.7.{i}", "2", 1)
+    r.add(f"{base}.8.{i}", "2", 1)
+    r.add(f"{base}.9.{i}", "67", 0)
+    for column in (10, 11, 14, 16, 17, 20):
+        r.add(f"{base}.{column}.{i}", "65", 0)
+    r.add(f"{ext}.1.{i}", "4", name)
+    r.add(f"{ext}.6.{i}", "70", 0)
+    r.add(f"{ext}.10.{i}", "70", 0)
+    r.add(f"{ext}.15.{i}", "66", speed // 1_000_000)
+    r.add(f"{ext}.18.{i}", "4", "")
+    r.add(f"{ext}.19.{i}", "67", 0)
+
+
+def if_stack(r: Records, rows: list[tuple[int, int]]) -> None:
+    """ifStackTable rows (higher layer, lower layer), all active."""
+    for higher, lower in rows:
+        r.add(f"{IF_STACK_STATUS}.{higher}.{lower}", "2", ACTIVE)
+
+
 def address(r: Records, ip: str, if_index: int, mask: str) -> None:
     r.add(f"1.3.6.1.2.1.4.20.1.1.{ip}", "64", ip)
     r.add(f"1.3.6.1.2.1.4.20.1.2.{ip}", "2", if_index)
@@ -342,7 +411,14 @@ def lldp_remote(r: Records, neighbors: list[Neighbor]) -> None:
             r.add(man, "2", 2)  # lldpRemManAddrIfSubtype ifIndex
 
 
-def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
+def lab_sw_01(
+    srx: Srx,
+    hosts: list[Host],
+    rng: random.Random,
+    *,
+    sw2_hosts: list[Host] | None = None,
+    location_cases: bool = True,
+) -> Records:
     r = Records()
     system(r, SW1_DESCR, EX2300_OID, "lab-sw-01", rng.randrange(10_000_000, 900_000_000))
     # Bridge port n is ifIndex 500 + n and LLDP port number n: neither equals
@@ -357,10 +433,37 @@ def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
     }
     interfaces(r, [*ports, irb], rng, x_table=True, traffic=traffic)
     address(r, SW1_ADDRESS, irb.if_index, MASK_24)
-    bridge_base(r, SW1_CHASSIS, ports)
 
     uplink, to_sw2 = ports[23], ports[24]  # ge-0/0/23 to srx-01, ge-0/0/24 to lab-sw-02
     to_sw3 = ports[22]  # ge-0/0/22 to lab-sw-03
+    if location_cases:
+        member = ports[25]  # ge-0/0/25, the second member of ae0
+        fixed_interface(r, SW1_UNIT, f"{uplink.name}.0", IF_TYPE_PROP_VIRTUAL, uplink.mac, 10**9)
+        fixed_interface(r, SW1_AE0, "ae0", IF_TYPE_LAG, SW1_AE0_MAC, 2 * 10**9)
+        # Rows with layer 0 mark the top and bottom of each stack, as agents
+        # list them; the walk ignores the first and ends at the second.
+        if_stack(
+            r,
+            [
+                (0, SW1_UNIT),
+                (SW1_UNIT, uplink.if_index),
+                (uplink.if_index, 0),
+                (0, SW1_AE0),
+                (SW1_AE0, to_sw2.if_index),
+                (SW1_AE0, member.if_index),
+                (to_sw2.if_index, 0),
+                (member.if_index, 0),
+            ],
+        )
+        points_to = {uplink.bridge_port: SW1_UNIT, to_sw2.bridge_port: SW1_AE0}
+        bridge_ports = [
+            replace(p, if_index=points_to.get(p.bridge_port, p.if_index))
+            for p in ports
+            if p is not member
+        ]
+    else:
+        bridge_ports = ports
+    bridge_base(r, SW1_CHASSIS, bridge_ports)
     lldp_local(r, SW1_CHASSIS, "lab-sw-01", ports)
     # Remote entries (one-sided views: none of these devices reports lab-sw-01):
     # - lab-sw-02, which has no LLDP-MIB of its own;
@@ -411,8 +514,22 @@ def lab_sw_01(srx: Srx, hosts: list[Host], rng: random.Random) -> Records:
         entries.append((fdb, host.mac, ports[i % 20].bridge_port, LEARNED))
     for fdb in (fdb_users, fdb_servers):
         entries.append((fdb, srx.mac, uplink.bridge_port, LEARNED))
-        entries.append((fdb, "020000aa0200", to_sw2.bridge_port, LEARNED))
+        if not location_cases:
+            entries.append((fdb, "020000aa0200", to_sw2.bridge_port, LEARNED))
         entries.append((fdb, "020000aa0100", 0, MGMT))  # the switch's own management MAC
+    if location_cases:
+        # add-host-location D14. lab-sw-02's own MAC address is not learned on
+        # ae0, so ae0's only role signals come from the LLDP entry on its
+        # member ge-0/0/24, and the aggregate rule is tested on its own.
+        # - lab-sw-02's hosts behind ae0: direct on lab-sw-02, seen on an uplink;
+        entries += [(fdb_users, h.mac, to_sw2.bridge_port, LEARNED) for h in sw2_hosts or []]
+        # - two srx-01 ARP hosts only on the uplink (bridge port 24, ge-0/0/23.0);
+        entries += [
+            (fdb_users, h.mac, uplink.bridge_port, LEARNED)
+            for h in extra_hosts(srx, [*hosts, *(sw2_hosts or [])])
+        ]
+        # - the first host, in VLAN 20 on ge-0/0/0, also in VLAN 10 on ge-0/0/21.
+        entries.append((fdb_users, hosts[0].mac, ports[21].bridge_port, LEARNED))
     for p in (uplink, to_sw2):
         entries.append((fdb_users, p.mac, p.bridge_port, SELF))
     fdb_base = "1.3.6.1.2.1.17.7.1.2.2.1"
@@ -531,13 +648,16 @@ def lab_sw_03(rng: random.Random) -> Records:
     return r
 
 
-def generate(data: Path) -> list[Path]:
+def generate(data: Path, *, location_cases: bool = True) -> list[Path]:
+    """Write the synthetic switches; ``location_cases=False`` leaves out the
+    add-host-location cases and gives the output from before that change."""
     rng = random.Random(SEED)  # noqa: S311 - reproducible lab data, not a secret
     srx = read_srx(data / "srx-01.snmprec")
     sw1_hosts, sw2_hosts = pick_hosts(srx, rng)
+    sw1 = lab_sw_01(srx, sw1_hosts, rng, sw2_hosts=sw2_hosts, location_cases=location_cases)
     outputs = []
     for name, records in (
-        ("lab-sw-01", lab_sw_01(srx, sw1_hosts, rng)),
+        ("lab-sw-01", sw1),
         ("lab-sw-02", lab_sw_02(sw2_hosts, rng)),
         ("lab-sw-03", lab_sw_03(random.Random(SW3_SEED))),  # noqa: S311 - lab data
     ):

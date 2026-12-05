@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import random
 import shutil
 import sys
 from pathlib import Path
@@ -81,16 +82,14 @@ def test_switches_are_consistent_with_srx01() -> None:
     srx_ips = {h.ip for hosts in srx.hosts_by_interface.values() for h in hosts}
     sw1, sw2, _ = (records(DATA / name) for name in OUTPUTS)
 
-    # FDB of lab-sw-01: learned entries are srx-01's hosts, srx-01 itself
-    # (uplink) or lab-sw-02; the rest are the switch's own self/mgmt entries.
-    learned_macs = set()
-    for oid, (_, status) in sw1.items():
-        if oid.startswith("1.3.6.1.2.1.17.7.1.2.2.1.3.") and status == "3":
-            octets = oid.split(".")[-6:]
-            learned_macs.add("".join(f"{int(o):02x}" for o in octets))
-    assert srx.mac in learned_macs and "020000aa0200" in learned_macs
-    hosts = learned_macs - {srx.mac, "020000aa0200"}
-    assert len(hosts) == gen.SW1_HOSTS and hosts <= srx_macs
+    # FDB of lab-sw-01: learned entries are srx-01's hosts and srx-01 itself
+    # (uplink); the rest are the switch's own self/mgmt entries. lab-sw-02's
+    # MAC address is not learned (add-host-location D14).
+    learned_macs = {mac for mac, _ in sw1_fdb(sw1, status="3")}
+    assert srx.mac in learned_macs and "020000aa0200" not in learned_macs
+    hosts = learned_macs - {srx.mac}
+    assert len(hosts) == gen.SW1_HOSTS + gen.SW2_HOSTS + gen.SW1_EXTRA_HOSTS
+    assert hosts <= srx_macs
 
     # LLDP neighbours: lab-sw-02 advertises lab-sw-02's own address, srx-01 its
     # management address, lab-ph-01 the silent address, lab-ap-01 an external one.
@@ -132,6 +131,43 @@ def test_switches_are_consistent_with_srx01() -> None:
     # Every lab address is distinct and no device holds the silent one.
     used = {srx.management_address, gen.SW1_ADDRESS, gen.SW2_ADDRESS}
     assert len(used) == 3 and gen.SILENT_ADDRESS not in used | srx_ips
+
+
+Q_FDB = "1.3.6.1.2.1.17.7.1.2.2.1"
+D_FDB = "1.3.6.1.2.1.17.4.3.1"
+BASE_PORT_IF_INDEX = "1.3.6.1.2.1.17.1.4.1.2"
+IF_STACK = "1.3.6.1.2.1.31.1.2.1.3"
+IF_TYPE = "1.3.6.1.2.1.2.2.1.3"
+IF_NAME = "1.3.6.1.2.1.31.1.1.1.1"
+
+
+def index_mac(octets: list[str]) -> str:
+    return "".join(f"{int(o):02x}" for o in octets)
+
+
+def sw1_fdb(sw1: dict[str, tuple[str, str]], status: str | None = None) -> set[tuple[str, int]]:
+    """(MAC address, filtering database) of lab-sw-01's dot1qTpFdbTable entries."""
+    out = set()
+    for oid, (_, value) in sw1.items():
+        if oid.startswith(f"{Q_FDB}.3.") and (status is None or value == status):
+            parts = oid[len(Q_FDB) + 3 :].split(".")
+            out.add((index_mac(parts[1:]), int(parts[0])))
+    return out
+
+
+def sw1_learned(sw1: dict[str, tuple[str, str]]) -> dict[tuple[str, int], int]:
+    """(MAC address, filtering database) -> bridge port of the learned entries."""
+    return {
+        (mac, fdb): int(sw1[f"{Q_FDB}.2.{fdb}.{gen.mac_index(mac)}"][1])
+        for mac, fdb in sw1_fdb(sw1, status="3")
+    }
+
+
+def lab_hosts() -> tuple[gen.Srx, list[gen.Host], list[gen.Host], list[gen.Host]]:
+    """srx-01 and the hosts the generator gives each case, drawn as it does."""
+    srx = gen.read_srx(DATA / "srx-01.snmprec")
+    sw1_hosts, sw2_hosts = gen.pick_hosts(srx, random.Random(gen.SEED))
+    return srx, sw1_hosts, sw2_hosts, gen.extra_hosts(srx, [*sw1_hosts, *sw2_hosts])
 
 
 REM = "1.0.8802.1.1.2.1.4.1.1"
@@ -338,3 +374,169 @@ def test_lab_sw_03_for_the_topology() -> None:
         assert decode_capabilities(n3[name]["12"]) == ["bridge", "telephone"], name
         assert n3[name]["key"] not in man, name
     assert sw3[f"1.3.6.1.2.1.4.20.1.1.{gen.SW3_ADDRESS}"] == ("64", gen.SW3_ADDRESS)
+
+
+# --- add-host-location: forwarding cases (design D14) -----------------------
+
+
+def changed_oids(before: Path, after: Path) -> set[str]:
+    old, new = records(before), records(after)
+    return {o for o in old.keys() | new.keys() if old.get(o) != new.get(o)}
+
+
+def test_only_the_location_cases_change(lab_copy: Path, tmp_path: Path) -> None:
+    """No new random value: every other line is the previous output."""
+    previous = tmp_path / "previous" / "lab" / "snmpsim" / "data"
+    previous.mkdir(parents=True)
+    shutil.copy(DATA / "srx-01.snmprec", previous)
+    gen.generate(previous, location_cases=False)
+    gen.generate(lab_copy)
+    for name in ("lab-sw-02.snmprec", "lab-sw-03.snmprec"):
+        assert (lab_copy / name).read_bytes() == (previous / name).read_bytes(), name
+
+    allowed_rows = {
+        f"1.3.6.1.2.1.17.1.4.1.{column}.{port}" for column in (1, 2) for port in (24, 25, 26)
+    } | {"1.3.6.1.2.1.17.1.2.0"}  # bridge ports 24 to 26 and dot1dBaseNumPorts
+    new_interfaces = (str(gen.SW1_UNIT), str(gen.SW1_AE0))
+    changed = changed_oids(previous / "lab-sw-01.snmprec", lab_copy / "lab-sw-01.snmprec")
+    unexpected = {
+        o
+        for o in changed
+        if o not in allowed_rows
+        and not o.startswith((f"{Q_FDB}.", f"{IF_STACK}."))
+        and not (
+            o.startswith(("1.3.6.1.2.1.2.2.1.", "1.3.6.1.2.1.31.1.1.1."))
+            and o.rsplit(".", 1)[1] in new_interfaces
+        )
+    }
+    assert unexpected == set()
+
+    # Only lab-sw-02's own MAC address leaves the forwarding table; every
+    # earlier entry is otherwise unchanged.
+    old = records(previous / "lab-sw-01.snmprec")
+    new = records(lab_copy / "lab-sw-01.snmprec")
+    gone = {o for o in old if o.startswith(f"{Q_FDB}.") and o not in new}
+    assert {index_mac(o.split(".")[-6:]) for o in gone} == {"020000aa0200"}
+    assert all(new[o] == old[o] for o in old if o.startswith(f"{Q_FDB}.") and o in new)
+
+
+def test_bridge_port_on_a_logical_unit() -> None:
+    sw1 = records(DATA / "lab-sw-01.snmprec")
+    assert sw1[f"{BASE_PORT_IF_INDEX}.24"] == ("2", "550")
+    assert sw1[f"{IF_NAME}.550"] == ("4", "ge-0/0/23.0")
+    assert sw1[f"{IF_TYPE}.550"] == ("2", "53")
+    assert sw1[f"{IF_STACK}.550.524"] == ("2", "1")
+    assert sw1[f"{IF_NAME}.524"] == ("4", "ge-0/0/23")
+    # LLDP still reports srx-01 on the physical port (local port 24, ge-0/0/23).
+    srx = gen.read_srx(DATA / "srx-01.snmprec")
+    uplink = lldp_neighbors(sw1)[srx.lldp.sys_name]
+    assert local_ports(DATA / "lab-sw-01.snmprec")[uplink["key"].split(".")[1]] == (
+        "5",
+        "ge-0/0/23",
+    )
+
+
+def test_aggregate_with_a_member_towards_lab_sw_02() -> None:
+    sw1 = records(DATA / "lab-sw-01.snmprec")
+    assert sw1[f"{BASE_PORT_IF_INDEX}.25"] == ("2", "560")
+    assert sw1[f"{IF_TYPE}.560"] == ("2", "161")  # ieee8023adLag
+    assert sw1[f"{IF_NAME}.560"] == ("4", "ae0")
+    members = {o.split(".")[-1] for o in sw1 if o.startswith(f"{IF_STACK}.560.")}
+    assert members == {"525", "526"}
+    assert {sw1[f"{IF_NAME}.{m}"][1] for m in members} == {"ge-0/0/24", "ge-0/0/25"}
+    assert all(sw1[f"{IF_STACK}.560.{m}"] == ("2", "1") for m in members)
+    # No bridge port 26: a member is not a bridge port of its own.
+    assert f"{BASE_PORT_IF_INDEX}.26" not in sw1
+    assert sw1["1.3.6.1.2.1.17.1.2.0"] == ("2", "25")
+    ports = {o.rsplit(".", 1)[1] for o in sw1 if o.startswith(f"{BASE_PORT_IF_INDEX}.")}
+    assert ports == {str(n) for n in range(1, 26)}
+    # lab-sw-02 is the LLDP neighbour of the member ge-0/0/24 ...
+    to_sw2 = lldp_neighbors(sw1)["lab-sw-02"]
+    assert local_ports(DATA / "lab-sw-01.snmprec")[to_sw2["key"].split(".")[1]] == (
+        "5",
+        "ge-0/0/24",
+    )
+    # ... and its only role signal: no learned entry holds a lab-sw-02 MAC
+    # address, so managed_mac cannot classify ae0.
+    sw2 = records(DATA / "lab-sw-02.snmprec")
+    sw2_macs = {v for o, (_, v) in sw2.items() if o.startswith("1.3.6.1.2.1.2.2.1.6.")}
+    assert "020000aa0200" in sw2_macs
+    assert {mac for mac, _ in sw1_learned(sw1)} & sw2_macs == set()
+
+
+def test_every_stack_row_is_active_and_known() -> None:
+    sw1 = records(DATA / "lab-sw-01.snmprec")
+    rows = {o[len(IF_STACK) + 1 :]: v for o, v in sw1.items() if o.startswith(f"{IF_STACK}.")}
+    assert set(rows) == {
+        "0.550", "550.524", "524.0", "0.560", "560.525", "560.526", "525.0", "526.0",
+    }  # fmt: skip
+    assert set(rows.values()) == {("2", "1")}
+    if_indexes = {o.rsplit(".", 1)[1] for o in sw1 if o.startswith("1.3.6.1.2.1.2.2.1.1.")}
+    layers = {layer for row in rows for layer in row.split(".")} - {"0"}
+    assert layers <= if_indexes
+
+
+def test_switches_without_interface_stack_table() -> None:
+    for name in ("lab-sw-02.snmprec", "lab-sw-03.snmprec"):
+        assert not any(o.startswith(f"{IF_STACK}.") for o in records(DATA / name)), name
+
+
+def test_forwarding_cases_of_lab_sw_01() -> None:
+    srx, sw1_hosts, sw2_hosts, extra = lab_hosts()
+    learned = sw1_learned(records(DATA / "lab-sw-01.snmprec"))
+    users, servers = gen.SW1_VLANS[10][1], gen.SW1_VLANS[20][1]
+    # lab-sw-02's hosts also behind ae0 (bridge port 25).
+    assert all(learned[(h.mac, users)] == 25 for h in sw2_hosts)
+    # Two hosts only on the uplink (bridge port 24), used nowhere else.
+    assert len(extra) == gen.SW1_EXTRA_HOSTS
+    used = {h.mac for h in [*sw1_hosts, *sw2_hosts]} | {srx.mac}
+    assert all(h.mac not in used for h in extra)
+    assert {p for (mac, _), p in learned.items() if mac in {h.mac for h in extra}} == {24}
+    # The first host on two access ports, one per VLAN.
+    first = sw1_hosts[0].mac
+    assert {k: v for k, v in learned.items() if k[0] == first} == {
+        (first, servers): 1,  # ge-0/0/0
+        (first, users): 22,  # ge-0/0/21
+    }
+    # No bridge port 26 in any entry.
+    assert 26 not in learned.values()
+
+
+def test_every_learned_host_has_an_srx_01_arp_entry() -> None:
+    srx, *_ = lab_hosts()
+    srx_macs = {h.mac for hosts in srx.hosts_by_interface.values() for h in hosts}
+    learned = {mac for mac, _ in sw1_learned(records(DATA / "lab-sw-01.snmprec"))}
+    assert learned - {srx.mac} <= srx_macs
+    sw2 = records(DATA / "lab-sw-02.snmprec")
+    sw2_learned = {
+        index_mac(o.split(".")[-6:])
+        for o, (_, v) in sw2.items()
+        if o.startswith(f"{D_FDB}.3.") and v == "3"
+    }
+    assert sw2_learned - {"020000aa0100"} <= srx_macs  # lab-sw-01's MAC address on port1
+
+
+def test_entries_to_discard() -> None:
+    sw1 = records(DATA / "lab-sw-01.snmprec")
+    statuses = {v for o, (_, v) in sw1.items() if o.startswith(f"{Q_FDB}.3.")}
+    assert {"4", "5"} <= statuses  # self and mgmt
+    sw2 = records(DATA / "lab-sw-02.snmprec")
+    assert "4" in {v for o, (_, v) in sw2.items() if o.startswith(f"{D_FDB}.3.")}
+    assert not any(o.startswith(f"{Q_FDB}.") for o in sw2)  # BRIDGE-MIB only
+
+
+def test_manifest_lists_the_location_cases() -> None:
+    manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
+    sw1 = next(d for d in manifest["devices"] if d["label"] == "lab-sw-01")
+    cases = {c["case"]: c for c in sw1["location_cases"]}
+    assert set(cases) == {
+        "hosts behind an aggregate",
+        "hosts only on the uplink",
+        "host on two access ports",
+        "logical unit",
+        "link aggregate",
+    }
+    assert {c["origin"] for c in cases.values()} == {"synthetic"}
+    derived = {v["values"] for v in sw1["derived_values"]}
+    assert any("only on the uplink" in v for v in derived)
+    assert any("behind ae0" in v for v in derived)

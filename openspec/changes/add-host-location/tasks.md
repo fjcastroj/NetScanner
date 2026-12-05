@@ -2,7 +2,7 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 1. Lab cases
 
-- [ ] 1.1 Extend `lab/generate_synthetic.py` with the forwarding cases of design D14, drawing no new random value:
+- [x] 1.1 Extend `lab/generate_synthetic.py` with the forwarding cases of design D14, drawing no new random value:
   - the `lab-sw-02` hosts on `lab-sw-01` bridge port 25, which becomes the aggregate `ae0`;
   - two further `srx-01` ARP hosts, chosen deterministically, only on `ge-0/0/23`;
   - the first `lab-sw-01` host also in filtering database 3 on `ge-0/0/21`;
@@ -19,8 +19,8 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
   - every learned MAC address has an `srx-01` ARP entry;
   - the `self` and `mgmt` entries are present;
   - two runs give byte-identical files
-- [ ] 1.2 Update `lab/manifest.yaml` (the new entries, the logical unit and the aggregate as synthetic, MAC and IP addresses derived from `srx-01`) and `lab/README.md` (the location cases, the logical unit, the aggregate and their expected results). Extend the manifest tests with the new counts, and update every existing test that counts `lab-sw-01`'s interfaces or bridge ports, or reads its bridge ports 24 to 26
-- [ ] 1.3 **Review stop.** Lab tests and scripts suite green; report the cases and the diff summary of the data files
+- [x] 1.2 Update `lab/manifest.yaml` (the new entries, the logical unit and the aggregate as synthetic, MAC and IP addresses derived from `srx-01`) and `lab/README.md` (the location cases, the logical unit, the aggregate and their expected results). Extend the manifest tests with the new counts, and update every existing test that counts `lab-sw-01`'s interfaces or bridge ports, or reads its bridge ports 24 to 26
+- [x] 1.3 **Review stop.** Lab tests and scripts suite green; report the cases and the diff summary of the data files
 
 ## 2. Row limit per walk and settings
 

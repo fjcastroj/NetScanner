@@ -10,6 +10,8 @@
 # numeric module makes grow with time (rate per second, in unit): invented
 # traffic and uptime, not observed on any device. synthetic_objects lists
 # invented objects added to make the monitoring of the lab readable.
+# location_cases lists the invented forwarding cases and interfaces added for
+# host location (add-host-location D14), written without random values.
 
 network: 10.99.0.0/24
 gateway: 10.99.0.1
@@ -59,6 +61,28 @@ devices:
       - values: LLDP neighbour on ge-0/0/23, management address 10.99.0.13
         from: srx-01
         source: its management address (see srx-01 above)
+      - values: the 5 lab-sw-02 host MAC addresses, also learned behind ae0 (bridge port 25)
+        from: srx-01
+        source: the same entries as lab-sw-02's hosts (see lab-sw-02 below)
+      - values: 2 host MAC addresses learned only on the uplink (bridge port 24, ge-0/0/23.0)
+        from: srx-01
+        source: ipNetToPhysicalTable entries of the srx-01 interface with most entries, the two lowest addresses not used elsewhere (no random value)
+    location_cases:
+      - case: hosts behind an aggregate
+        origin: synthetic
+        note: lab-sw-02's hosts learned on bridge port 25 (ae0) in VLAN 10; lab-sw-02's own MAC address is not learned there, so ae0's only role signal is the LLDP entry on its member ge-0/0/24
+      - case: hosts only on the uplink
+        origin: synthetic
+        note: two srx-01 ARP hosts learned only on bridge port 24 in VLAN 10
+      - case: host on two access ports
+        origin: synthetic
+        note: the first host, learned on ge-0/0/0 in VLAN 20, also learned on ge-0/0/21 in VLAN 10
+      - case: logical unit
+        origin: synthetic
+        note: ge-0/0/23.0, ifIndex 550, ifType 53 (propVirtual), constant counters; bridge port 24 points to it; ifStackTable rows 0.550, 550.524 and 524.0, active
+      - case: link aggregate
+        origin: synthetic
+        note: ae0, ifIndex 560, ifType 161 (ieee8023adLag), 2 Gbit/s, constant counters; members ge-0/0/24 and ge-0/0/25 through ifStackTable rows 560.525 and 560.526 (plus 0.560, 525.0 and 526.0), active; bridge port 25 points to it, bridge port 26 is removed and dot1dBaseNumPorts is 25
     synthetic_variation:
       - object: sysUpTime, so that restarting the container is seen as an agent restart
         oid: 1.3.6.1.2.1.1.3.0
