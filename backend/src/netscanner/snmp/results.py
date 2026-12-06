@@ -111,4 +111,5 @@ class SnmpClient(Protocol):
         table: TableSpec,
         columns: Sequence[str] | None = None,
         budget: int | BudgetPool | None = None,
+        max_rows: int | None = None,
     ) -> TableResult: ...

@@ -84,6 +84,15 @@ class Settings(BaseSettings):
     monitor_retention: timedelta = Field(
         default=timedelta(days=7), ge=timedelta(days=1), le=timedelta(days=90)
     )
+    # Host location (add-host-location D2, D9, D15). Lab defaults, to review
+    # after the first real run (HL5); the retention is to be confirmed with the
+    # organisation. Rows per forwarding-table walk, never above the client's
+    # global limit; how long end-host data is kept, strictly longer than the
+    # stale period, so that data is seen as stale before it is deleted (RF-30).
+    fdb_max_rows: int = Field(default=50_000, ge=100, le=1_000_000)
+    host_retention: timedelta = Field(
+        default=timedelta(days=30), gt=timedelta(0), le=timedelta(days=365)
+    )
     # Ceiling of nodes plus links of GET /api/topology (add-topology-view D6):
     # above it the API refuses with topology_limit instead of a partial map.
     topology_max_elements: int = Field(default=5000, ge=100, le=50000)
@@ -225,6 +234,18 @@ class Settings(BaseSettings):
     @property
     def netflow_untrusted_list(self) -> tuple[IPNetwork, ...]:
         return parse_networks(self.netflow_untrusted_sources)
+
+    @model_validator(mode="after")
+    def _host_cross_checks(self) -> Settings:
+        if self.fdb_max_rows > self.snmp_max_rows:
+            raise ValueError(
+                f"{env_name('fdb_max_rows')} must not be greater than {env_name('snmp_max_rows')}"
+            )
+        if self.host_retention <= self.stale_after:
+            raise ValueError(
+                f"{env_name('host_retention')} must be greater than {env_name('stale_after')}"
+            )
+        return self
 
     @model_validator(mode="after")
     def _session_periods(self) -> Settings:

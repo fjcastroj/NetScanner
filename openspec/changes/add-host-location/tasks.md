@@ -24,10 +24,10 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 2. Row limit per walk and settings
 
-- [ ] 2.1 Add an optional per-walk row limit to `walk_table` in `snmp/walker.py` and the client interface; the lower of it and `NETSCANNER_SNMP_MAX_ROWS` applies. Add tests: below the global limit, above it, a silent agent, a table not available, with both client implementations
-- [ ] 2.2 Add `NETSCANNER_FDB_MAX_ROWS` and `NETSCANNER_HOST_RETENTION` to `core/config.py` with the ranges of design D15, cross-checked against `NETSCANNER_SNMP_MAX_ROWS` and `NETSCANNER_STALE_AFTER`. Errors name the setting without echoing the value. Add tests for defaults, each bound and each cross-check
-- [ ] 2.3 Add the `x-host-env` anchor to `docker-compose.yml` for `api` and `collector`, and the settings to `.env.example`. Add deployment tests with values other than the defaults, with defaults, and with `migrate` receiving neither
-- [ ] 2.4 **Review stop.** Backend suite on Linux green; report
+- [x] 2.1 Add an optional per-walk row limit to `walk_table` in `snmp/walker.py` and the client interface; the lower of it and `NETSCANNER_SNMP_MAX_ROWS` applies. Add tests: below the global limit, above it, a silent agent, a table not available, with both client implementations
+- [x] 2.2 Add `NETSCANNER_FDB_MAX_ROWS` and `NETSCANNER_HOST_RETENTION` to `core/config.py` with the ranges of design D15, cross-checked against `NETSCANNER_SNMP_MAX_ROWS` and `NETSCANNER_STALE_AFTER`. Errors name the setting without echoing the value. Add tests for defaults, each bound and each cross-check
+- [x] 2.3 Add the `x-host-env` anchor to `docker-compose.yml` for `api` and `collector`, and the settings to `.env.example`. Add deployment tests with values other than the defaults, with defaults, and with `migrate` receiving neither
+- [x] 2.4 **Review stop.** Backend suite on Linux green; report
 
 ## 3. Storage, methods and provenance
 

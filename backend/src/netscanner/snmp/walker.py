@@ -22,7 +22,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Protocol
@@ -304,8 +304,13 @@ async def walk_table(
     limits: SnmpLimits,
     budget: int | BudgetPool | None = None,
     extra: int = 0,
+    max_rows: int | None = None,
 ) -> TableResult:
     """Walk a table; with a budget, send a request only when all its attempts are covered.
+
+    ``max_rows`` is a row limit of this walk only (RNF-06, add-host-location
+    D2): the walk stops at the lower of it and ``limits.max_rows``, with the
+    same ``partial``/``row_limit`` outcome as the global limit.
 
     Until the walk has rows, the budget must also cover one request for every
     subtree still to walk and the attempts of the probe, so a walk that gets
@@ -318,6 +323,10 @@ async def walk_table(
     unknown = set(requested) - set(table.columns)
     if unknown:
         raise ValueError(f"unknown columns of {table.mib_object}: {sorted(unknown)}")
+    if max_rows is not None:
+        if max_rows < 1:
+            raise ValueError("a walk row limit must be at least 1")
+        limits = replace(limits, max_rows=min(max_rows, limits.max_rows))
     t = _Session(transport, target, limits, as_pool(budget), extra)
     try:
         return await _walk(t, table, columns, requested, limits, started_at, start)
@@ -526,6 +535,9 @@ class BoundedClient:
         table: TableSpec,
         columns: Sequence[str] | None = None,
         budget: int | BudgetPool | None = None,
+        max_rows: int | None = None,
     ) -> TableResult:
         async with self._transport(target) as (transport, extra):
-            return await walk_table(transport, target, table, columns, self.limits, budget, extra)
+            return await walk_table(
+                transport, target, table, columns, self.limits, budget, extra, max_rows
+            )

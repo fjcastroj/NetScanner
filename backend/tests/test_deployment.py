@@ -176,6 +176,42 @@ def test_lab_override_polls_every_60_seconds_in_both_services() -> None:
     assert api["NETSCANNER_MONITOR_MAX_INTERFACES"] == "7"  # the rest still from .env
 
 
+# --- Host settings reach api and collector alike (add-host-location D15) ------------
+
+HOST = ("NETSCANNER_FDB_MAX_ROWS", "NETSCANNER_HOST_RETENTION")
+
+
+def host(service_env: dict[str, str]) -> dict[str, str]:
+    return {key: service_env[key] for key in HOST}
+
+
+def test_host_settings_reach_api_and_collector_alike() -> None:
+    chosen = {"NETSCANNER_FDB_MAX_ROWS": "1000", "NETSCANNER_HOST_RETENTION": "P60D"}
+    services = environment(("docker-compose.yml",), {**REQUIRED, **chosen})
+    assert host(services["api"]) == host(services["collector"]) == chosen
+    # Without values, both get the defaults of .env.example.
+    defaults = environment(("docker-compose.yml",), REQUIRED)
+    expected = {"NETSCANNER_FDB_MAX_ROWS": "50000", "NETSCANNER_HOST_RETENTION": "P30D"}
+    assert host(defaults["api"]) == host(defaults["collector"]) == expected
+    example = env_example_values()
+    assert {key: example[key] for key in HOST} == expected
+    # Only the services that use them get them, with the lab override too.
+    lab = environment(COMPOSE_FILES, {**REQUIRED, **chosen})
+    assert host(lab["api"]) == host(lab["collector"]) == chosen
+    for service, values in lab.items():
+        if service not in ("api", "collector"):
+            assert not any(key in values for key in HOST), service
+
+
+def env_example_values() -> dict[str, str]:
+    values = {}
+    for line in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            values[key] = value
+    return values
+
+
 # --- sFlow ports (add-sflow-analysis D2) ---------------------------------------------
 
 PORT_ENTRY = re.compile(

@@ -42,6 +42,13 @@ x-monitor-env: &monitor-env
   NETSCANNER_MONITOR_MAX_DATAGRAMS: ${NETSCANNER_MONITOR_MAX_DATAGRAMS:-2000}
   NETSCANNER_MONITOR_RETENTION: ${NETSCANNER_MONITOR_RETENTION:-P7D}
 
+# Host location (add-host-location D15): one source for the collector, which
+# bounds the forwarding-table walks and deletes old end-host data, and the
+# api, which reads locations with them. The migration step gets neither.
+x-host-env: &host-env
+  NETSCANNER_FDB_MAX_ROWS: ${NETSCANNER_FDB_MAX_ROWS:-50000}
+  NETSCANNER_HOST_RETENTION: ${NETSCANNER_HOST_RETENTION:-P30D}
+
 # sFlow traffic analysis (add-sflow-analysis D2, D8, D9): one source for the
 # receiver, which aggregates with them, and the api, which reads with them.
 x-sflow-env: &sflow-env
@@ -102,7 +109,7 @@ services:
   api:
     <<: *backend
     environment:
-      <<: [*backend-env, *monitor-env, *sflow-env]
+      <<: [*backend-env, *monitor-env, *sflow-env, *host-env]
       # The Secure cookie check and the allowed origins (add-admin-authentication D3, D6).
       NETSCANNER_WEB_BIND: ${NETSCANNER_WEB_BIND:-127.0.0.1:8080}
       NETSCANNER_SESSION_IDLE: ${NETSCANNER_SESSION_IDLE:-PT8H}
@@ -132,7 +139,7 @@ services:
     <<: *backend
     command: ["python", "-m", "netscanner.collector"]
     environment:
-      <<: [*backend-env, *monitor-env]
+      <<: [*backend-env, *monitor-env, *host-env]
       NETSCANNER_COLLECTOR_CHECK_INTERVAL: ${NETSCANNER_COLLECTOR_CHECK_INTERVAL:-10}
       NETSCANNER_COLLECTOR_POLL_INTERVAL: ${NETSCANNER_COLLECTOR_POLL_INTERVAL:-2}
       NETSCANNER_COLLECTOR_HEARTBEAT_FILE: /tmp/netscanner-collector.heartbeat

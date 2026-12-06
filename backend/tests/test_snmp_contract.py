@@ -197,6 +197,65 @@ async def test_row_limit_is_partial(make_client: ClientFactory) -> None:
     assert (result.outcome, result.error_category, result.row_count) == ("partial", "row_limit", 5)
 
 
+# --- Row limit per walk (RNF-06, add-host-location D2) ----------------------
+
+
+async def test_walk_limit_below_the_global_limit(make_client: ClientFactory) -> None:
+    async with ScriptedAgent(if_rows(150)) as agent:
+        result = await make_client(FAST).walk_table(target(agent), IF_TABLE, max_rows=100)
+    assert FAST.max_rows == 200_000
+    assert (result.outcome, result.error_category, result.complete, result.row_count) == (
+        "partial",
+        "row_limit",
+        False,
+        100,
+    )
+
+
+async def test_walk_limit_above_the_global_limit(make_client: ClientFactory) -> None:
+    limits = SnmpLimits(timeout=0.3, retries=0, max_repetitions=10, max_rows=5)
+    async with ScriptedAgent(if_rows(20)) as agent:
+        result = await make_client(limits).walk_table(target(agent), IF_TABLE, max_rows=50)
+    assert (result.outcome, result.error_category, result.row_count) == ("partial", "row_limit", 5)
+
+
+async def test_walk_limit_not_reached(make_client: ClientFactory) -> None:
+    async with ScriptedAgent(if_rows(12)) as agent:
+        result = await make_client(FAST).walk_table(target(agent), IF_TABLE, max_rows=12)
+    assert (result.outcome, result.complete, result.row_count) == ("ok", True, 12)
+
+
+async def test_silent_agent_with_a_walk_limit(make_client: ClientFactory) -> None:
+    async with ScriptedAgent(if_rows(5), behaviour=Behaviour(stop_after=0)) as agent:
+        result = await make_client(FAST).walk_table(target(agent), IF_TABLE, max_rows=100)
+    assert (result.outcome, result.error_category, result.complete) == ("no_response", None, False)
+
+
+async def test_table_not_available_with_a_walk_limit(make_client: ClientFactory) -> None:
+    async with ScriptedAgent(if_rows(2)) as agent:
+        result = await make_client(FAST).walk_table(target(agent), ENTITY, max_rows=100)
+    assert (result.outcome, result.indicator, result.complete) == (
+        "not_available",
+        "noSuchObject",
+        True,
+    )
+
+
+async def test_walk_limit_below_one_is_refused(make_client: ClientFactory) -> None:
+    async with ScriptedAgent(if_rows(2)) as agent:
+        with pytest.raises(ValueError, match="at least 1"):
+            await make_client(FAST).walk_table(target(agent), IF_TABLE, max_rows=0)
+        assert agent.requests == 0  # refused before any datagram
+
+
+async def test_walk_limit_does_not_change_the_client_limits(make_client: ClientFactory) -> None:
+    client = make_client(FAST)
+    async with ScriptedAgent(if_rows(30)) as agent:
+        limited = await client.walk_table(target(agent), IF_TABLE, max_rows=10)
+        whole = await client.walk_table(target(agent), IF_TABLE)
+    assert (limited.row_count, whole.row_count, whole.outcome) == (10, 30, "ok")
+
+
 async def test_get_outcomes(make_client: ClientFactory) -> None:
     data = if_rows(2)
     async with ScriptedAgent(data) as agent:
