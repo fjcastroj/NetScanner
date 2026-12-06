@@ -292,7 +292,7 @@ Remaining limitation: a host that leaves a port and later comes back to the same
 ### D9. Staleness and retention of host data (RF-30) — Decision
 
 - **Staleness.** It is unchanged and computed when reading. A stale datum is shown with its mark and is not deleted.
-- **Retention.** `NETSCANNER_HOST_RETENTION` (ISO 8601 duration, default P30D, configurable from `NETSCANNER_STALE_AFTER` to P365D, period to be confirmed with the organisation) deletes end-host data whose last seen time is older than the retention. Its exact scope:
+- **Retention.** `NETSCANNER_HOST_RETENTION` (ISO 8601 duration, default P30D, configurable to a value strictly greater than `NETSCANNER_STALE_AFTER`, up to P365D, period to be confirmed with the organisation) deletes end-host data whose last seen time is older than the retention. Its exact scope:
   - `fdb_entries` rows whose MAC address is not a known MAC address of a managed device;
   - `ip_mac_entries` rows of type `dynamic`, `static` or `other` whose MAC address is not a known MAC address of a managed device;
   - in evaluation snapshots of runs closed before the limit, only the end-host data (see below).
@@ -426,9 +426,10 @@ The manifest lists the new entries as synthetic, with MAC and IP addresses deriv
 | Setting | Default | Range |
 |---|---|---|
 | `NETSCANNER_FDB_MAX_ROWS` | 50000 | 100 to 1 000 000, and not above `NETSCANNER_SNMP_MAX_ROWS` |
-| `NETSCANNER_HOST_RETENTION` | P30D | `NETSCANNER_STALE_AFTER` to P365D |
+| `NETSCANNER_HOST_RETENTION` | P30D | greater than `NETSCANNER_STALE_AFTER`, up to P365D |
 
 - A service refuses to start with a value out of range and names the setting without echoing the value.
+- The retention must be strictly greater than the stale period (final review). If they were equal, data would be deleted the moment it became stale, the stale mark would never be seen, and RF-30 (mark as stale without deleting) would be empty in practice.
 - Compose gives both settings to `api` and `collector` from one anchor, as it does for the monitoring settings.
 - The defaults are lab defaults, to review after the first real run (HL5).
 
@@ -526,6 +527,7 @@ Third review:
 17. Final review: `host_data` is decided on data, not on the version. Any end-host data (including end-host IP-MAC entries) gives `present`; `none_collected` needs no end-host data at all (D13).
 18. Final review: `unconfirmed_devices` and `unconfirmed_alternative` consider only devices with at least one complete forwarding-table attempt (D17).
 19. Final review: version 1 snapshots hold the same personal data in their end-host IP-MAC entries, so the retention purges them too and they then read as `removed` (D9, D13).
+20. Final review: `NETSCANNER_HOST_RETENTION` must be strictly greater than `NETSCANNER_STALE_AFTER`, so that stale data is seen as stale before it is deleted (D9, D15).
 
 ## Open Questions
 

@@ -237,7 +237,7 @@ It SHALL NOT store any name, vendor or traffic of a host.
 - **THEN** the rejection is counted in its query record without the raw value, and nothing about it is logged
 
 ### Requirement: Host settings validated
-`NETSCANNER_FDB_MAX_ROWS` SHALL default to 50000 and range from 100 to 1000000 and not above `NETSCANNER_SNMP_MAX_ROWS`. `NETSCANNER_HOST_RETENTION` SHALL default to P30D and range from `NETSCANNER_STALE_AFTER` to P365D. A service SHALL refuse to start with a value out of range, naming the setting without echoing the value.
+`NETSCANNER_FDB_MAX_ROWS` SHALL default to 50000 and range from 100 to 1000000 and not above `NETSCANNER_SNMP_MAX_ROWS`. `NETSCANNER_HOST_RETENTION` SHALL default to P30D, SHALL be strictly greater than `NETSCANNER_STALE_AFTER`, so that data is marked stale before it is deleted, and SHALL NOT exceed P365D. A service SHALL refuse to start with a value out of range, naming the setting without echoing the value.
 
 #### Scenario: Row limit above the client's limit
 - **WHEN** the collector starts with `NETSCANNER_FDB_MAX_ROWS` above `NETSCANNER_SNMP_MAX_ROWS`
@@ -246,3 +246,7 @@ It SHALL NOT store any name, vendor or traffic of a host.
 #### Scenario: Retention shorter than the stale period
 - **WHEN** a service starts with `NETSCANNER_HOST_RETENTION=P3D` and the default stale period of 7 days
 - **THEN** it refuses to start and names `NETSCANNER_HOST_RETENTION`
+
+#### Scenario: Retention equal to the stale period
+- **WHEN** a service starts with `NETSCANNER_HOST_RETENTION=P7D` and the default stale period of 7 days
+- **THEN** it refuses to start and names `NETSCANNER_HOST_RETENTION` without echoing the value, because the data would be deleted as soon as it became stale
