@@ -206,6 +206,11 @@ A host is a MAC address that meets all of the following:
 
 Nothing is stored for the host itself. Its addresses, VLANs, first and last observation, location and history are computed from the forwarding and IP-MAC entries in one read-only transaction, as the neighbour view and the topology are. A MAC address that appears only in IP-MAC entries is a host whose location is `not_located`.
 
+Implementation decisions (group 6):
+- **Presence of a forwarding entry.** It follows D17, not the latest complete query of the table: an entry is present when the device's latest `complete` attempt confirmed it (its `entry_last_complete_query_id` is that attempt's query). A complete walk that is not an attempt's query, such as one followed by an isolated exception, therefore neither confirms nor removes anything: the entries stay sightings of the earlier complete attempt, unconfirmed by the `error`. When the forwarding table changes between runs (Q-BRIDGE-MIB in one run, BRIDGE-MIB in the next, or the reverse), the entries of the other table are not confirmed by the latest complete attempt, so they are history only and give no sighting.
+- **Code.** `netscanner/hosts/` holds the pure functions `port_role` (D6) and `locate` (D7), and the read-only transaction `read_hosts` (by MAC addresses, by IP address or by device). It sits outside `netscanner.store` because it uses the neighbour view, as the topology does.
+- **`read_port_roles`.** It gives the role of every port of one device that has a present learned entry, including entries of managed MAC addresses, which are not hosts. The device page (task 9.2) and the device's host route (D11) use it, so a port facing only another managed device still has its role.
+
 Alternatives:
 - *A stored `end_hosts` table updated at the end of each run.* It gives a stable id per host, but it duplicates data, adds a write path and grows the data kept about people. **Discarded.** The cost is that hosts have no id, which is why D10 uses the MAC address in request bodies.
 - *Leave ARP-only hosts out of the inventory.* A search by IP would then answer "unknown" for hosts the network knows. Discarded.
@@ -233,6 +238,15 @@ The role of a port is computed when reading, with method `host-port-role`, infer
 The rule depends on no vendor. Which interface a vendor reports LLDP on is hypothesis HL8.
 
 It is `unknown` when the forwarding entry has no interface (`port_failure`), or in the aggregate case above. Otherwise it is `access`.
+
+Implementation decisions (group 6):
+- **`reported_by_managed`.** A present LLDP or CDP entry of another managed device, linked to this device, names a port. That port is matched to an interface of this device in two ways:
+  - for CDP, and for LLDP port ids of subtype `interfaceAlias`, `interfaceName` or `local`, it is compared with the interface names (`ifName`, `ifDescr`);
+  - an LLDP port id is also compared with this device's own LLDP local port ids.
+
+  The signal counts only when exactly one interface matches. In the lab, `lab-sw-01` reports `lab-sw-02` on its port 1, so that port has `reported_by_managed` as well as `managed_mac`.
+- **Evidence limits.** The role is computed from every signal. The evidence lists, after the port record and its snapshot, the first signal of each kind found, so every kind always appears; then the rest of the signals by kind, member and record; then the aggregate members. It stops at the store's limits: 64 inputs and 16 KiB counted on the serialized document. It then carries `truncated` and `omitted`, the number of inputs left out per group.
+- **Known limitation.** Clients behind an unmanaged access point are located `probable` with `only_infrastructure_ports`. The access point's port is `infrastructure` by `neighbour_capability` (WLAN access point), as in the lab's `ge-0/0/19` case. Telling wireless clients behind an access point apart from hosts behind a switch is a possible later improvement and is not part of this change.
 
 `managed_mac` uses forwarding entries only to say that a network device is behind the port. It does not say which one or create a link. That stays for RF-20.
 
@@ -266,6 +280,17 @@ Rules for each location:
   - `stale`, when the newest confirmed sighting used is older than `NETSCANNER_STALE_AFTER`.
 - Ports are compared after the `ifStackTable` translation: two logical units of one physical port are one port.
 - The evidence holds one input per sighting. Each input cites the `fdb_entries` record and holds a snapshot of the device, the bridge-port interface name and the port name after translation, VLAN, bridge port, stack failure if any, last seen time and port role with its signals. The location can therefore still be explained after the entries change.
+
+Implementation decisions (group 6):
+- **Evidence limits.** The classification always uses every sighting. With 40 candidate access ports, the location considers all 40, even when the evidence lists fewer. The evidence lists the sightings in a fixed order that puts what decides first:
+  1. confirmed sightings on `access` or `unknown` ports;
+  2. unconfirmed alternatives (`access` or `unknown`);
+  3. confirmed infrastructure sightings (the path);
+  4. the other unconfirmed sightings.
+
+  Within each group the order is deterministic: device, port, bridge port, VLAN, entry. The evidence stops at 64 inputs or at 16 KiB counted on the serialized document, whichever comes first. It then carries `truncated` and `omitted`, the number of sightings left out per group. The candidates of a location are never truncated.
+- **Already probable.** A location whose confirmed sightings are only on infrastructure ports would not be direct without the unconfirmed one. It keeps `only_infrastructure_ports` and lists the unconfirmed access port apart, as the second lab run without `lab-sw-02` shows. Only a location that would otherwise be direct gets `unconfirmed_alternative`.
+- **Known limitation.** Clients behind an unmanaged access point stay `probable` with `only_infrastructure_ports` (D6). This is a possible later improvement, not part of this change.
 
 Alternatives:
 - *Pick the "deepest" infrastructure port for a probable location.* It needs the forwarding-table topology of RF-20. Discarded for now.
@@ -313,6 +338,10 @@ Implementation decisions (group 5 review):
 - **Bridge gate.** `not_bridge` only for a bridge port table `empty` or `not_available`; `no_response` and `error` otherwise, with the bridge port query (D1).
 - **Several addresses of one device in a run.** The attempt is recorded once per run and device. A later attempt replaces the recorded one only when it ranks higher: `complete` > `partial` > `error` > `not_available` > `not_bridge` > `no_response` > `skipped`. Equal ranks keep the first. So the recorded attempt is the best read, and its query is the one whose observations were stored last for the entries it confirmed.
 - **No second read.** The engine does not read the forwarding tables of a device again in the run once a read was `complete`, nor while another address of the device is reading them. After a read that was not complete, another address may read them again, and a better result replaces the attempt.
+
+Implementation decisions (group 6):
+- **Presence from the latest complete attempt** (D5). An entry is present only when the device's latest `complete` attempt confirmed it. It is confirmed when that attempt is also the latest attempt, and unconfirmed otherwise, with the latest attempt's status and detail as its reason. A device that never had a `complete` attempt gives no sighting and never appears in `unconfirmed_devices`.
+- **`mixed_runs`.** It comes from the run of each confirming attempt. A switch skipped by the budget records `skipped` and becomes unconfirmed, so it never gives `mixed_runs`. Only a switch not attempted at all in the later run, for example excluded, keeps its earlier complete attempt and mixes runs.
 
 `fdb_attempts` holds no host data: run, device, status, query and limit name only. It is kept with the runs and is not subject to the host retention.
 
