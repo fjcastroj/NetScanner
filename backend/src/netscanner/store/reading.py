@@ -328,11 +328,15 @@ async def read_neighbors(
 async def read_ip_mac(
     conn: AsyncConnection, device_id: int, now: datetime, stale_after: timedelta
 ) -> list[RecordView]:
+    return await read_ip_mac_where(conn, now, stale_after, ip_mac_entries.c.device_id == device_id)
+
+
+async def read_ip_mac_where(
+    conn: AsyncConnection, now: datetime, stale_after: timedelta, *conditions: Any
+) -> list[RecordView]:
+    """IP-MAC entries of any device matching ``conditions`` (add-host-location D4, D5)."""
     return await _Reader(conn, now, stale_after).records(
-        ip_mac_entries,
-        (IP_MAC_GROUP,),
-        ("if_index", "ip_address"),
-        ip_mac_entries.c.device_id == device_id,
+        ip_mac_entries, (IP_MAC_GROUP,), ("if_index", "ip_address"), *conditions
     )
 
 

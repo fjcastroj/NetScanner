@@ -100,13 +100,13 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 6. Inventory, port roles and locations
 
-- [ ] 6.1 Add `netscanner/hosts/roles.py`: a pure function from a port's present neighbour entries, the topology link ends and the managed MAC addresses to its role, signals and evidence (design D6). The role is computed on the port after the stack translation. Add tests for each signal, for a phone with a PC port, for an access point, for an unknown port, for a logical unit whose physical port has the neighbour, and for no signal. Add the aggregate rule tests (design D6, D16):
+- [x] 6.1 Add `netscanner/hosts/roles.py`: a pure function from a port's present neighbour entries, the topology link ends and the managed MAC addresses to its role, signals and evidence (design D6). The role is computed on the port after the stack translation. Add tests for each signal, for a phone with a PC port, for an access point, for an unknown port, for a logical unit whose physical port has the neighbour, and for no signal. Add the aggregate rule tests (design D6, D16):
   - a managed LLDP neighbour on a member makes the aggregate `infrastructure`, and the evidence cites the LLDP signal contributed by that member;
   - the same fixture without that LLDP entry, and with no other signal on the aggregate or its members, gives a different role (`access`);
   - no signal and a `partial` (or unanswered) `ifStackTable` walk give `unknown` with `aggregate_members_unknown`;
   - no signal and no present member give `unknown`;
   - no signal and members established by a complete walk give `access`
-- [ ] 6.2 Add `netscanner/hosts/location.py`: a pure function from a host's sightings, already split into confirmed and unconfirmed with their attempts and roles, to kind, method, reason, candidates, unconfirmed sightings, flags and evidence (design D7, D17). Add tests:
+- [x] 6.2 Add `netscanner/hosts/location.py`: a pure function from a host's sightings, already split into confirmed and unconfirmed with their attempts and roles, to kind, method, reason, candidates, unconfirmed sightings, flags and evidence (design D7, D17). Add tests:
   - each row of the D7 table, `no_confirmed_sighting` included;
   - the same port in two VLANs, and two logical units of one physical port;
   - one switch confirmed and another `no_response`;
@@ -117,7 +117,7 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
   - an entry that is not stale but not confirmed;
   - confirmed sightings from different runs (`mixed_runs`, still `direct`);
   - `stack_unverified` and `stale`
-- [ ] 6.3 Add `netscanner/hosts/inventory.py`, the read-only transaction that:
+- [x] 6.3 Add `netscanner/hosts/inventory.py`, the read-only transaction that:
   - gathers the forwarding entries, the IP-MAC entries and each device's latest attempt and latest complete attempt;
   - classifies each sighting as confirmed or unconfirmed (design D17);
   - excludes managed MAC addresses and `local` entries;
@@ -128,9 +128,9 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
   Add database tests on the lab run for every case of design D14, including the search by an IP address from `srx-01`'s ARP table. Add tests on two runs:
   - a MAC address that moves to another port of the same switch: the location uses the new port, and the history shows both;
-  - a second run where `lab-sw-02` does not answer: its sightings become unconfirmed, the `lab-sw-02` hosts seen on access ports become `probable` with `unconfirmed_alternative`, and the locations carry `unconfirmed_devices`;
-  - a run that skips one switch by budget, so locations combine runs and carry `mixed_runs`
-- [ ] 6.4 **Review stop.** Backend suite on Linux green; report the location of every lab case
+  - a second run where `lab-sw-02` does not answer: its sightings become unconfirmed, and the locations carry `unconfirmed_devices`. The `lab-sw-02` hosts are confirmed only on `ae0`, an infrastructure port, so they would not be direct without `lab-sw-02`: they stay `probable` with `only_infrastructure_ports`, and their `lab-sw-02` access port is listed apart as an unconfirmed candidate with reason `no_response` (design D7, D17). A host that would otherwise be direct is `probable` with `unconfirmed_alternative`, which the unit tests of 6.2 cover;
+  - a run that does not attempt one switch (excluded, so it records no attempt), so locations combine runs and carry `mixed_runs`. A switch skipped by the budget records a `skipped` attempt and becomes unconfirmed instead (D17), which the unit tests of 6.2 cover
+- [x] 6.4 **Review stop.** Backend suite on Linux green; report the location of every lab case
 
 ## 7. Retention and evaluation snapshots
 
