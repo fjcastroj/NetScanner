@@ -41,6 +41,10 @@ The tables are read at the end of each device's collection, after the IP-MAC tab
 2. `IF-MIB::ifStackTable`, only its `ifStackStatus` column, to translate logical units to physical ports (D16).
 3. `Q-BRIDGE-MIB::dot1qTpFdbTable`. If it is `not_available` or `empty`, `BRIDGE-MIB::dot1dTpFdbTable` is read instead. This is the same fallback rule as the address and IP-MAC tables.
 4. When Q-BRIDGE-MIB gave rows, the `dot1qVlanFdbId` column of `Q-BRIDGE-MIB::dot1qVlanCurrentTable`. Only that column is requested: the port bitmaps are not needed.
+   - The table is indexed by `dot1qVlanTimeMark` and the VLAN. `dot1qVlanTimeMark` is a TimeFilter (RFC 4363, RFC 2021): it filters the rows that changed since a value of `sysUpTime`, and is not the time a row changed. With TimeFilter 0 an agent returns every row, while the other values repeat rows already returned.
+   - The walk therefore covers only TimeFilter 0: the index prefix 0 of the `dot1qVlanFdbId` column (`dot1qVlanFdbId.0`), not the whole column.
+   - Implemented and tested in group 5, which also checks that the SNMP client can walk an index prefix and not only a whole column.
+   - The row reader drops the time mark and dates nothing with it. The store treats a repeated identical association as one (D3).
 
 For each device it attempts, the run also records one `fdb_attempts` row, including when the walk was skipped by a run limit or the device did not answer (D17). Each walk is recorded in `snmp_queries` with its outcome. That keeps an empty table, a table that is not available and a device that did not answer distinct (RF-06). Being last, these walks are the first to be skipped when the datagram budget runs out, and that skip is recorded as for every table.
 
@@ -96,6 +100,19 @@ Statuses:
 - The count of discarded entries per status goes to the query's store result. No discarded value is stored.
 - Multicast MAC addresses (group bit set) are rejected as invalid values.
 
+**Implementation decisions (group 4).** A translation is given only when the correspondence is unambiguous:
+- **Port.** Each bridge port has one row in `dot1dBasePortTable` and each `ifIndex` one interface, so a port found there is unambiguous. A bridge port without a row, or whose `dot1dBasePortIfIndex` is missing or 0, is `bridge_port_not_mapped`. An `ifIndex` that is not an interface of the device is `interface_unknown`: `if_index` keeps the value read, `interface_id` is NULL, and the sources are the forwarding table query and the bridge port query, with no interface record.
+- **VLAN.** The VLAN is given only when exactly one VLAN of a complete table maps to the filtering database.
+  - Two or more VLANs on the same filtering database is `fdb_id_shared`, even in an incomplete table, because the sharing is already seen.
+  - The table is incomplete when the walk is `partial`, when it has rejected rows, or when a VLAN has no `dot1qVlanFdbId`. An incomplete table could hide another VLAN of the same filtering database, or the only one. It therefore gives `vlan_table_unavailable`, never a VLAN and never `fdb_id_not_mapped`.
+  - The same VLAN returned again with the same filtering database (under another `dot1qVlanTimeMark`, a TimeFilter, D1) is one association and raises no ambiguity. The same VLAN with different filtering databases contradicts itself: the table is treated as incomplete, `vlan_table_unavailable`, for every entry of the walk.
+- **Provenance of a failed translation.** The method and its sources are cited whenever the source table was read (`ok`, `empty` or `partial`), a failed translation included, and the same holds in `port_map`, `vlan_map` and `stack_map`.
+  - `port_map` always cites them, because the bridge port table is always read (it is the bridge gate, D1).
+  - `vlan_map` cites nothing for `bridge_mib`, or when the VLAN table was not read or did not answer with rows.
+  - `stack_map` cites nothing when `ifStackTable` is unavailable.
+  - A valid translation is told apart from a failed attempt by its failure column: it is valid exactly when `port_failure`, `vlan_failure` or `stack_failure` is NULL.
+- **Invalid rows of companion tables.** The bridge port and VLAN tables are not stored. Their invalid rows are counted per MIB object in the store result of the forwarding walk (`aux_rejected`), without any identifier or value. The `row_count` and `rejected_count` of their own queries keep their existing meaning and are not changed. Invalid `ifStackTable` rows are counted in that query's `rejected_count` when the aggregate members are stored.
+
 Alternatives:
 - *Translate when reading instead of storing `if_index` and `vlan_id`.* The bridge port table and the VLAN table would have to be stored as well. More tables, and no gain. Discarded.
 - *Store `self` entries flagged.* They are the switch's own addresses, already known. Discarded (RF-13 says discard).
@@ -118,6 +135,10 @@ The translation follows the active lower layer step by step:
   - otherwise the port is that interface, with failure `stack_branch_ambiguous`.
 - It is observed, method `fdb-ifstack-lower-layer`: a MIB cross-reference, with sources the `ifStackTable` query and the interface record of each step.
 - An interface without active stack rows is its own port, with no failure.
+- **Partial walk (implementation decision, group 4).** A walk returns `ifStackTable` in index order, higher layer first, up to where it stopped. The rows of an interface therefore count as complete only when the walk went on to an interface with a higher number.
+  - Reaching an interface whose rows may have been cut gives `stack_incomplete`, with the bridge-port interface as the port. A lower layer lost to the cut could turn a single relation into an aggregate or a branch. For example, a walk cut after `560.525` would otherwise translate `ae0` to its member.
+  - The row "partial and no active row for that interface" of the table below is a case of this rule.
+  - Any invalid `ifStackTable` row may hide a relation, so nothing is taken as known and the translation gives `stack_incomplete`.
 
 The cases are:
 
