@@ -144,6 +144,7 @@ async def discover(
     snmp_limits: SnmpLimits | None = None,
     v3_context: str = "",
     ceilings: DiscoveryCeilings | None = None,
+    fdb_max_rows: int | None = None,
     **params: Any,
 ) -> Run:
     """Save the credential, create a pending run, claim it and run it to its end."""
@@ -152,7 +153,7 @@ async def discover(
     created = await create_run(store, seeds=seeds, credential_id=credential_id, **params)
     return await claim_and_run(
         engine, secret_key, network, created, snmp_limits=snmp_limits, v3_context=v3_context,
-        ceilings=ceilings,
+        ceilings=ceilings, fdb_max_rows=fdb_max_rows,
     )  # fmt: skip
 
 
@@ -165,6 +166,7 @@ async def claim_and_run(
     snmp_limits: SnmpLimits | None = None,
     v3_context: str = "",
     ceilings: DiscoveryCeilings | None = None,
+    fdb_max_rows: int | None = None,
 ) -> Run:
     store = Store(engine)
     run_id = await store.claim_pending_run()
@@ -172,5 +174,8 @@ async def claim_and_run(
     client, resolver = lab_client(
         engine, secret_key, network, snmp_limits=snmp_limits, v3_context=v3_context
     )
-    status = await execute_run(store, client, resolver, run_id, ceilings or DiscoveryCeilings())
+    extra = {} if fdb_max_rows is None else {"fdb_max_rows": fdb_max_rows}
+    status = await execute_run(
+        store, client, resolver, run_id, ceilings or DiscoveryCeilings(), **extra
+    )
     return Run(run_id, status, store, engine)

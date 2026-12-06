@@ -24,7 +24,7 @@ from netscanner.credential_store import (
     credential_version,
     delete_unused_credentials,
 )
-from netscanner.discovery.engine import DiscoveryEngine
+from netscanner.discovery.engine import DEFAULT_FDB_MAX_ROWS, DiscoveryEngine
 from netscanner.scope import DiscoveryCeilings, LimitsAboveCeiling, ScopeError, ScopePolicy
 from netscanner.scope.settings import check_run_limits
 from netscanner.snmp import SnmpClient
@@ -50,11 +50,17 @@ async def execute_run(
     credentials: CredentialCheck,
     run_id: int,
     ceilings: DiscoveryCeilings,
+    fdb_max_rows: int = DEFAULT_FDB_MAX_ROWS,
 ) -> str:
-    """Run a started (``running``) discovery run and close it; return its final status."""
+    """Run a started (``running``) discovery run and close it; return its final status.
+
+    ``fdb_max_rows`` is ``NETSCANNER_FDB_MAX_ROWS``, the row limit of each
+    forwarding table walk (add-host-location D2).
+    """
     engine: DiscoveryEngine | None = None
     try:
         engine = await _prepare(store, client, credentials, run_id, ceilings)
+        engine.fdb_max_rows = fdb_max_rows
         summary = await engine.run()
     except RunFailed as failed:
         return await _close(store, run_id, "failed", failed.category, engine)

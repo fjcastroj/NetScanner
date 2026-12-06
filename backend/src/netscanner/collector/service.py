@@ -82,7 +82,9 @@ async def _run_one(
     beat = asyncio.create_task(
         _heartbeat(settings.collector_heartbeat_file, settings.collector_check_interval)
     )
-    run = asyncio.create_task(execute_run(store, client, resolver, run_id, ceilings))
+    run = asyncio.create_task(
+        execute_run(store, client, resolver, run_id, ceilings, settings.fdb_max_rows)
+    )
     stopping = asyncio.create_task(stop.wait())
     try:
         await asyncio.wait({run, stopping}, return_when=asyncio.FIRST_COMPLETED)

@@ -22,6 +22,7 @@ from netscanner.store.models import (
     AGGREGATE_MEMBER_GROUP,
     FDB_GROUPS,
     aggregate_members,
+    fdb_attempts,
     fdb_entries,
     interfaces,
     snmp_queries,
@@ -214,6 +215,15 @@ async def test_only_learned_entries_are_stored(lab: Lab, engine: AsyncEngine) ->
     for n in (2, 3, 4, 5, 6, 7, 10, 11):
         assert mac(n) not in text
     assert "01:80:c2:00:00:0e" not in text
+
+
+async def test_rows_cut_by_a_partial_walk_are_counted_not_rejected(lab: Lab) -> None:
+    device = await switch(lab)
+    rows = [entry(1), {"fdb_id": 3, "mac_address": mac(2), "bridge_port": 1}]
+    fdb, result = await walk(lab, device, rows, outcome="partial")
+    assert (result.stored, result.rejected, result.skipped, result.discarded) == (1, 0, 1, {})
+    assert (await lab.one(snmp_queries, id=fdb))["rejected_count"] == 0
+    assert [str(r["mac_address"]) for r in await lab.rows(fdb_entries)] == [mac(1)]
 
 
 async def test_fdb_rows_need_a_forwarding_table_query(lab: Lab) -> None:
@@ -551,3 +561,26 @@ async def test_members_kept_after_a_partial_walk(lab: Lab) -> None:
     await lab.run()
     await members(lab, device, _stack((0, 560, 1)), "partial", timedelta(hours=1))
     assert await member_presence(lab) == {(525,): "present", (526,): "present"}
+
+
+# --- Forwarding-table attempts (design D17) ----------------------------------
+
+
+async def test_attempt_replaces_only_a_weaker_one(lab: Lab) -> None:
+    device = await switch(lab)
+    run = lab._run
+    assert run is not None
+    fdb = await query(lab, QBRIDGE, device, "ok", timedelta(0))
+    await lab.store.record_fdb_attempt(run, device, "skipped", detail="max_devices")
+    await lab.store.record_fdb_attempt(run, device, "complete", query_id=fdb)
+    await lab.store.record_fdb_attempt(run, device, "no_response")
+    rows = await lab.rows(fdb_attempts)
+    assert [(r["status"], r["query_id"], r["detail"]) for r in rows] == [("complete", fdb, None)]
+    with pytest.raises(StoreError):
+        await lab.store.record_fdb_attempt(run, device, "unknown")
+
+
+async def test_device_for_a_stored_address(lab: Lab) -> None:
+    device = await switch(lab)
+    assert await lab.store.device_for_address("10.99.0.11") == device
+    assert await lab.store.device_for_address("10.99.0.99") is None

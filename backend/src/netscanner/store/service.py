@@ -158,6 +158,24 @@ class Store:
         async with self.engine.begin() as conn:
             await runs.assign_device(conn, run_id, target_address, device_id)
 
+    async def record_fdb_attempt(
+        self,
+        run_id: int,
+        device_id: int,
+        status: str,
+        *,
+        query_id: int | None = None,
+        detail: str | None = None,
+    ) -> None:
+        async with self.engine.begin() as conn:
+            await runs.record_fdb_attempt(
+                conn, run_id, device_id, status, query_id=query_id, detail=detail, now=self.clock()
+            )
+
+    async def device_for_address(self, address: Address | str) -> int | None:
+        async with self.engine.connect() as conn:
+            return await runs.device_for_address(conn, address)
+
     # --- Observations -------------------------------------------------------
 
     async def resolve_device(

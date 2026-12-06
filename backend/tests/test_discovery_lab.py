@@ -60,7 +60,16 @@ DISCOVERY_OBJECTS = {
     "ENTITY-MIB::entPhysicalTable", "LLDP-MIB::lldpLocPortTable", "LLDP-MIB::lldpRemTable",
     "LLDP-MIB::lldpRemManAddrTable", "CISCO-CDP-MIB::cdpCacheTable",
     "IP-MIB::ipNetToPhysicalTable", "IP-MIB::ipNetToMediaTable",
+    # Forwarding tables, after the IP-MAC tables (add-host-location D1).
+    "BRIDGE-MIB::dot1dBasePortTable", "IF-MIB::ifStackTable",
+    "Q-BRIDGE-MIB::dot1qTpFdbTable", "BRIDGE-MIB::dot1dTpFdbTable",
+    "Q-BRIDGE-MIB::dot1qVlanCurrentTable",
 }  # fmt: skip
+FORWARDING_OBJECTS = (
+    "BRIDGE-MIB::dot1dBasePortTable", "IF-MIB::ifStackTable",
+    "Q-BRIDGE-MIB::dot1qTpFdbTable", "BRIDGE-MIB::dot1dTpFdbTable",
+    "Q-BRIDGE-MIB::dot1qVlanCurrentTable",
+)  # fmt: skip
 
 
 @dataclass
@@ -214,6 +223,106 @@ async def test_end_to_end_lab_run(lab: Lab) -> None:
         man_q,
     )
     print("\nlab end-to-end run", f"{elapsed:.1f} s", report, await run.devices(), sep="\n")
+
+
+async def rows(engine: AsyncEngine, sql: str, **params: object) -> list[dict]:
+    async with engine.connect() as conn:
+        return [dict(r) for r in (await conn.execute(text(sql), params)).mappings()]
+
+
+async def test_forwarding_tables_of_the_lab(lab: Lab) -> None:
+    run = await lab.discover(seeds=[SRX, SW1], max_depth=1)
+    assert run.status == "completed"
+    found = await run.by_address()
+    queries = await run.queries()
+    outcomes = {
+        address: {
+            q["mib_object"]: q["outcome"]
+            for q in queries
+            if q["target_address"] == address and q["mib_object"] in FORWARDING_OBJECTS
+        }
+        for address in (SRX, SW1, SW2, SW3)
+    }
+    assert outcomes[SW1] == {
+        "BRIDGE-MIB::dot1dBasePortTable": "ok",
+        "IF-MIB::ifStackTable": "ok",
+        "Q-BRIDGE-MIB::dot1qTpFdbTable": "ok",
+        "Q-BRIDGE-MIB::dot1qVlanCurrentTable": "ok",
+    }
+    # Lab limitation (design D1): snmpsim answers noSuchInstance to a GET of
+    # any missing OID, so a table the lab does not hold is classified ``empty``
+    # here, not ``not_available``. A noSuchObject entry in the snmprec data
+    # would fix the GET but breaks GETNEXT/GETBULK, which then return
+    # noSuchObject varbinds; the lab data and the SNMP client stay as they are,
+    # and the scripted-agent tests cover ``not_available``.
+    assert outcomes[SW2] == {
+        "BRIDGE-MIB::dot1dBasePortTable": "ok",
+        "IF-MIB::ifStackTable": "empty",
+        "Q-BRIDGE-MIB::dot1qTpFdbTable": "empty",
+        "BRIDGE-MIB::dot1dTpFdbTable": "ok",
+    }
+    assert outcomes[SW3] == {
+        "BRIDGE-MIB::dot1dBasePortTable": "ok",
+        "IF-MIB::ifStackTable": "empty",
+        "Q-BRIDGE-MIB::dot1qTpFdbTable": "empty",
+        "BRIDGE-MIB::dot1dTpFdbTable": "empty",
+    }
+    # srx-01 is not a bridge: nothing is read after the gate.
+    assert list(outcomes[SRX]) == ["BRIDGE-MIB::dot1dBasePortTable"]
+    assert outcomes[SRX]["BRIDGE-MIB::dot1dBasePortTable"] != "ok"
+
+    sw1, sw2, sw3 = (found[a]["device_id"] for a in (SW1, SW2, SW3))
+    entries = await rows(
+        lab.engine,
+        "SELECT e.device_id, e.fdb_id, e.bridge_port, e.vlan_id, e.vlan_failure,"
+        " e.stack_failure, i.if_name AS port_name, b.if_name AS bridge_name"
+        " FROM fdb_entries e LEFT JOIN interfaces i ON i.id = e.port_interface_id"
+        " LEFT JOIN interfaces b ON b.id = e.interface_id",
+    )
+    on_sw1 = [e for e in entries if e["device_id"] == sw1]
+    on_sw2 = [e for e in entries if e["device_id"] == sw2]
+    # Only learned entries: the self and mgmt entries are discarded.
+    assert (len(on_sw1), len(on_sw2)) == (40, 6)
+    assert not [e for e in entries if e["device_id"] == sw3]
+    assert {e["vlan_id"] for e in on_sw1} == {10, 20}
+    unit = [e for e in on_sw1 if e["bridge_port"] == 24]
+    assert unit and all(
+        (e["bridge_name"], e["port_name"], e["stack_failure"]) == ("ge-0/0/23.0", "ge-0/0/23", None)
+        for e in unit
+    )
+    aggregate = [e for e in on_sw1 if e["bridge_port"] == 25]
+    assert aggregate and all(
+        (e["port_name"], e["stack_failure"]) == ("ae0", None) for e in aggregate
+    )
+    # With ifStackTable ``empty`` (see above) the bridge-port interface is its
+    # own port, without stack_table_unavailable.
+    assert all(
+        (e["fdb_id"], e["vlan_id"], e["vlan_failure"], e["stack_failure"])
+        == (None, None, "bridge_mib", None)
+        for e in on_sw2
+    )
+    members = await rows(
+        lab.engine,
+        "SELECT a.if_name AS aggregate, m.if_name AS member FROM aggregate_members g"
+        " JOIN interfaces a ON a.id = g.aggregate_interface_id"
+        " JOIN interfaces m ON m.id = g.member_interface_id ORDER BY m.if_name",
+    )
+    assert members == [
+        {"aggregate": "ae0", "member": "ge-0/0/24"},
+        {"aggregate": "ae0", "member": "ge-0/0/25"},
+    ]
+    attempts = await rows(
+        lab.engine,
+        "SELECT a.device_id, a.status, q.mib_object FROM fdb_attempts a"
+        " LEFT JOIN snmp_queries q ON q.id = a.query_id WHERE a.run_id = :r",
+        r=run.run_id,
+    )
+    assert {a["device_id"]: (a["status"], a["mib_object"]) for a in attempts} == {
+        sw1: ("complete", "Q-BRIDGE-MIB::dot1qTpFdbTable"),
+        sw2: ("complete", "BRIDGE-MIB::dot1dTpFdbTable"),
+        sw3: ("complete", "BRIDGE-MIB::dot1dTpFdbTable"),  # both ``empty`` (see above)
+        found[SRX]["device_id"]: ("not_bridge", None),
+    }
 
 
 async def test_max_depth_zero_records_neighbour_without_query(lab: Lab) -> None:

@@ -256,6 +256,84 @@ async def test_walk_limit_does_not_change_the_client_limits(make_client: ClientF
     assert (limited.row_count, whole.row_count, whole.outcome) == (10, 30, "ok")
 
 
+async def test_column_walk_limit_keeps_whole_rows(make_client: ClientFactory) -> None:
+    async with ScriptedAgent(if_rows(30)) as agent:
+        result = await make_client(FAST).walk_table(
+            target(agent), IF_TABLE, columns=["ifIndex", "ifDescr"], max_rows=10
+        )
+    assert (result.outcome, result.error_category, result.row_count) == (
+        "partial",
+        "row_limit",
+        10,
+    )
+    # The later column is walked for the rows kept, and only for them.
+    assert all(set(row) == {"ifIndex", "ifDescr"} for row in result.rows.values())
+
+
+async def test_completing_kept_rows_respects_the_budget(make_client: ClientFactory) -> None:
+    limits = SnmpLimits(timeout=0.3, retries=0, max_repetitions=3)
+    columns = ["ifIndex", "ifDescr"]
+    async with ScriptedAgent(if_rows(30)) as agent:
+        whole = await make_client(limits).walk_table(
+            target(agent), IF_TABLE, columns=columns, max_rows=10
+        )
+    assert (whole.outcome, whole.error_category) == ("partial", "row_limit")
+    # One datagram less: the budget ends while the kept rows are completed.
+    budget = whole.request_count - 1
+    async with ScriptedAgent(if_rows(30)) as agent:
+        result = await make_client(limits).walk_table(
+            target(agent), IF_TABLE, columns=columns, max_rows=10, budget=budget
+        )
+        assert result.request_count == agent.requests == budget
+    assert (result.outcome, result.complete) == ("partial", False)
+    assert result.error_category in ("request_limit", "row_limit")
+    assert any("ifDescr" not in row for row in result.rows.values())
+
+
+# --- Walk under an index prefix (add-host-location D1) ------------------------
+
+VLAN_CURRENT = get_table("Q-BRIDGE-MIB::dot1qVlanCurrentTable")
+VLAN_ENTRY = "1.3.6.1.2.1.17.7.1.4.2.1"
+
+
+def vlan_rows(marks: dict[int, dict[int, int]]) -> dict:
+    """dot1qVlanFdbId (column 3) and dot1qVlanStatus (column 6) by time mark and VLAN."""
+    data: dict = {}
+    for mark, vlans in marks.items():
+        for vlan, fdb in vlans.items():
+            data[(*parse_oid(VLAN_ENTRY), 3, mark, vlan)] = rfc1902.Unsigned32(fdb)
+            data[(*parse_oid(VLAN_ENTRY), 6, mark, vlan)] = rfc1902.Integer32(2)
+    return data
+
+
+async def test_walk_under_an_index_prefix(make_client: ClientFactory) -> None:
+    # TimeFilter 0 holds every VLAN; the later mark repeats one of them.
+    data = vlan_rows({0: {10: 3, 20: 4}, 4500: {20: 4}})
+    async with ScriptedAgent(data) as agent:
+        result = await make_client(FAST).walk_table(
+            target(agent), VLAN_CURRENT, columns=["dot1qVlanFdbId"], index_prefix=(0,)
+        )
+    assert (result.outcome, result.complete) == ("ok", True)
+    assert result.rows == {(0, 10): {"dot1qVlanFdbId": 3}, (0, 20): {"dot1qVlanFdbId": 4}}
+
+
+async def test_index_prefix_without_rows_is_classified(make_client: ClientFactory) -> None:
+    # The columns exist; only the rows under TimeFilter 0 are missing.
+    columns = {(*parse_oid(VLAN_ENTRY), 3), (*parse_oid(VLAN_ENTRY), 6)}
+    async with ScriptedAgent(vlan_rows({4500: {20: 4}}), object_types=columns) as agent:
+        result = await make_client(FAST).walk_table(
+            target(agent), VLAN_CURRENT, columns=["dot1qVlanFdbId"], index_prefix=(0,)
+        )
+    assert (result.outcome, result.row_count, result.complete) == ("empty", 0, True)
+
+
+async def test_index_prefix_needs_columns(make_client: ClientFactory) -> None:
+    async with ScriptedAgent(vlan_rows({0: {10: 3}})) as agent:
+        with pytest.raises(ValueError, match="explicit columns"):
+            await make_client(FAST).walk_table(target(agent), VLAN_CURRENT, index_prefix=(0,))
+        assert agent.requests == 0
+
+
 async def test_get_outcomes(make_client: ClientFactory) -> None:
     data = if_rows(2)
     async with ScriptedAgent(data) as agent:

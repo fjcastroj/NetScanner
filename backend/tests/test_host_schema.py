@@ -298,6 +298,13 @@ async def test_no_response_without_a_query_accepted(
     await add(engine, fdb_attempts, attempt(ids, "no_response", query_id=None))
 
 
+async def test_error_without_a_query_needs_a_detail(
+    engine: AsyncEngine, ids: dict[str, int]
+) -> None:
+    """An isolated failure before the forwarding walk (D17): error, no query, a fixed code."""
+    await add(engine, fdb_attempts, attempt(ids, "error", query_id=None, detail="exception"))
+
+
 async def test_one_attempt_per_run_and_device(engine: AsyncEngine, ids: dict[str, int]) -> None:
     await add(engine, fdb_attempts, attempt(ids, "complete"))
     await refused(engine, "uq_fdb_attempts_run_id_device_id", fdb_attempts, attempt(ids, "partial"))
@@ -317,6 +324,7 @@ async def test_one_attempt_per_run_and_device(engine: AsyncEngine, ids: dict[str
         ("skipped", {"query_id": "q1"}, "ck_fdb_attempts_no_query"),
         ("not_bridge", {"query_id": "q1"}, "ck_fdb_attempts_no_query"),
         ("skipped", {"detail": None}, "ck_fdb_attempts_skip_detail"),
+        ("error", {"query_id": None, "detail": None}, "ck_fdb_attempts_error_detail"),
         ("complete", {"query_id": "q2"}, "fk_fdb_attempts_query_device"),
         ("complete", {"query_id": "q1_run2"}, "fk_fdb_attempts_query_run"),
     ],

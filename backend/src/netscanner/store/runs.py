@@ -33,7 +33,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from netscanner.store import registry
 from netscanner.store.errors import RunStateError, StoreError
-from netscanner.store.models import collection_runs, run_devices, snmp_queries
+from netscanner.store.models import (
+    FDB_ATTEMPT_STATUSES,
+    collection_runs,
+    device_addresses,
+    fdb_attempts,
+    run_devices,
+    snmp_queries,
+)
 from netscanner.store.registry import (
     COMPLETE_OUTCOMES,
     INDICATOR_OUTCOMES,
@@ -578,3 +585,92 @@ async def count_queries(conn: AsyncConnection, run_id: int) -> int:
         )
         or 0
     )
+
+
+# --- Forwarding-table attempts (add-host-location D17) -------------------------
+
+# Priority of the attempts of one device in one run, highest first (D17): a
+# device reached through several addresses keeps the attempt of its best read,
+# the one whose observations were stored.
+ATTEMPT_PRIORITY = (
+    "complete",
+    "partial",
+    "error",
+    "not_available",
+    "not_bridge",
+    "no_response",
+    "skipped",
+)
+# Details that are not an error category: the run limits that skip a walk and
+# the fixed code of an isolated failure. Never the text or type of an exception.
+ATTEMPT_LIMIT_DETAILS = ("max_datagrams", "max_devices")
+ATTEMPT_EXCEPTION = "exception"
+
+
+def _rank(status: Any) -> Any:
+    return case(
+        *((status == name, len(ATTEMPT_PRIORITY) - i) for i, name in enumerate(ATTEMPT_PRIORITY)),
+        else_=0,
+    )
+
+
+def check_attempt_detail(detail: str | None) -> str | None:
+    """A detail from the closed list: a run limit, ``exception`` or an error category."""
+    if detail is None or detail in ATTEMPT_LIMIT_DETAILS or detail == ATTEMPT_EXCEPTION:
+        return detail
+    return registry.check_error_category(detail)
+
+
+async def record_fdb_attempt(
+    conn: AsyncConnection,
+    run_id: int,
+    device_id: int,
+    status: str,
+    *,
+    query_id: int | None = None,
+    detail: str | None = None,
+    now: datetime,
+) -> None:
+    """Record the forwarding-table attempt of a device in a run; no host data.
+
+    One attempt per run and device. When the device is already recorded, the
+    attempt of higher priority (:data:`ATTEMPT_PRIORITY`) stays; an equal one
+    keeps the first record.
+    """
+    if status not in FDB_ATTEMPT_STATUSES:
+        raise StoreError(f"unknown forwarding-table attempt status: {status!r}")
+    detail = check_attempt_detail(detail)
+    stmt = insert(fdb_attempts).values(
+        run_id=run_id,
+        device_id=device_id,
+        status=status,
+        query_id=query_id,
+        detail=detail,
+        recorded_at=now,
+    )
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["run_id", "device_id"],
+        set_={
+            "status": stmt.excluded.status,
+            "query_id": stmt.excluded.query_id,
+            "detail": stmt.excluded.detail,
+            "recorded_at": stmt.excluded.recorded_at,
+        },
+        where=_rank(stmt.excluded.status) > _rank(fdb_attempts.c.status),
+    )
+    await conn.execute(stmt)
+
+
+async def device_for_address(
+    conn: AsyncConnection, address: str | IPv4Address | IPv6Address
+) -> int | None:
+    """The device holding a stored address, when exactly one device holds it."""
+    found = (
+        await conn.scalars(
+            select(device_addresses.c.device_id)
+            .where(device_addresses.c.address == str(address))
+            .distinct()
+            .limit(2)
+        )
+    ).all()
+    return found[0] if len(found) == 1 else None

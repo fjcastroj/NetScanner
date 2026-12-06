@@ -305,12 +305,24 @@ async def walk_table(
     budget: int | BudgetPool | None = None,
     extra: int = 0,
     max_rows: int | None = None,
+    index_prefix: Oid = (),
 ) -> TableResult:
     """Walk a table; with a budget, send a request only when all its attempts are covered.
 
     ``max_rows`` is a row limit of this walk only (RNF-06, add-host-location
     D2): the walk stops at the lower of it and ``limits.max_rows``, with the
     same ``partial``/``row_limit`` outcome as the global limit.
+
+    With explicit columns, each column is walked on its own. When the row
+    limit is reached, the remaining columns are still walked for the rows
+    already kept, and stop past the last of them, so the rows of a limited
+    walk carry every column; the walk is ``partial``/``row_limit``.
+
+    ``index_prefix`` limits the walk of each requested column to the rows
+    whose index starts with it (add-host-location D1: ``dot1qVlanFdbId.0``,
+    the TimeFilter 0 of ``dot1qVlanCurrentTable``). It needs explicit
+    columns; the rows keep their whole index, prefix included. A walk without
+    rows under the prefix is classified with the column probe, as usual.
 
     Until the walk has rows, the budget must also cover one request for every
     subtree still to walk and the attempts of the probe, so a walk that gets
@@ -323,13 +335,17 @@ async def walk_table(
     unknown = set(requested) - set(table.columns)
     if unknown:
         raise ValueError(f"unknown columns of {table.mib_object}: {sorted(unknown)}")
+    if index_prefix and not columns:
+        raise ValueError("an index prefix needs explicit columns")
     if max_rows is not None:
         if max_rows < 1:
             raise ValueError("a walk row limit must be at least 1")
         limits = replace(limits, max_rows=min(max_rows, limits.max_rows))
     t = _Session(transport, target, limits, as_pool(budget), extra)
     try:
-        return await _walk(t, table, columns, requested, limits, started_at, start)
+        return await _walk(
+            t, table, columns, requested, limits, started_at, start, tuple(index_prefix)
+        )
     finally:
         t.close()
 
@@ -342,6 +358,7 @@ async def _walk(
     limits: SnmpLimits,
     started_at: datetime,
     start: float,
+    index_prefix: Oid = (),
 ) -> TableResult:
     rows: dict[Oid, dict[str, SnmpValue]] = {}
     wanted = set(requested)
@@ -375,11 +392,13 @@ async def _walk(
         return store(column, oid[len(table.oid) + 1 :], value)
 
     whole = columns is None and not table.by_columns
-    subtrees = [table.oid] if whole else [table.column_oid(c) for c in requested]
+    subtrees = [table.oid] if whole else [(*table.column_oid(c), *index_prefix) for c in requested]
     if not t.covers(len(subtrees) + 1):
         return result(None, False)  # nothing sent, nothing to record
 
     answered, stop = False, None
+    limited: _Stop | None = None  # the row limit was reached in an earlier column
+    last_kept: Oid = ()
     for i, subtree in enumerate(subtrees):
         left = len(subtrees) - i
 
@@ -388,17 +407,40 @@ async def _walk(
 
         if whole:
             on_varbind = whole_table
-        else:
+        elif limited is None:
 
             def on_varbind(
                 oid: Oid, value: SnmpValue, column: str = requested[i], n: int = len(subtree)
             ) -> bool:
-                return store(column, oid[n:], value)
+                return store(column, (*index_prefix, *oid[n:]), value)
+
+        else:
+            # After the row limit, a column walk completes the rows already
+            # kept and stops past the last of them: no new row, bounded cost.
+            def on_varbind(
+                oid: Oid,
+                value: SnmpValue,
+                column: str = requested[i],
+                n: int = len(subtree),
+                last: Oid = last_kept,
+            ) -> bool:
+                index = (*index_prefix, *oid[n:])
+                if index in rows:
+                    rows[index][column] = value
+                    return True
+                return index < last
 
         got, stop = await _walk_subtree(t, subtree, limits, on_varbind, may_send)
         answered = answered or got
+        if limited is not None and stop is not None and stop.category == "row_limit":
+            stop = None  # the end of the kept rows, not a new limit
+        if stop is not None and stop.category == "row_limit" and not whole:
+            limited, stop, last_kept = stop, None, max(rows)
+            continue
         if stop is not None:
             break  # later subtrees are not reached
+    if stop is None and limited is not None:
+        stop = limited
 
     if rows:
         if stop is None:
@@ -536,8 +578,17 @@ class BoundedClient:
         columns: Sequence[str] | None = None,
         budget: int | BudgetPool | None = None,
         max_rows: int | None = None,
+        index_prefix: Oid = (),
     ) -> TableResult:
         async with self._transport(target) as (transport, extra):
             return await walk_table(
-                transport, target, table, columns, self.limits, budget, extra, max_rows
+                transport,
+                target,
+                table,
+                columns,
+                self.limits,
+                budget,
+                extra,
+                max_rows,
+                index_prefix,
             )

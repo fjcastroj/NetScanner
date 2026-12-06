@@ -216,9 +216,14 @@ def upgrade() -> None:
         sa.UniqueConstraint("run_id", "device_id", name="uq_fdb_attempts_run_id_device_id"),
         sa.CheckConstraint(_in("status", ATTEMPT_STATUSES), name="ck_fdb_attempts_status"),
         sa.CheckConstraint(
-            "status NOT IN ('complete', 'partial', 'error', 'not_available') "
-            "OR query_id IS NOT NULL",
+            "status NOT IN ('complete', 'partial', 'not_available') OR query_id IS NOT NULL",
             name="ck_fdb_attempts_query_required",
+        ),
+        # An error without a query (an isolated failure before the walk) says
+        # why with a fixed code.
+        sa.CheckConstraint(
+            "status <> 'error' OR query_id IS NOT NULL OR detail IS NOT NULL",
+            name="ck_fdb_attempts_error_detail",
         ),
         sa.CheckConstraint(
             "status NOT IN ('skipped', 'not_bridge') OR query_id IS NULL",

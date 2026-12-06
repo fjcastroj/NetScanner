@@ -1043,14 +1043,20 @@ async def store_fdb(
     """Forwarding entries of one walk and their translations (design D3, D16).
 
     Only ``learned`` entries are stored; the others are counted per status in
-    ``discarded``. Multicast addresses and malformed rows are rejected. Each
-    stored entry gets its port (``port_map``), its VLAN (``vlan_map``) and the
-    port after the stack translation (``stack_map``), each observed with its
+    ``discarded``. A row whose port or status was not retrieved (a cut walk)
+    is only counted in ``skipped``, with the discarded ones. Multicast
+    addresses and malformed rows are rejected. Each stored entry gets its
+    port (``port_map``), its VLAN (``vlan_map``) and the port after the stack
+    translation (``stack_map``), each observed with its
     own sources, or the reason it could not be made. The bridge port, VLAN and
     stack rows are used here only and are not stored.
     """
     q = await _source_query(conn, query_id, device_id, registry.FDB_TABLES)
     qbridge = q.mib_object == "Q-BRIDGE-MIB::dot1qTpFdbTable"
+    # A walk cut before a row's port or status leaves it not retrieved: it is
+    # neither invalid nor known to be learned, so it is only counted.
+    not_retrieved = [r for r in rows if isinstance(r, dict) and _cut(r)]
+    rows = [r for r in rows if not (isinstance(r, dict) and _cut(r))]
     valid, rejected = _validate(QFdbRow if qbridge else FdbRow, rows)
     if rejected:
         q = await add_rejected(conn, query_id, rejected)
@@ -1114,7 +1120,7 @@ async def store_fdb(
         }
         await upsert(conn, fdb_entries, key, updates, q)
         stored += 1
-    total = sum(discarded.values())
+    total = sum(discarded.values()) + len(not_retrieved)
     return StoreResult(
         stored=stored,
         rejected=rejected,
@@ -1122,6 +1128,10 @@ async def store_fdb(
         discarded=dict(sorted(discarded.items())),
         aux_rejected=dict(sorted(aux_rejected.items())),
     )
+
+
+def _cut(row: dict[str, Any]) -> bool:
+    return any(row.get(k, NOT_RETRIEVED) is NOT_RETRIEVED for k in ("bridge_port", "status"))
 
 
 def _port_update(

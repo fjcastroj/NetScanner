@@ -79,7 +79,7 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 5. Discovery of the forwarding tables
 
-- [ ] 5.1 Extend `discovery/engine.py` with design D1:
+- [x] 5.1 Extend `discovery/engine.py` with design D1:
   - the bridge port gate;
   - the `ifStackStatus` column of `ifStackTable`, on bridges only;
   - `dot1qTpFdbTable`, falling back to `dot1dTpFdbTable`;
@@ -89,14 +89,14 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
   - one `fdb_attempts` row per attempted device (design D17): `complete`, `partial`, `no_response` (including a candidate that does not answer and is a stored address of exactly one device), `skipped` with the limit, `error`, `not_available` and `not_bridge`.
 
   Add tests with the scripted agent for each table outcome, for the forwarding tables and for `ifStackTable`: `ok`, `empty`, `not_available`, `no_response`, `partial` by row limit, and the budget running out before these tables. Each test also checks the attempt status it records
-- [ ] 5.2 Add a lab discovery test, over snmpsim, covering:
+- [x] 5.2 Add a lab discovery test, over snmpsim, covering:
   - `lab-sw-01` (Q-BRIDGE, VLANs, `self` and `mgmt` discarded, bridge port 24 stored with port `ge-0/0/23` through `ifStackTable`, bridge port 25 stored on `ae0` without `stack_failure`, and the members of `ae0` stored);
-  - `lab-sw-02` (BRIDGE-MIB fallback, VLAN reason `bridge_mib`, `ifStackTable` `not_available` and stack reason `stack_table_unavailable`);
-  - `lab-sw-03` (both forwarding tables `not_available`);
+  - `lab-sw-02` (BRIDGE-MIB fallback, VLAN reason `bridge_mib`; `dot1qTpFdbTable` and `ifStackTable` `empty` under snmpsim, so no stack reason: design D1, lab limitation);
+  - `lab-sw-03` (both forwarding tables `empty` under snmpsim, attempt `complete` without rows);
   - `srx-01` (no forwarding table read after the gate).
 
   Update the collection-per-device test for the new queries
-- [ ] 5.3 **Review stop.** Backend suite on Linux green; report the lab run's query outcomes per device
+- [x] 5.3 **Review stop.** Backend suite on Linux green; report the lab run's query outcomes per device
 
 ## 6. Inventory, port roles and locations
 

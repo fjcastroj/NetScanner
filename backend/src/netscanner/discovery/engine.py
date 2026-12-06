@@ -47,7 +47,7 @@ from netscanner.snmp import (
 )
 from netscanner.store.identity import Chassis
 from netscanner.store.registry import Outcome
-from netscanner.store.runs import RunLimits, RunParameters
+from netscanner.store.runs import ATTEMPT_EXCEPTION, RunLimits, RunParameters
 from netscanner.store.service import Store
 
 log = logging.getLogger("netscanner.discovery")
@@ -61,6 +61,32 @@ FATAL = (CredentialUnreadable, ScopeViolation, SQLAlchemyError)
 SNMP_VERSIONS = {"v2c": "2c", "v3": "3"}
 IP_MAC_INVALID = 2
 SYSTEM = "SNMPv2-MIB::system"
+# Forwarding tables (add-host-location D1, D2, D17).
+BRIDGE_PORTS = "BRIDGE-MIB::dot1dBasePortTable"
+IF_STACK = "IF-MIB::ifStackTable"
+QBRIDGE_FDB = "Q-BRIDGE-MIB::dot1qTpFdbTable"
+BRIDGE_FDB = "BRIDGE-MIB::dot1dTpFdbTable"
+VLAN_CURRENT = "Q-BRIDGE-MIB::dot1qVlanCurrentTable"
+# dot1qVlanTimeMark is a TimeFilter (RFC 4363, RFC 2021): 0 returns every VLAN.
+VLAN_TIME_FILTER = (0,)
+DEFAULT_FDB_MAX_ROWS = 50_000
+# Forwarding table columns, walked one by one so that a row-limited walk keeps
+# whole rows (port and status). dot1dTpFdbAddress repeats the index: not read.
+FDB_COLUMNS = {
+    QBRIDGE_FDB: ("dot1qTpFdbPort", "dot1qTpFdbStatus"),
+    BRIDGE_FDB: ("dot1dTpFdbPort", "dot1dTpFdbStatus"),
+}
+# Limits that only describe a walk: they never stop the run's next candidates.
+WALK_LIMITS = ("max_candidates", "fdb_max_rows")
+# Final outcome of the forwarding table walk -> attempt status (D17).
+ATTEMPT_STATUS = {
+    Outcome.OK: "complete",
+    Outcome.EMPTY: "complete",
+    Outcome.PARTIAL: "partial",
+    Outcome.NO_RESPONSE: "no_response",
+    Outcome.ERROR: "error",
+    Outcome.NOT_AVAILABLE: "not_available",
+}
 DATAGRAM_NOTE = (
     "reported_datagrams counts the SNMP requests the client sent and observed, retries and "
     "probes included; budget_consumed adds one datagram per SNMPv3 call for the library's "
@@ -90,6 +116,7 @@ class _DeviceState:
 
     device_id: int | None = None
     stage: str = SYSTEM
+    attempt_recorded: bool = False  # the forwarding-table attempt of this run
 
 
 class _Stop(Exception):
@@ -123,6 +150,14 @@ class DiscoveryEngine:
         self.devices_queried = 0
         self.limits_reached: list[str] = []
         self.device_errors: list[dict[str, str]] = []
+        self.fdb_max_rows = DEFAULT_FDB_MAX_ROWS
+        # Devices whose forwarding tables are being read, or were read
+        # completely, in this run: another address of the same device does not
+        # read them again (D17).
+        self.fdb_reading: set[int] = set()
+        self.fdb_complete: set[int] = set()
+        # Forwarding walks that reached the row limit: address and table only.
+        self.fdb_row_limits: list[dict[str, str]] = []
 
     # --- run ----------------------------------------------------------------
 
@@ -155,6 +190,9 @@ class DiscoveryEngine:
             "budget_consumed": self.pool.consumed,
             "datagrams_note": DATAGRAM_NOTE,
             "device_errors": [dict(e) for e in self.device_errors],
+            "fdb_row_limits": [dict(e) for e in self.fdb_row_limits],
+            # The effective NETSCANNER_FDB_MAX_ROWS of this run (D2).
+            "fdb_max_rows": self.fdb_max_rows,
         }
 
     # --- candidates -----------------------------------------------------------
@@ -194,8 +232,10 @@ class DiscoveryEngine:
         if c.depth > self.max_depth:
             await self._record(c, skip_reason="max_depth")
             return None
-        if any(name != "max_candidates" for name in self.limits_reached):
+        stopping = [name for name in self.limits_reached if name not in WALK_LIMITS]
+        if stopping:
             await self._record(c, skip_reason="limit_reached")
+            await self._attempt_for_address(address, "skipped", stopping[0])
             return None
         await self._record(c)
         return c, decision
@@ -207,6 +247,7 @@ class DiscoveryEngine:
         if self.devices_queried >= self.limits.max_devices:
             self._limit("max_devices")
             await self._record(c, skip_reason="limit_reached")
+            await self._attempt_for_address(c.address, "skipped", "max_devices")
             return None
         self.devices_queried += 1
         oids = list(mapping.SYSTEM_OIDS.values())
@@ -224,10 +265,13 @@ class DiscoveryEngine:
             self.devices_queried -= 1  # its first request was not sent
             self._limit("max_datagrams")
             await self._record(c, skip_reason="limit_reached")
+            await self._attempt_for_address(c.address, "skipped", "max_datagrams")
             return None
         system_q = await self._query(c.address, None, SYSTEM, "get", system)
         if system.outcome is not Outcome.OK:
             await self._record(c, first_query_id=system_q, skip_reason=_system_reason(system))
+            if system.outcome is Outcome.NO_RESPONSE:
+                await self._attempt_for_address(c.address, "no_response")
             return None
         await self._record(c, first_query_id=system_q, answered=True)
         found = _Found(own_addresses={c.address})
@@ -237,10 +281,15 @@ class DiscoveryEngine:
         except FATAL:
             raise
         except _Stop:
-            pass
+            # The budget ended before the forwarding tables were walked (D17).
+            if state.device_id is not None and not state.attempt_recorded:
+                await self._attempt(state, "skipped", detail="max_datagrams")
         except Exception as exc:
             # Isolated: the device keeps what was stored and the run continues.
             # Only the class name is kept: the message may carry device values.
+            # The attempt gets a fixed code, never the exception (D17).
+            if state.device_id is not None and not state.attempt_recorded:
+                await self._attempt(state, "error", detail=ATTEMPT_EXCEPTION)
             error = {
                 "target_address": c.address,
                 "stage": state.stage,
@@ -299,11 +348,14 @@ class DiscoveryEngine:
         target: AuthorizedTarget,
         state: _DeviceState,
         mib_object: str,
+        **options: Any,
     ) -> tuple[TableResult, int]:
+        """Walk one table; ``options`` are passed to the client (columns,
+        ``max_rows``, ``index_prefix``)."""
         state.stage = mib_object
         device_id = state.device_id
         table = get_table(mib_object)
-        result = await self.client.walk_table(target, table, budget=self.pool)
+        result = await self.client.walk_table(target, table, budget=self.pool, **options)
         self.reported_datagrams += result.request_count
         if not result.sent:
             self._limit("max_datagrams")
@@ -424,6 +476,159 @@ class DiscoveryEngine:
             found.candidates += [
                 (r["ip_address"], "ip-mac") for r in rows if r.get("entry_type") != IP_MAC_INVALID
             ]
+
+        await self._forwarding(c, target, state)
+
+    # --- forwarding tables (add-host-location D1, D2, D17) ---------------------
+
+    async def _attempt(
+        self,
+        state: _DeviceState,
+        status: str,
+        query_id: int | None = None,
+        detail: str | None = None,
+    ) -> None:
+        if state.device_id is None:
+            return  # not identified: there is no device to record it for
+        await self.store.record_fdb_attempt(
+            self.run_id, state.device_id, status, query_id=query_id, detail=detail
+        )
+        state.attempt_recorded = True
+
+    async def _attempt_for_address(
+        self, address: str, status: str, detail: str | None = None
+    ) -> None:
+        """An address not queried or not answering in this run: when it is a
+        stored address of exactly one device, that device's attempt."""
+        device_id = await self.store.device_for_address(address)
+        if device_id is not None:
+            await self.store.record_fdb_attempt(self.run_id, device_id, status, detail=detail)
+
+    def _row_limit(self, c: Candidate, result: TableResult) -> None:
+        if result.error_category == "row_limit":
+            self._limit("fdb_max_rows")
+            self.fdb_row_limits.append(
+                {"target_address": c.address, "mib_object": result.mib_object}
+            )
+
+    async def _forwarding(
+        self, c: Candidate, target: AuthorizedTarget, state: _DeviceState
+    ) -> None:
+        """Bridge port gate, interface stack, forwarding table, VLAN table.
+
+        A walk that is not sent (budget) raises ``_Stop``; the device's attempt
+        is then ``skipped`` with ``max_datagrams`` unless already recorded.
+        """
+        device = state.device_id
+        if device is None:
+            return
+        if device in self.fdb_reading or device in self.fdb_complete:
+            # Another address of this device reads, or has read completely,
+            # its forwarding tables in this run: that read records the attempt.
+            state.attempt_recorded = True
+            return
+        self.fdb_reading.add(device)
+        try:
+            await self._forwarding_tables(c, target, state, device)
+        finally:
+            self.fdb_reading.discard(device)
+
+    async def _forwarding_tables(
+        self, c: Candidate, target: AuthorizedTarget, state: _DeviceState, device: int
+    ) -> str:
+        """The walks of :meth:`_forwarding`; returns the attempt status recorded."""
+        store = self.store
+        ports, ports_q = await self._walk(c, target, state, BRIDGE_PORTS)
+        if ports.outcome not in STORED_OUTCOMES:
+            # Only a table that is not there makes a device not a bridge: a
+            # silence or an error is not taken for "never had a forwarding table".
+            if ports.outcome in FALLBACK_OUTCOMES:
+                status, query, detail = "not_bridge", None, None
+            elif ports.outcome is Outcome.NO_RESPONSE:
+                status, query, detail = "no_response", ports_q, None
+            else:
+                status, query, detail = "error", ports_q, ports.error_category
+            await self._attempt(state, status, query, detail)
+            self._after(ports)
+            return status
+        port_rows = list(mapping.bridge_port_rows(ports))
+        self._after(ports)
+
+        stack, stack_q = await self._walk(c, target, state, IF_STACK, columns=("ifStackStatus",))
+        stack_rows: list[dict[str, Any]] = []
+        if stack.outcome in STORED_OUTCOMES:
+            stack_rows = list(mapping.if_stack_rows(stack))
+            state.stage = IF_STACK
+            await store.store_aggregate_members(stack_q, device, stack_rows)
+        self._after(stack)
+
+        fdb, fdb_q = await self._walk(
+            c,
+            target,
+            state,
+            QBRIDGE_FDB,
+            columns=FDB_COLUMNS[QBRIDGE_FDB],
+            max_rows=self.fdb_max_rows,
+        )
+        self._row_limit(c, fdb)
+        rows_fn: Callable[[TableResult], Iterable[dict[str, Any]]] = mapping.dot1q_fdb_rows
+        if fdb.outcome in FALLBACK_OUTCOMES:
+            bridge, bridge_q = await self._walk(
+                c,
+                target,
+                state,
+                BRIDGE_FDB,
+                columns=FDB_COLUMNS[BRIDGE_FDB],
+                max_rows=self.fdb_max_rows,
+            )
+            self._row_limit(c, bridge)
+            # An empty Q-BRIDGE table is a complete answer: it stays the
+            # attempt's query when BRIDGE-MIB is not available.
+            if not (fdb.outcome is Outcome.EMPTY and bridge.outcome is Outcome.NOT_AVAILABLE):
+                fdb, fdb_q, rows_fn = bridge, bridge_q, mapping.dot1d_fdb_rows
+
+        # The VLAN table only when Q-BRIDGE-MIB gave rows; under TimeFilter 0 only.
+        vlan_q, vlan_rows, stop = None, [], False
+        if fdb.mib_object == QBRIDGE_FDB and fdb.outcome in STORED_OUTCOMES:
+            try:
+                vlans, vlan_q = await self._walk(
+                    c,
+                    target,
+                    state,
+                    VLAN_CURRENT,
+                    columns=("dot1qVlanFdbId",),
+                    index_prefix=VLAN_TIME_FILTER,
+                )
+            except _Stop:
+                stop = True  # not sent: the entries are still stored
+            else:
+                if vlans.outcome in STORED_OUTCOMES:
+                    vlan_rows = list(mapping.vlan_current_rows(vlans))
+                stop = vlans.error_category == "request_limit"
+
+        if fdb.outcome in STORED_OUTCOMES:
+            state.stage = fdb.mib_object
+            await store.store_fdb(
+                fdb_q,
+                device,
+                list(rows_fn(fdb)),
+                bridge_port_query=ports_q,
+                bridge_port_rows=port_rows,
+                vlan_query=vlan_q,
+                vlan_rows=vlan_rows,
+                stack_query=stack_q,
+                stack_rows=stack_rows,
+            )
+        status = ATTEMPT_STATUS[fdb.outcome]  # type: ignore[index]
+        detail = fdb.error_category if status in ("partial", "error") else None
+        await self._attempt(state, status, fdb_q, detail)
+        if status == "complete":
+            self.fdb_complete.add(device)
+        if stop:
+            self._limit("max_datagrams")
+            raise _Stop
+        self._after(fdb)
+        return status
 
 
 def _system_reason(result: GetResult) -> str:

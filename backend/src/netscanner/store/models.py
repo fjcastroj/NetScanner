@@ -638,8 +638,13 @@ fdb_attempts = Table(
     UniqueConstraint("run_id", "device_id"),
     CheckConstraint(_in("status", FDB_ATTEMPT_STATUSES), name="status"),
     CheckConstraint(
-        "status NOT IN ('complete', 'partial', 'error', 'not_available') OR query_id IS NOT NULL",
+        "status NOT IN ('complete', 'partial', 'not_available') OR query_id IS NOT NULL",
         name="query_required",
+    ),
+    # An error without a query (an isolated failure before the walk) says why
+    # with a fixed code (D17).
+    CheckConstraint(
+        "status <> 'error' OR query_id IS NOT NULL OR detail IS NOT NULL", name="error_detail"
     ),
     CheckConstraint("status NOT IN ('skipped', 'not_bridge') OR query_id IS NULL", name="no_query"),
     CheckConstraint("status <> 'skipped' OR detail IS NOT NULL", name="skip_detail"),
