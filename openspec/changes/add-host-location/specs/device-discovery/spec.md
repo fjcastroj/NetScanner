@@ -29,24 +29,40 @@ For each authorised candidate that answers, the system SHALL read the system gro
 The system SHALL read, after the IP-MAC tables of a device, `BRIDGE-MIB::dot1dBasePortTable`, and only when it ends as `ok` or `partial` SHALL it read the `ifStackStatus` column of `IF-MIB::ifStackTable`, then `Q-BRIDGE-MIB::dot1qTpFdbTable`, then `BRIDGE-MIB::dot1dTpFdbTable` when the first is `not_available` or `empty`, and, when Q-BRIDGE-MIB gave rows, only the `dot1qVlanFdbId` column of `Q-BRIDGE-MIB::dot1qVlanCurrentTable`. Each forwarding table walk SHALL be bounded by `NETSCANNER_FDB_MAX_ROWS`. These walks SHALL use the run's authorised targets, credential, datagram budget and limits, like every other table.
 
 #### Scenario: Switch without Q-BRIDGE-MIB
-- **WHEN** `lab-sw-02` is discovered
+- **WHEN** a scripted agent that answers `noSuchObject` for Q-BRIDGE-MIB and has `dot1dTpFdbTable` rows is discovered
 - **THEN** `dot1qTpFdbTable` is recorded as `not_available`, `dot1dTpFdbTable` is read and its entries record that table as their source, and `dot1qVlanCurrentTable` is not read
+
+#### Scenario: Lab switch with BRIDGE-MIB only
+- **WHEN** `lab-sw-02` is discovered
+- **THEN** `dot1qTpFdbTable` is recorded as `empty` (snmpsim answers `noSuchInstance` for a table it does not hold), `dot1dTpFdbTable` is read and its entries record that table as their source, and `dot1qVlanCurrentTable` is not read
+
+#### Scenario: Empty Q-BRIDGE-MIB and BRIDGE-MIB not available
+- **WHEN** `dot1qTpFdbTable` is `empty` and `dot1dTpFdbTable` is `not_available`
+- **THEN** the attempt is `complete` and cites the `dot1qTpFdbTable` query
 
 #### Scenario: Device without bridge ports
 - **WHEN** a device answers `noSuchObject` to the probe of `dot1dBasePortTable`, or the table is empty
-- **THEN** that query is recorded with its outcome and neither `ifStackTable` nor any forwarding or VLAN table is read on that device
+- **THEN** that query is recorded with its outcome, the attempt is `not_bridge`, and neither `ifStackTable` nor any forwarding or VLAN table is read on that device
+
+#### Scenario: Bridge port table that does not answer or fails
+- **WHEN** the walk of `dot1dBasePortTable` has no response, or ends with an error
+- **THEN** no further forwarding table is read on that device, and the attempt is `no_response`, or `error` with the error category, citing the `dot1dBasePortTable` query; the device is not taken for one that is not a bridge
 
 #### Scenario: Switch without interface stack table
-- **WHEN** `lab-sw-02` is discovered
-- **THEN** `ifStackTable` is recorded as `not_available` and the forwarding table is still read
+- **WHEN** a scripted agent without `ifStackTable` is discovered, and `lab-sw-02`, whose table snmpsim classifies as `empty`
+- **THEN** `ifStackTable` is recorded as `not_available` and `empty` respectively, and the forwarding table is still read
 
 #### Scenario: Interface stack table that does not answer
 - **WHEN** the scripted agent stops answering during the walk of `ifStackTable`
 - **THEN** the query is recorded as `no_response` or `partial` with its category, and the forwarding table is still read if the datagram budget allows it
 
 #### Scenario: Bridge without forwarding tables
+- **WHEN** a scripted agent with bridge ports and without either forwarding table is discovered
+- **THEN** `dot1qTpFdbTable` and `dot1dTpFdbTable` are both recorded as `not_available`, no forwarding entry is stored, and the attempt is `not_available`
+
+#### Scenario: Lab bridge without forwarding entries
 - **WHEN** `lab-sw-03` is discovered
-- **THEN** `dot1qTpFdbTable` and `dot1dTpFdbTable` are both recorded as `not_available` and no forwarding entry is stored
+- **THEN** `dot1qTpFdbTable` and `dot1dTpFdbTable` are both recorded as `empty` (snmpsim), no forwarding entry is stored, and the attempt is `complete`
 
 #### Scenario: Empty forwarding table
 - **WHEN** `dot1qTpFdbTable` and `dot1dTpFdbTable` are both supported and without rows
@@ -69,6 +85,9 @@ Each discovery run SHALL record, for each device it attempts, one forwarding-tab
 - The status SHALL be `complete` when the forwarding table walk ended as `ok` or `empty`.
 - Otherwise it SHALL be `partial`, `no_response`, `skipped` (the detail names the run limit), `error`, `not_available` (both forwarding tables) or `not_bridge`.
 - A candidate that does not answer the run and is a stored address of exactly one device SHALL record `no_response` for that device.
+- `not_bridge` SHALL be recorded only when `dot1dBasePortTable` is `empty` or `not_available`.
+- An exception isolated to the device before or during these walks SHALL record `error` without a query and with the fixed detail `exception`, never the exception's message or type. The detail SHALL come from a closed list: run limit names, `exception`, or a query error category.
+- When several addresses of one device are attempted in a run, the recorded attempt SHALL be replaced only by one of higher rank: `complete`, `partial`, `error`, `not_available`, `not_bridge`, `no_response`, `skipped`, in that order. The forwarding tables of a device SHALL NOT be read again in a run after a `complete` read.
 
 The attempt SHALL hold no host data.
 

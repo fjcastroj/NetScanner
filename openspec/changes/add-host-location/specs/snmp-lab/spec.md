@@ -25,7 +25,7 @@ LLDP SHALL keep reporting `srx-01` on the physical `ge-0/0/23` and `lab-sw-02` o
 
 #### Scenario: Switch without interface stack table
 - **WHEN** `lab-sw-02` is queried
-- **THEN** a walk of `ifStackTable` is classified as `not_available`
+- **THEN** it holds no `ifStackTable` row, and a walk of `ifStackTable` is classified as `empty`, because snmpsim answers `noSuchInstance` to a GET of an OID it does not hold (lab limitation; `not_available` is covered with the scripted agent)
 
 #### Scenario: ARP addresses of learned hosts
 - **WHEN** `lab-sw-01`'s forwarding table and `srx-01`'s `ipNetToPhysicalTable` are read
@@ -37,7 +37,7 @@ LLDP SHALL keep reporting `srx-01` on the physical `ge-0/0/23` and `lab-sw-02` o
 
 #### Scenario: Switch with BRIDGE-MIB only
 - **WHEN** `lab-sw-02` is queried
-- **THEN** it answers `dot1dTpFdbTable` with rows, and a walk of `dot1qTpFdbTable` is classified as `not_available`
+- **THEN** it answers `dot1dTpFdbTable` with rows, holds no `dot1qTpFdbTable` row, and a walk of `dot1qTpFdbTable` is classified as `empty` (same lab limitation)
 
 #### Scenario: Reproducible output
 - **WHEN** the generator runs twice

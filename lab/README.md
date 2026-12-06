@@ -107,7 +107,7 @@ them under `location_cases`.
 |------|------|-------------------|
 | Host on one access port | a `lab-sw-01` host learned only on `ge-0/0/1` | `direct`, `single_access_port` |
 | Host on two access ports | the first `lab-sw-01` host, on `ge-0/0/0` in VLAN 20 and on `ge-0/0/21` in VLAN 10 | `probable`, `multiple_access_ports` |
-| Hosts behind an aggregate | the five `lab-sw-02` hosts, also learned on `lab-sw-01` bridge port 25 (`ae0`) | `direct` on their `lab-sw-02` port, `stack_unverified` (no `ifStackTable` on `lab-sw-02`); the `ae0` sighting is infrastructure |
+| Hosts behind an aggregate | the five `lab-sw-02` hosts, also learned on `lab-sw-01` bridge port 25 (`ae0`) | `direct` on their `lab-sw-02` port, without `stack_unverified`: `lab-sw-02` holds no `ifStackTable`, which snmpsim answers as `empty`; the `ae0` sighting is infrastructure |
 | Hosts only on the uplink | two further `srx-01` ARP hosts, learned only on bridge port 24 | `probable`, `only_infrastructure_ports`, on `ge-0/0/23` after the stack translation |
 | Entries to discard | `self` and `mgmt` entries on `lab-sw-01`, a `self` entry on `lab-sw-02` | not stored |
 

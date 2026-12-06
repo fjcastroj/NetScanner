@@ -36,7 +36,7 @@ The API SHALL provide `GET /api/devices/{id}/hosts`, returning each port of the 
 
 #### Scenario: Switch without Q-BRIDGE-MIB
 - **WHEN** the hosts of `lab-sw-02` are read
-- **THEN** `dot1qTpFdbTable` and `ifStackTable` are returned with outcome `not_available` and `dot1dTpFdbTable` with outcome `ok`
+- **THEN** `dot1qTpFdbTable` and `ifStackTable` are returned with outcome `empty` (snmpsim answers `noSuchInstance` for a table it does not hold) and `dot1dTpFdbTable` with outcome `ok`
 
 #### Scenario: Forwarding table that did not answer
 - **WHEN** the latest `dot1qTpFdbTable` query of a switch had no response and an earlier one stored entries
@@ -44,7 +44,7 @@ The API SHALL provide `GET /api/devices/{id}/hosts`, returning each port of the 
 
 #### Scenario: Device without forwarding tables
 - **WHEN** the hosts of `lab-sw-03` are read
-- **THEN** the list is empty and both forwarding tables are returned with outcome `not_available`
+- **THEN** the list is empty and both forwarding tables are returned with outcome `empty`, as snmpsim classifies them
 
 #### Scenario: Device never collected
 - **WHEN** a device has no query of these tables

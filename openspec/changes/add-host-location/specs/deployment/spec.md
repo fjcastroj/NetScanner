@@ -12,7 +12,7 @@
 - **THEN** both services receive 50000 and P30D
 
 ### Requirement: Stack test covers host location
-The automated stack test SHALL, after the lab discovery, search through the web port a `lab-sw-01` host by IP address and check a `direct` location on its access port, search a host learned only on `ge-0/0/23` and check a `probable` location with reason `only_infrastructure_ports`, read `lab-sw-02`'s hosts and check `dot1qTpFdbTable` as `not_available`, and then check that none of the host addresses used appears in the logs of `api`, `collector` and `web`.
+The automated stack test SHALL, after the lab discovery, search through the web port a `lab-sw-01` host by IP address and check a `direct` location on its access port, search a host learned only on `ge-0/0/23` and check a `probable` location with reason `only_infrastructure_ports`, read `lab-sw-02`'s hosts and check `dot1qTpFdbTable` as `empty` (as snmpsim classifies a table it does not hold) and `dot1dTpFdbTable` as `ok`, and then check that none of the host addresses used appears in the logs of `api`, `collector` and `web`.
 
 #### Scenario: Host location through the web port
 - **WHEN** the stack test runs against the lab

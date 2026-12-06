@@ -88,14 +88,14 @@ When the confirmed sightings used come from attempts of different runs, the loca
 
 #### Scenario: Host on an access port also seen on an uplink
 - **WHEN** a `lab-sw-02` host is learned on a `lab-sw-02` access port and on `lab-sw-01` bridge port 25, which is the aggregate `ae0`
-- **THEN** it is `direct` on the `lab-sw-02` port, flagged `stack_unverified`, and the evidence also lists the `lab-sw-01` sighting on `ae0` with role `infrastructure`, its signal found on the member `ge-0/0/24`
+- **THEN** it is `direct` on the `lab-sw-02` port, without the flag `stack_unverified` because the lab's `ifStackTable` on `lab-sw-02` is `empty`, and the evidence also lists the `lab-sw-01` sighting on `ae0` with role `infrastructure`, its signal found on the member `ge-0/0/24`
 
 #### Scenario: Host only on an uplink, through a logical unit
 - **WHEN** a host is learned only on `lab-sw-01` bridge port 24, which points to `ge-0/0/23.0`
 - **THEN** it is `probable` with reason `only_infrastructure_ports` and candidate `lab-sw-01` `ge-0/0/23`, without the flag `stack_unverified`
 
 #### Scenario: Switch without interface stack table
-- **WHEN** a `lab-sw-02` host is located, and `lab-sw-02` has no `ifStackTable`
+- **WHEN** a host is located on a switch whose `ifStackTable` is `not_available`
 - **THEN** the location carries the flag `stack_unverified`
 
 #### Scenario: Host on two access ports
@@ -119,8 +119,8 @@ When the confirmed sightings used come from attempts of different runs, the loca
 - **THEN** the location stays `direct` on switch A's port, no sighting of switch B is listed, and the location carries `unconfirmed_devices` naming switch B as a coverage warning only
 
 #### Scenario: Switch without forwarding table does not flag locations
-- **WHEN** every attempt of `lab-sw-03` has been `not_available`, and a router's attempts have always been `not_bridge`
-- **THEN** no location carries `unconfirmed_devices` naming `lab-sw-03` or the router, and neither device can give `unconfirmed_alternative`
+- **WHEN** every attempt of a switch has been `not_available`, and a router's attempts have always been `not_bridge`
+- **THEN** no location carries `unconfirmed_devices` naming that switch or the router, and neither device can give `unconfirmed_alternative`
 
 #### Scenario: Forwarding table skipped by the datagram budget
 - **WHEN** the only sighting of a host is on a switch whose latest attempt is `skipped` because the datagram budget ran out

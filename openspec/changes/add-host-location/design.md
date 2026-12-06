@@ -46,6 +46,12 @@ The tables are read at the end of each device's collection, after the IP-MAC tab
    - Implemented and tested in group 5, which also checks that the SNMP client can walk an index prefix and not only a whole column.
    - The row reader drops the time mark and dates nothing with it. The store treats a repeated identical association as one (D3).
 
+Implementation decisions (group 5 review):
+- **Bridge gate outcomes.** Only a bridge port table that is `empty` or `not_available` makes the device not a bridge (`not_bridge`). A bridge port table with no response gives the attempt `no_response`, and one with an error gives `error` with the bridge port query and its category: a silence or an error is not taken for a device that never had a forwarding table. Nothing is read after the gate in either case.
+- **Empty Q-BRIDGE-MIB and BRIDGE-MIB not available.** The empty `dot1qTpFdbTable` is a complete answer. It stays the attempt's query, and the attempt is `complete`. When BRIDGE-MIB answers (`ok`, `partial` or `empty`), its walk replaces the Q-BRIDGE-MIB one.
+- **Budget exhausted during a walk.** A forwarding or VLAN walk that runs out of datagrams ends as `partial` with `request_limit`, and the rows received are stored. When the VLAN walk is the one cut or not sent, the entries are still stored, the attempt is recorded, and only then does the device stop.
+- **Lab limitation (snmpsim).** snmpsim answers `noSuchInstance` to a GET of any OID it does not hold, so in the lab a table that is not implemented is classified `empty`, not `not_available`: `lab-sw-02` gets `ifStackTable` and `dot1qTpFdbTable` `empty`, and `lab-sw-03` gets both forwarding tables `empty`, so its attempt is `complete`. An snmprec `noSuchObject` entry fixes the GET, but snmpsim then returns `noSuchObject` varbinds to GETNEXT and GETBULK, which RFC 3416 does not allow and which would break walks. The lab data and the SNMP client stay as they are; `not_available` is covered by scripted-agent tests. Real agents may behave the same way (HL9).
+
 For each device it attempts, the run also records one `fdb_attempts` row, including when the walk was skipped by a run limit or the device did not answer (D17). Each walk is recorded in `snmp_queries` with its outcome. That keeps an empty table, a table that is not available and a device that did not answer distinct (RF-06). Being last, these walks are the first to be skipped when the datagram budget runs out, and that skip is recorded as for every table.
 
 Alternatives:
@@ -66,6 +72,13 @@ A walk that reaches the limit:
 That attempt is not complete. The device's sightings are therefore unconfirmed (D17): they are not used to classify a location, and the location carries the flag `unconfirmed_devices`. The sighting that would make it direct may be among the rows not read.
 
 The global datagram budget still applies to these walks.
+
+Implementation decisions (group 5 review):
+- **Whole rows on a row-limit cut.** The forwarding tables are walked column by column, with only the columns the store uses (port and status). When the limit cuts the first column, the client keeps that column's first rows and completes the other columns for those rows only, stopping past the last kept index. A stored row therefore has every column, never a port without its status.
+- **Budget during that completion.** The completion counts against the global datagram budget like any request. If the budget ends midway, the walk is `partial` with `request_limit` and confirms no absence.
+- **Rows cut by a silence.** A row left without its port or status by a walk that stopped (a silence, the budget) is counted in the query's `skipped`, not in `rejected`: it was not received, it was not invalid.
+- **Not a stopping limit.** `fdb_max_rows`, like `max_candidates`, does not stop later candidates: the next devices are queried as if it had not been reached, and the other limits treat them as usual.
+- **Effective value.** The run summary records the effective `NETSCANNER_FDB_MAX_ROWS` as `fdb_max_rows`. `DiscoveryCeilings`, which the API returns, is unchanged.
 
 Alternatives:
 - *Global row limit only (200 000).* It does not let the administrator bound the largest tables apart. Discarded.
@@ -289,11 +302,17 @@ Forwarding tables of different switches are read at different times, and some re
 
 Without confirmed sightings, the location stays `not_located` with `no_confirmed_sighting`, and every unconfirmed sighting is listed.
 
-**Devices that never had a forwarding table** (final review). `unconfirmed_devices` and `unconfirmed_alternative` consider only devices with at least one `complete` attempt in `fdb_attempts`. A device whose attempts have always been `not_available` or `not_bridge` (`lab-sw-03`, a router), or that never completed a forwarding-table walk, raises no warning: it has nothing to confirm or contradict.
+**Devices that never had a forwarding table** (final review). `unconfirmed_devices` and `unconfirmed_alternative` consider only devices with at least one `complete` attempt in `fdb_attempts`. A device whose attempts have always been `not_available` or `not_bridge` (a switch without forwarding tables, a router), or that never completed a forwarding-table walk, raises no warning: it has nothing to confirm or contradict. In the lab, `lab-sw-03`'s attempts are `complete` without rows (D1, lab limitation): its latest attempt is complete, so it raises no warning either.
 
 **Mixed runs.** When the confirmed sightings used come from attempts of different runs, the location carries `mixed_runs`. It is informative only: a direct location stays direct.
 
 The row limit of D2 is a `partial` attempt, so it is covered by this rule. The earlier flag `fdb_incomplete` is replaced by `unconfirmed_devices`.
+
+Implementation decisions (group 5 review):
+- **Error without a query.** An exception isolated to one device (D3 of the discovery design) before or during the forwarding tables records `error` without a query, with the fixed detail `exception`. The exception's message and type are never stored there: they may carry values read from the device. A check requires a detail on every `error` without a query, as for `skipped`. The detail of an attempt is a closed list: the limit names (`max_datagrams`, `max_devices`), `exception`, or a query error category.
+- **Bridge gate.** `not_bridge` only for a bridge port table `empty` or `not_available`; `no_response` and `error` otherwise, with the bridge port query (D1).
+- **Several addresses of one device in a run.** The attempt is recorded once per run and device. A later attempt replaces the recorded one only when it ranks higher: `complete` > `partial` > `error` > `not_available` > `not_bridge` > `no_response` > `skipped`. Equal ranks keep the first. So the recorded attempt is the best read, and its query is the one whose observations were stored last for the entries it confirmed.
+- **No second read.** The engine does not read the forwarding tables of a device again in the run once a read was `complete`, nor while another address of the device is reading them. After a read that was not complete, another address may read them again, and a better result replaces the attempt.
 
 `fdb_attempts` holds no host data: run, device, status, query and limit name only. It is kept with the runs and is not subject to the host retention.
 
@@ -430,15 +449,15 @@ The rule is tested in the lab without any vendor's behaviour; what Junos really 
 | Case | Data | Expected |
 |---|---|---|
 | Direct | A `lab-sw-01` host on access port `ge-0/0/1` | `direct` on `lab-sw-01` `ge-0/0/1` |
-| Direct with uplink sightings, through an aggregate | The five `lab-sw-02` hosts are also learned on `lab-sw-01` bridge port 25, which is `ae0` (new entries) | `direct` on their `lab-sw-02` port, with the flag `stack_unverified`; the `lab-sw-01` sighting on `ae0` is listed as infrastructure, with the signal found on the member `ge-0/0/24` |
+| Direct with uplink sightings, through an aggregate | The five `lab-sw-02` hosts are also learned on `lab-sw-01` bridge port 25, which is `ae0` (new entries) | `direct` on their `lab-sw-02` port; the `lab-sw-01` sighting on `ae0` is listed as infrastructure, with the signal found on the member `ge-0/0/24`. In the lab `lab-sw-02`'s `ifStackTable` is `empty` (D1, lab limitation), so its ports are their own and the location has no `stack_unverified`; with the table `not_available` it would carry that flag, which scripted-agent and unit tests cover |
 | Only an uplink, through a logical unit | Two further `srx-01` ARP hosts, not used elsewhere, learned only on bridge port 24 of `lab-sw-01`, which points to `ge-0/0/23.0` (new entries) | The port is translated to `ge-0/0/23` by `fdb-ifstack-lower-layer`, and the location is `probable`, `only_infrastructure_ports`, `lab-sw-01` `ge-0/0/23` |
 | Two access ports | The first `lab-sw-01` host, learned in filtering database 4 (VLAN 20) on `ge-0/0/0`, is also learned in filtering database 3 (VLAN 10) on `ge-0/0/21` (new entry) | `probable`, `multiple_access_ports`, `ge-0/0/0` and `ge-0/0/21` with VLANs 20 and 10 |
 | Behind an access point | The existing host on `ge-0/0/19`, where `lab-ap-01` is the neighbour | `probable`, `only_infrastructure_ports` |
 | IP from `srx-01` ARP | Every `lab-sw-01` host comes from `srx-01`'s `ipNetToPhysicalTable` | A search by that IP finds the host with `srx-01` as the IP-MAC source |
 | `self` and `mgmt` discarded | The existing entries on `lab-sw-01` and `lab-sw-02` | Not stored; counted as discarded |
-| BRIDGE-MIB only | `lab-sw-02` (existing) | `dot1qTpFdbTable` `not_available`, `dot1dTpFdbTable` read, VLAN NULL with `bridge_mib` |
+| BRIDGE-MIB only | `lab-sw-02` (existing) | `dot1qTpFdbTable` `empty` in the lab (`not_available` against an agent that answers `noSuchObject`; D1, lab limitation), `dot1dTpFdbTable` read, VLAN NULL with `bridge_mib` |
 | Port faced by a managed MAC | `lab-sw-01`'s MAC address on `lab-sw-02` port 1 (existing) | `lab-sw-02` port 1 is infrastructure by `managed_mac` |
-| No forwarding table | `lab-sw-03` (existing) | Both forwarding tables `not_available` |
+| No forwarding table | `lab-sw-03` (existing) | Both forwarding tables `empty` in the lab, so the attempt is `complete` without rows (`not_available` against an agent that answers `noSuchObject`; D1, lab limitation) |
 
 The manifest lists the new entries as synthetic, with MAC and IP addresses derived from `srx-01`. Port mapping failures, shared filtering databases, row limits and empty tables are covered by unit tests with the scripted agent, not by the lab.
 
@@ -469,7 +488,9 @@ None of these is taken as true; each goes to `docs/vendors/README.md` as Pending
 | HL8 | On Junos, LLDP neighbours of an aggregated link are reported on the member interfaces (`ge-0/0/x`), not on `ae0`, and `dot1dBasePortIfIndex` points to `ae0.0`, whose lower layer is `ae0` with `ifType` `ieee8023adLag` | On a switch with an aggregated uplink, compare `lldpRemTable` local ports with the `ifStackTable` members, and check that the uplink's role is `infrastructure` by a member signal |
 | HL7 | IP phones with a PC port advertise telephone together with bridge, and access points advertise WLAN access point, so the role rule classifies their ports as intended | Capabilities of the LLDP neighbours on access ports in the first real run |
 
-HL6 and HL7 are additions to the five hypotheses the request listed. HL8 comes from the third review.
+| HL9 | Agents answer `noSuchObject` to a GET of a table they do not implement; some may answer `noSuchInstance` instead, as snmpsim does, so `not_available` is taken for `empty`. On a device without forwarding tables the attempt would then be `complete` with no rows instead of `not_available` | GET a column of an unimplemented table (for example `dot1qTpFdbPort` on a BRIDGE-MIB-only switch) and record the exception value; compare with the device's documented MIB support |
+
+HL6 and HL7 are additions to the five hypotheses the request listed. HL8 comes from the third review. HL9 comes from the group 5 review.
 
 ## Data model and security impact
 
@@ -504,7 +525,7 @@ HL6 and HL7 are additions to the five hypotheses the request listed. HL8 comes f
 
 - [Locations are as old as the latest discovery run, and entries age out in minutes (HL6).] → The age and stale mark are shown. Periodic collection is a follow-up.
 - [The bridge port maps to a logical unit (HL2), so role signals do not meet.] → `ifStackTable` translation (D16). When it cannot be made, the flag `stack_unverified` shows it.
-- [A device without `ifStackTable`, such as `lab-sw-02`, flags all its locations `stack_unverified`, even where its ports are physical.] → The flag is honest: nothing confirmed the port. HL2 measures how often it appears on real devices.
+- [A device whose `ifStackTable` is `not_available` flags all its locations `stack_unverified`, even where its ports are physical. In the lab `lab-sw-02`'s table is `empty` instead (D1, lab limitation), so it does not.] → The flag is honest: nothing confirmed the port. HL2 measures how often it appears on real devices.
 - [An unmanaged switch or hub behind an access port makes its hosts look directly connected.] → Known limitation, documented in `docs/architecture.md`. The device detail shows the number of hosts per port, so the administrator can spot it.
 - [Read-time computation over many forwarding entries is slow.] → The indexes, pagination, and computing port roles only for the ports of the page's hosts. The number of entries is bounded by `NETSCANNER_FDB_MAX_ROWS` per device.
 - [The end-host parts of snapshots are removed by the retention before an evaluation is analysed.] → The README says so. The retention is configurable for an evaluation period.
