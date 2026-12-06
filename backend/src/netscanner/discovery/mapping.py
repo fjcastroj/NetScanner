@@ -386,3 +386,90 @@ def ip_net_to_media_rows(result: TableResult) -> Iterator[dict[str, Any]]:
             "mac_address": row["ipNetToMediaPhysAddress"],
             "entry_type": row.get("ipNetToMediaType"),
         }
+
+
+# --- Forwarding tables (add-host-location D3, D16) ----------------------------
+
+MAC_OCTETS = 6
+
+
+def _index_mac(octets: Oid) -> str | None:
+    """A MAC address written in a table index, six sub-identifiers of one octet each."""
+    if len(octets) != MAC_OCTETS or any(o > 255 for o in octets):
+        return None
+    return hex_octets(bytes(octets))
+
+
+def dot1q_fdb_rows(result: TableResult) -> Iterator[dict[str, Any]]:
+    """``dot1qTpFdbTable``: index filtering database.MAC address."""
+    for index in result.rows:
+        address = _index_mac(index[1:]) if len(index) == 1 + MAC_OCTETS else None
+        if address is None:
+            continue
+        yield {
+            "fdb_id": index[0],
+            "mac_address": address,
+            **_fields(
+                result,
+                index,
+                {"dot1qTpFdbPort": ("bridge_port", _same), "dot1qTpFdbStatus": ("status", _same)},
+            ),
+        }
+
+
+def dot1d_fdb_rows(result: TableResult) -> Iterator[dict[str, Any]]:
+    """``dot1dTpFdbTable``: index MAC address; BRIDGE-MIB has no filtering database."""
+    for index in result.rows:
+        address = _index_mac(index)
+        if address is None:
+            continue
+        yield {
+            "mac_address": address,
+            **_fields(
+                result,
+                index,
+                {"dot1dTpFdbPort": ("bridge_port", _same), "dot1dTpFdbStatus": ("status", _same)},
+            ),
+        }
+
+
+def bridge_port_rows(result: TableResult) -> Iterator[dict[str, Any]]:
+    """``dot1dBasePortTable``: index bridge port."""
+    for index in result.rows:
+        if len(index) == 1:
+            yield {
+                "bridge_port": index[0],
+                **_fields(result, index, {"dot1dBasePortIfIndex": ("if_index", _same)}),
+            }
+
+
+def if_stack_rows(result: TableResult) -> Iterator[dict[str, Any]]:
+    """``ifStackTable``: index higher layer.lower layer, with ``ifStackStatus``.
+
+    Every row is passed on with its status, whatever it is: which rows count
+    is decided when the store translates the stack (design D16).
+    """
+    for index in result.rows:
+        if len(index) == 2:
+            yield {
+                "higher_layer": index[0],
+                "lower_layer": index[1],
+                **_fields(result, index, {"ifStackStatus": ("status", _same)}),
+            }
+
+
+def vlan_current_rows(result: TableResult) -> Iterator[dict[str, Any]]:
+    """``dot1qVlanCurrentTable``: index time mark.VLAN.
+
+    ``dot1qVlanTimeMark`` is a TimeFilter (RFC 4363, RFC 2021): a filter on
+    the rows that changed since a value of ``sysUpTime``, not the time a row
+    changed. The same VLAN can therefore come back under several time marks
+    with the same values. The mark is dropped and nothing is dated with it;
+    repeated rows are left to the store, which treats identical ones as one.
+    """
+    for index in result.rows:
+        if len(index) == 2:
+            yield {
+                "vlan_id": index[1],
+                **_fields(result, index, {"dot1qVlanFdbId": ("fdb_id", _same)}),
+            }

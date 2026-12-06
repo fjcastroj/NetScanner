@@ -49,8 +49,8 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 4. Forwarding entries: mapping and storage
 
-- [ ] 4.1 Add to `discovery/mapping.py` the row builders for `dot1qTpFdbTable` (index: filtering database and MAC address), `dot1dTpFdbTable` (index: MAC address), `dot1dBasePortTable`, `ifStackTable` (index: higher and lower layer, keeping `ifStackStatus`) and `dot1qVlanCurrentTable` (index: time mark and VLAN). Add tests with well-formed rows, short indexes and missing columns, and `ifStackTable` rows that are `active`, `notInService`, `notReady`, of an invalid status, with higher layer 0 and with lower layer 0
-- [ ] 4.2 Add `store_fdb` to `store/observations.py` and `Store`, following design D3:
+- [x] 4.1 Add to `discovery/mapping.py` the row builders for `dot1qTpFdbTable` (index: filtering database and MAC address), `dot1dTpFdbTable` (index: MAC address), `dot1dBasePortTable`, `ifStackTable` (index: higher and lower layer, keeping `ifStackStatus`) and `dot1qVlanCurrentTable` (index: time mark and VLAN). Add tests with well-formed rows, short indexes and missing columns, and `ifStackTable` rows that are `active`, `notInService`, `notReady`, of an invalid status, with higher layer 0 and with lower layer 0
+- [x] 4.2 Add `store_fdb` to `store/observations.py` and `Store`, following design D3:
   - learned entries only, with the others counted per status;
   - multicast MAC addresses rejected;
   - the port translation with `bridge_port_zero`, `bridge_port_not_mapped` and `interface_unknown`;
@@ -75,7 +75,7 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
   - a MAC address that moves to another bridge port of the same switch: two rows, only the new one present after the next complete walk;
   - an entry that disappears from a complete walk;
   - aggregate members: stored from active rows only, a `notInService` member row not stored, a member gone from a later complete walk no longer present, members kept present after a `partial` walk
-- [ ] 4.3 **Review stop.** Backend suite on Linux green; report
+- [x] 4.3 **Review stop.** Backend suite on Linux green; report
 
 ## 5. Discovery of the forwarding tables
 

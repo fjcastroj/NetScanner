@@ -53,6 +53,8 @@ POLLING_QUERIES: frozenset[str] = frozenset(
 ADDRESS_TABLES = frozenset({"IP-MIB::ipAddressTable", "IP-MIB::ipAddrTable"})
 IP_MAC_TABLES = frozenset({"IP-MIB::ipNetToPhysicalTable", "IP-MIB::ipNetToMediaTable"})
 NEIGHBOR_TABLES = {"LLDP-MIB::lldpRemTable": "lldp", "CISCO-CDP-MIB::cdpCacheTable": "cdp"}
+# Forwarding tables (add-host-location D3): Q-BRIDGE-MIB first, BRIDGE-MIB as the fallback.
+FDB_TABLES = frozenset({"Q-BRIDGE-MIB::dot1qTpFdbTable", "BRIDGE-MIB::dot1dTpFdbTable"})
 
 
 def check_mib_object(name: str) -> str:

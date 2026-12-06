@@ -218,6 +218,38 @@ class Store:
     async def store_ip_mac(self, query_id: int, device_id: int, rows: list[dict]) -> StoreResult:
         return await self._rows(observations.store_ip_mac, query_id, device_id, rows)
 
+    async def store_fdb(
+        self,
+        query_id: int,
+        device_id: int,
+        rows: list[dict],
+        *,
+        bridge_port_query: int,
+        bridge_port_rows: list[dict],
+        vlan_query: int | None = None,
+        vlan_rows: list[dict] | None = None,
+        stack_query: int | None = None,
+        stack_rows: list[dict] | None = None,
+    ) -> StoreResult:
+        async with self.engine.begin() as conn:
+            return await observations.store_fdb(
+                conn,
+                query_id,
+                device_id,
+                rows,
+                bridge_port_query=bridge_port_query,
+                bridge_port_rows=bridge_port_rows,
+                vlan_query=vlan_query,
+                vlan_rows=vlan_rows or [],
+                stack_query=stack_query,
+                stack_rows=stack_rows or [],
+            )
+
+    async def store_aggregate_members(
+        self, query_id: int, device_id: int, rows: list[dict]
+    ) -> StoreResult:
+        return await self._rows(observations.store_aggregate_members, query_id, device_id, rows)
+
     # --- Reading and evaluation ---------------------------------------------
 
     async def _read(self, fn: Callable[..., Awaitable[Any]], device_id: int) -> Any:

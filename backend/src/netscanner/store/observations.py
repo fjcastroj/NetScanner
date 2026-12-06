@@ -14,7 +14,9 @@ storing their values, and the rest of the batch is stored.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv6Address
 from typing import Annotated, Any, Literal
 
@@ -37,13 +39,18 @@ from netscanner.store.evidence import QueryInput, RecordInput, build_evidence
 from netscanner.store.merge import GroupUpdate, apply_updates, upsert
 from netscanner.store.models import (
     ADDRESS_GROUP,
+    AGGREGATE_MEMBER_GROUP,
+    BRIDGE_PORT_MAX,
     DEVICE_GROUPS,
+    FDB_GROUPS,
     IF_INDEX_MAX,
     INTERFACE_GROUPS,
     IP_MAC_GROUP,
     NEIGHBOR_GROUPS,
+    aggregate_members,
     device_addresses,
     devices,
+    fdb_entries,
     interfaces,
     ip_mac_entries,
     neighbor_entries,
@@ -54,6 +61,7 @@ from netscanner.store.runs import QueryInfo, add_rejected, get_query
 SYSTEM, CHASSIS, VENDOR, MODEL = DEVICE_GROUPS
 BASE, EXT, SPEED = INTERFACE_GROUPS
 ENTRY, MAN_ADDR, LOCAL_MAP = NEIGHBOR_GROUPS
+FDB_ENTRY, PORT_MAP, VLAN_MAP, STACK_MAP = FDB_GROUPS
 
 IF_SPEED_MAX = 4294967295  # ifSpeed saturates here; ifHighSpeed (Mbit/s) takes over.
 # Every observation write holds this lock in shared mode; an evaluation
@@ -74,6 +82,12 @@ class StoreResult:
     stored: int = 0
     rejected: int = 0
     skipped: int = 0
+    # Entries left out by status, counted per status name (add-host-location D3).
+    discarded: dict[str, int] = field(default_factory=dict)
+    # Invalid rows of companion tables read but not stored (the bridge port and
+    # VLAN tables of a forwarding walk), per MIB object. Their own queries'
+    # row_count and rejected_count are left as recorded.
+    aux_rejected: dict[str, int] = field(default_factory=dict)
 
 
 async def observation_lock(conn: AsyncConnection) -> None:
@@ -285,6 +299,7 @@ class _Iface:
     if_index: int
     if_name: str | None
     if_descr: str | None
+    if_type: int | None
     base_last_query_id: int | None
     ext_last_query_id: int | None
 
@@ -302,6 +317,7 @@ async def _interfaces(conn: AsyncConnection, device_id: int) -> dict[int, _Iface
             interfaces.c.if_index,
             interfaces.c.if_name,
             interfaces.c.if_descr,
+            interfaces.c.if_type,
             interfaces.c.base_last_query_id,
             interfaces.c.ext_last_query_id,
         ).where(interfaces.c.device_id == device_id)
@@ -801,3 +817,405 @@ async def store_ip_mac(
             q,
         )
     return StoreResult(stored=len(valid) - skipped, rejected=rejected, skipped=skipped)
+
+
+# --- Forwarding entries (add-host-location D3, D16) ---------------------------
+
+FDB_STATUSES = {1: "other", 2: "invalid", 3: "learned", 4: "self", 5: "mgmt"}
+FDB_LEARNED = "learned"
+STACK_ACTIVE = 1  # ifStackStatus active (RowStatus)
+IF_TYPE_LAG = 161  # ieee8023adLag
+FdbId = Annotated[int, Field(ge=0, le=4294967295)]
+LayerIndex = Annotated[int, Field(ge=0, le=IF_INDEX_MAX)]
+COMPLETE_OUTCOMES = (Outcome.OK, Outcome.EMPTY)
+READ_OUTCOMES = (Outcome.OK, Outcome.EMPTY, Outcome.PARTIAL)
+
+
+class FdbRow(_Row):
+    """A BRIDGE-MIB forwarding entry: no filtering database."""
+
+    mac_address: str
+    bridge_port: Annotated[int, Field(ge=0, le=BRIDGE_PORT_MAX)]
+    status: Literal["other", "invalid", "learned", "self", "mgmt"]
+
+    @field_validator("mac_address", mode="before")
+    @classmethod
+    def _mac(cls, value: object) -> str:
+        octets = parse_octets(value)
+        if len(octets) != 6:
+            raise ValueError("a MAC address has 6 octets")
+        if octets[0] & 1:
+            raise ValueError("a group (multicast) address is not a station")
+        return mac_text(octets)
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _status(cls, value: object) -> object:
+        return FDB_STATUSES.get(value, value) if isinstance(value, int) else value
+
+
+class QFdbRow(FdbRow):
+    """A Q-BRIDGE-MIB forwarding entry, keyed by its filtering database."""
+
+    fdb_id: FdbId
+
+
+class BridgePortRow(_Row):
+    bridge_port: Annotated[int, Field(ge=1, le=BRIDGE_PORT_MAX)]
+    if_index: LayerIndex | None = None
+
+
+class StackRow(_Row):
+    """An ``ifStackTable`` row; its status is kept whatever it is (D16)."""
+
+    higher_layer: LayerIndex
+    lower_layer: LayerIndex
+    status: Any = None
+
+    @property
+    def active(self) -> bool:
+        return type(self.status) is int and self.status == STACK_ACTIVE
+
+
+class VlanRow(_Row):
+    vlan_id: Annotated[int, Field(ge=1, le=4094)]
+    fdb_id: FdbId | None = None
+
+
+@dataclass(frozen=True)
+class Translation:
+    """A translated value, or ``None`` with the reason it could not be made."""
+
+    value: int | None
+    failure: str | None = None
+
+
+def translate_port(
+    bridge_port: int, bridge_ports: Mapping[int, int | None], known: Mapping[int, object]
+) -> Translation:
+    """Interface ``ifIndex`` of a bridge port through ``dot1dBasePortIfIndex`` (D3).
+
+    ``known`` holds the ``ifIndex`` of every interface of the device. Each
+    bridge port has one row in ``dot1dBasePortTable``, so a port found there
+    has exactly one ``ifIndex``.
+    """
+    if bridge_port == 0:
+        return Translation(None, "bridge_port_zero")
+    if_index = bridge_ports.get(bridge_port)
+    if not if_index:
+        return Translation(None, "bridge_port_not_mapped")
+    if if_index not in known:
+        return Translation(if_index, "interface_unknown")
+    return Translation(if_index)
+
+
+def translate_vlan(
+    fdb_id: int | None, vlans: Sequence[VlanRow] | None, complete: bool
+) -> Translation:
+    """VLAN of a filtering database through ``dot1qVlanFdbId`` (D3).
+
+    The VLAN is given only when the correspondence is unambiguous: exactly one
+    VLAN of a complete table maps to the filtering database. Two or more is
+    shared VLAN learning, whatever the table. An incomplete table (a partial
+    walk, rejected rows or a VLAN without ``dot1qVlanFdbId``) could hide
+    another VLAN of the same filtering database, or the only one, so it gives
+    no VLAN and no mapping verdict: ``vlan_table_unavailable``.
+
+    ``dot1qVlanTimeMark`` is a TimeFilter (RFC 4363, RFC 2021), not a time of
+    change: one VLAN may come back under several time marks. The same VLAN
+    with the same filtering database is one association; the same VLAN with
+    different filtering databases contradicts itself, and the table is then
+    treated as unavailable for every entry.
+    """
+    if fdb_id is None:
+        return Translation(None, "bridge_mib")
+    if vlans is None or vlan_conflicts(vlans):
+        return Translation(None, "vlan_table_unavailable")
+    matches = sorted({v.vlan_id for v in vlans if v.fdb_id == fdb_id})
+    if len(matches) > 1:
+        return Translation(None, "fdb_id_shared")
+    if not complete:
+        return Translation(None, "vlan_table_unavailable")
+    if not matches:
+        return Translation(None, "fdb_id_not_mapped")
+    return Translation(matches[0])
+
+
+def vlan_conflicts(vlans: Sequence[VlanRow]) -> bool:
+    """Whether a VLAN comes back with two different known filtering databases."""
+    seen: dict[int, int] = {}
+    for v in vlans:
+        if v.fdb_id is not None and seen.setdefault(v.vlan_id, v.fdb_id) != v.fdb_id:
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class StackTranslation:
+    """Port reached from a bridge-port interface, the reason when the walk
+    could not be trusted, and the interfaces visited (start first)."""
+
+    port_if_index: int
+    failure: str | None
+    path: tuple[int, ...]
+
+
+def translate_stack(
+    start: int,
+    rows: Sequence[StackRow] | None,
+    complete: bool,
+    if_types: Mapping[int, int | None],
+) -> StackTranslation:
+    """Port used for roles and locations, following ``ifStackTable`` (design D16).
+
+    ``rows`` is ``None`` when the table is unavailable (not available, no
+    answer, error or not read). ``if_types`` holds the ``ifType`` of every
+    interface of the device, by ``ifIndex``.
+
+    Only active rows count; a row with higher layer 0 is ignored and a lower
+    layer 0 only marks the bottom. The walk follows the single active lower
+    layer of each interface. Several active lower layers stop it: an
+    ``ieee8023adLag`` interface is the port (an aggregate), any other is an
+    ambiguous branch.
+
+    A partial walk returns the table in index order (higher layer first) up to
+    where it stopped, so the rows of an interface are all known only when the
+    walk returned a row of a higher-numbered interface. Reaching an interface
+    whose rows may be cut makes the walk ``stack_incomplete``: a lower layer
+    lost to the cut could turn a single relation into an aggregate or a branch.
+    """
+    if rows is None:
+        return StackTranslation(start, "stack_table_unavailable", (start,))
+    lower: dict[int, set[int]] = {}
+    for row in rows:
+        if row.active and row.higher_layer != 0:
+            lower.setdefault(row.higher_layer, set()).add(row.lower_layer)
+    last_higher = max((row.higher_layer for row in rows), default=0)
+    path = [start]
+    current = start
+    while True:
+        if not complete and current >= last_higher:
+            return StackTranslation(start, "stack_incomplete", (start,))
+        below = lower.get(current, set()) - {0}
+        if not below:
+            return StackTranslation(current, None, tuple(path))
+        if len(below) > 1:
+            if if_types.get(current) == IF_TYPE_LAG:
+                return StackTranslation(current, None, tuple(path))
+            return StackTranslation(current, "stack_branch_ambiguous", tuple(path))
+        (step,) = below
+        if step in path:
+            return StackTranslation(start, "stack_loop", (start,))
+        if step not in if_types:
+            return StackTranslation(current, "lower_layer_unknown", tuple(path))
+        path.append(step)
+        current = step
+
+
+async def _aux_query(
+    conn: AsyncConnection, query_id: int, q: QueryInfo, mib_object: str
+) -> QueryInfo:
+    """A query read alongside the forwarding table: same device, same run."""
+    aux = await get_query(conn, query_id)
+    if aux.mib_object != mib_object or aux.device_id != q.device_id or aux.run_id != q.run_id:
+        raise StoreError(f"the {mib_object} query must be of the same device and run")
+    return aux
+
+
+def _valid_rows(model: type[_Row], rows: Sequence[Any]) -> tuple[list[Any], bool]:
+    valid, rejected = _validate(model, list(rows))
+    return valid, rejected == 0
+
+
+async def store_fdb(
+    conn: AsyncConnection,
+    query_id: int,
+    device_id: int,
+    rows: list[dict[str, Any]],
+    *,
+    bridge_port_query: int,
+    bridge_port_rows: Sequence[dict[str, Any]],
+    vlan_query: int | None = None,
+    vlan_rows: Sequence[dict[str, Any]] = (),
+    stack_query: int | None = None,
+    stack_rows: Sequence[dict[str, Any]] = (),
+) -> StoreResult:
+    """Forwarding entries of one walk and their translations (design D3, D16).
+
+    Only ``learned`` entries are stored; the others are counted per status in
+    ``discarded``. Multicast addresses and malformed rows are rejected. Each
+    stored entry gets its port (``port_map``), its VLAN (``vlan_map``) and the
+    port after the stack translation (``stack_map``), each observed with its
+    own sources, or the reason it could not be made. The bridge port, VLAN and
+    stack rows are used here only and are not stored.
+    """
+    q = await _source_query(conn, query_id, device_id, registry.FDB_TABLES)
+    qbridge = q.mib_object == "Q-BRIDGE-MIB::dot1qTpFdbTable"
+    valid, rejected = _validate(QFdbRow if qbridge else FdbRow, rows)
+    if rejected:
+        q = await add_rejected(conn, query_id, rejected)
+
+    bp_q = await _aux_query(conn, bridge_port_query, q, "BRIDGE-MIB::dot1dBasePortTable")
+    if bp_q.outcome not in READ_OUTCOMES:
+        raise StoreError("the bridge port table gave no rows: the device is not a bridge")
+    ports, ports_rejected = _validate(BridgePortRow, list(bridge_port_rows))
+    bridge_ports = {r.bridge_port: r.if_index for r in ports}
+    # Invalid rows of tables that are not stored: counted per table, never kept.
+    aux_rejected: Counter[str] = Counter()
+    if ports_rejected:
+        aux_rejected[bp_q.mib_object] = ports_rejected
+
+    vlan_q, vlans, vlans_complete = None, None, False
+    if qbridge and vlan_query is not None:
+        vlan_q = await _aux_query(conn, vlan_query, q, "Q-BRIDGE-MIB::dot1qVlanCurrentTable")
+        if vlan_q.outcome in READ_OUTCOMES:
+            vlans, vlans_rejected = _validate(VlanRow, list(vlan_rows))
+            if vlans_rejected:
+                aux_rejected[vlan_q.mib_object] = vlans_rejected
+            all_valid = vlans_rejected == 0
+            vlans_complete = (
+                vlan_q.complete and all_valid and all(v.fdb_id is not None for v in vlans)
+            )
+
+    stack_q, stack, stack_complete = None, None, False
+    if stack_query is not None:
+        stack_q = await _aux_query(conn, stack_query, q, "IF-MIB::ifStackTable")
+        if stack_q.outcome in READ_OUTCOMES:
+            stack, all_valid = _valid_rows(StackRow, stack_rows)
+            stack_complete = stack_q.complete and all_valid
+            if not all_valid:
+                stack = []  # a rejected row may hide a relation: nothing is known
+
+    ifaces = await _interfaces(conn, device_id)
+    if_types = {i.if_index: i.if_type for i in ifaces.values()}
+    discarded: Counter[str] = Counter()
+    stored = 0
+    for row in valid:
+        if row.status != FDB_LEARNED:
+            discarded[row.status] += 1
+            continue
+        port = translate_port(row.bridge_port, bridge_ports, ifaces)
+        updates = [
+            GroupUpdate(FDB_ENTRY, {}, confirms_row=True),
+            _port_update(port, q, bp_q, ifaces),
+            _vlan_update(
+                translate_vlan(row.fdb_id if qbridge else None, vlans, vlans_complete),
+                q,
+                vlan_q,
+                vlans is not None,
+            ),
+            _stack_update(port, stack, stack_complete, stack_q, ifaces, if_types),
+        ]
+        key = {
+            "device_id": device_id,
+            "fdb_id": row.fdb_id if qbridge else None,
+            "mac_address": row.mac_address,
+            "bridge_port": row.bridge_port,
+        }
+        await upsert(conn, fdb_entries, key, updates, q)
+        stored += 1
+    total = sum(discarded.values())
+    return StoreResult(
+        stored=stored,
+        rejected=rejected,
+        skipped=total,
+        discarded=dict(sorted(discarded.items())),
+        aux_rejected=dict(sorted(aux_rejected.items())),
+    )
+
+
+def _port_update(
+    port: Translation, q: QueryInfo, bp_q: QueryInfo, ifaces: dict[int, _Iface]
+) -> GroupUpdate:
+    iface = ifaces.get(port.value) if port.failure is None and port.value else None
+    values = {
+        "if_index": port.value,
+        "interface_id": iface.id if iface else None,
+        "port_failure": port.failure,
+    }
+    # The bridge port table is always read (it is the bridge gate, D1), so
+    # the method and its sources are cited for a failed translation too; a
+    # valid translation is the one without ``port_failure``.
+    method = "fdb-bridge-port-ifindex"
+    inputs: list[QueryInput | RecordInput] = [_query_ref(q), _query_ref(bp_q)]
+    if iface is not None:
+        inputs.append(RecordInput(table="interfaces", id=iface.id))
+    return GroupUpdate(
+        PORT_MAP, values, Origin.OBSERVED, method, build_evidence(method, Origin.OBSERVED, inputs)
+    )
+
+
+def _vlan_update(
+    vlan: Translation, q: QueryInfo, vlan_q: QueryInfo | None, read: bool
+) -> GroupUpdate:
+    """The method and its sources are cited whenever the VLAN table was read,
+    a failed translation included; a valid one is the one without ``vlan_failure``."""
+    values = {"vlan_id": vlan.value, "vlan_failure": vlan.failure}
+    if not read or vlan_q is None or vlan.failure == "bridge_mib":
+        return GroupUpdate(VLAN_MAP, values)
+    method = "fdb-id-vlan"
+    evidence = build_evidence(method, Origin.OBSERVED, [_query_ref(q), _query_ref(vlan_q)])
+    return GroupUpdate(VLAN_MAP, values, Origin.OBSERVED, method, evidence)
+
+
+def _stack_update(
+    port: Translation,
+    stack: Sequence[StackRow] | None,
+    complete: bool,
+    stack_q: QueryInfo | None,
+    ifaces: dict[int, _Iface],
+    if_types: Mapping[int, int | None],
+) -> GroupUpdate:
+    if port.failure is not None or port.value is None:
+        # No interface to start from: no port, no reason (the role is unknown, D6).
+        values = {"port_if_index": None, "port_interface_id": None, "stack_failure": None}
+        return GroupUpdate(STACK_MAP, values)
+    result = translate_stack(port.value, stack, complete, if_types)
+    values = {
+        "port_if_index": result.port_if_index,
+        "port_interface_id": ifaces[result.port_if_index].id,
+        "stack_failure": result.failure,
+    }
+    if stack is None or stack_q is None:
+        return GroupUpdate(STACK_MAP, values)
+    method = "fdb-ifstack-lower-layer"
+    inputs: list[QueryInput | RecordInput] = [_query_ref(stack_q)]
+    inputs += [RecordInput(table="interfaces", id=ifaces[i].id) for i in result.path]
+    evidence = build_evidence(method, Origin.OBSERVED, inputs)
+    return GroupUpdate(STACK_MAP, values, Origin.OBSERVED, method, evidence)
+
+
+async def store_aggregate_members(
+    conn: AsyncConnection, query_id: int, device_id: int, rows: list[dict[str, Any]]
+) -> StoreResult:
+    """Members of link aggregates from ``ifStackTable`` (design D16).
+
+    One observed row per active stack row whose higher layer is an interface
+    of ``ifType`` ``ieee8023adLag`` and whose lower layer is not 0. The other
+    rows serve only the translation of forwarding entries and are skipped.
+    """
+    q, valid, rejected = await _prepare(
+        conn, query_id, device_id, {"IF-MIB::ifStackTable"}, StackRow, rows
+    )
+    ifaces = await _interfaces(conn, device_id)
+    stored = 0
+    for row in valid:
+        aggregate = ifaces.get(row.higher_layer)
+        if (
+            not row.active
+            or row.lower_layer == 0
+            or aggregate is None
+            or aggregate.if_type != IF_TYPE_LAG
+        ):
+            continue
+        member = ifaces.get(row.lower_layer)
+        key = {
+            "device_id": device_id,
+            "aggregate_interface_id": aggregate.id,
+            "member_if_index": row.lower_layer,
+        }
+        values = {"member_interface_id": member.id if member else None}
+        update_ = GroupUpdate(AGGREGATE_MEMBER_GROUP, values, confirms_row=True)
+        await upsert(conn, aggregate_members, key, [update_], q)
+        stored += 1
+    return StoreResult(stored=stored, rejected=rejected, skipped=len(valid) - stored)
