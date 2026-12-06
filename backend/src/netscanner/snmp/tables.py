@@ -99,6 +99,13 @@ TABLES: dict[str, TableSpec] = {
             "1.3.6.1.2.1.31.1.1.1",
             {"ifName": 1, "ifHCInOctets": 6, "ifHCOutOctets": 10, "ifHighSpeed": 15, "ifAlias": 18},
         ),
+        # Only the status column is accessible; the higher and lower layers are
+        # the index (add-host-location D16).
+        _spec(
+            "IF-MIB::ifStackTable",
+            "1.3.6.1.2.1.31.1.2.1",
+            {"ifStackStatus": 3},
+        ),
         _spec(
             "IP-MIB::ipAddrTable",
             "1.3.6.1.2.1.4.20.1",

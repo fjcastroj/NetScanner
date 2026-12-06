@@ -96,6 +96,26 @@ ADDRESS_SOURCES = ("address_table", "management")
 IP_MAC_TYPES = ("other", "dynamic", "static", "local")
 RESOLUTION_STATUSES = ("active", "conflicted")
 VENDOR_STATUSES = ("known", "generic_agent", "not_in_registry")
+# Why a translation of a forwarding entry could not be made (add-host-location D3, D16).
+PORT_FAILURES = ("bridge_port_zero", "bridge_port_not_mapped", "interface_unknown")
+VLAN_FAILURES = ("bridge_mib", "fdb_id_not_mapped", "fdb_id_shared", "vlan_table_unavailable")
+STACK_FAILURES = (
+    "stack_branch_ambiguous",
+    "stack_table_unavailable",
+    "stack_incomplete",
+    "lower_layer_unknown",
+    "stack_loop",
+)
+# Forwarding-table attempt of a device in a run (add-host-location D17).
+FDB_ATTEMPT_STATUSES = (
+    "complete",
+    "partial",
+    "no_response",
+    "skipped",
+    "error",
+    "not_available",
+    "not_bridge",
+)
 
 
 # --- Groups (design D4) -----------------------------------------------------
@@ -163,6 +183,22 @@ IP_MAC_GROUP = GroupSpec(
     prefixed=False,
     required=True,
 )
+# Forwarding entries (add-host-location D3): the row itself, observed from the
+# forwarding table, and three observed translations, each with its own sources.
+FDB_GROUPS = (
+    GroupSpec("fdb_entries", "entry", (), required=True),
+    GroupSpec("fdb_entries", "port_map", ("if_index", "interface_id", "port_failure")),
+    GroupSpec("fdb_entries", "vlan_map", ("vlan_id", "vlan_failure")),
+    GroupSpec("fdb_entries", "stack_map", ("port_if_index", "port_interface_id", "stack_failure")),
+)
+# Aggregate members from ifStackTable (add-host-location D16), observed.
+AGGREGATE_MEMBER_GROUP = GroupSpec(
+    "aggregate_members",
+    "member",
+    ("member_interface_id",),
+    prefixed=False,
+    required=True,
+)
 RESOLUTION_GROUP = GroupSpec(
     "identity_resolutions", "resolution", ("status",), prefixed=False, required=True
 )
@@ -173,6 +209,8 @@ GROUPS: dict[str, tuple[GroupSpec, ...]] = {
     "neighbor_entries": NEIGHBOR_GROUPS,
     "device_addresses": (ADDRESS_GROUP,),
     "ip_mac_entries": (IP_MAC_GROUP,),
+    "fdb_entries": FDB_GROUPS,
+    "aggregate_members": (AGGREGATE_MEMBER_GROUP,),
     "identity_resolutions": (RESOLUTION_GROUP,),
 }
 
@@ -534,6 +572,106 @@ ip_mac_entries = Table(
     CheckConstraint(_in("entry_type", IP_MAC_TYPES), name="entry_type"),
     _interface_fk("ip_mac_entries", "interface_id"),
     *_groups(IP_MAC_GROUP),
+)
+
+# Correlation of forwarding entries with IP-MAC entries and search by address
+# (add-host-location D4).
+Index("ix_ip_mac_entries_mac_address", ip_mac_entries.c.mac_address)
+Index("ix_ip_mac_entries_ip_address", ip_mac_entries.c.ip_address)
+
+BRIDGE_PORT_MAX = 65535
+
+fdb_entries = Table(
+    "fdb_entries",
+    metadata,
+    _id(),
+    Column("device_id", BigInteger, ForeignKey("devices.id"), nullable=False),
+    # NULL for BRIDGE-MIB entries, which have no filtering database.
+    Column("fdb_id", BigInteger),
+    Column("mac_address", MACADDR, nullable=False),
+    Column("bridge_port", Integer, nullable=False),
+    Column("if_index", Integer),
+    Column("interface_id", BigInteger),
+    Column("port_failure", String(CATEGORY)),
+    Column("vlan_id", SmallInteger),
+    Column("vlan_failure", String(CATEGORY)),
+    Column("port_if_index", Integer),
+    Column("port_interface_id", BigInteger),
+    Column("stack_failure", String(CATEGORY)),
+    # The bridge port is part of the key: a MAC address that moves to another
+    # port of the same switch gets a row of its own (D3, D8).
+    UniqueConstraint(
+        "device_id", "fdb_id", "mac_address", "bridge_port", postgresql_nulls_not_distinct=True
+    ),
+    CheckConstraint("fdb_id IS NULL OR fdb_id BETWEEN 0 AND 4294967295", name="fdb_id"),
+    CheckConstraint(f"bridge_port BETWEEN 0 AND {BRIDGE_PORT_MAX}", name="bridge_port"),
+    CheckConstraint(f"if_index IS NULL OR if_index BETWEEN 1 AND {IF_INDEX_MAX}", name="if_index"),
+    CheckConstraint(
+        f"port_if_index IS NULL OR port_if_index BETWEEN 1 AND {IF_INDEX_MAX}",
+        name="port_if_index",
+    ),
+    CheckConstraint("vlan_id IS NULL OR vlan_id BETWEEN 1 AND 4094", name="vlan_id"),
+    CheckConstraint(_in("port_failure", PORT_FAILURES), name="port_failure"),
+    CheckConstraint(_in("vlan_failure", VLAN_FAILURES), name="vlan_failure"),
+    CheckConstraint(_in("stack_failure", STACK_FAILURES), name="stack_failure"),
+    # A translation either gives its value or says why it could not.
+    CheckConstraint("port_failure IS NULL OR interface_id IS NULL", name="port_value_or_failure"),
+    CheckConstraint("vlan_failure IS NULL OR vlan_id IS NULL", name="vlan_value_or_failure"),
+    _interface_fk("fdb_entries", "interface_id"),
+    _interface_fk("fdb_entries", "port_interface_id"),
+    *_groups(*FDB_GROUPS),
+)
+Index("ix_fdb_entries_mac_address", fdb_entries.c.mac_address)
+
+fdb_attempts = Table(
+    "fdb_attempts",
+    metadata,
+    _id(),
+    Column("run_id", BigInteger, ForeignKey("collection_runs.id"), nullable=False),
+    Column("device_id", BigInteger, ForeignKey("devices.id"), nullable=False),
+    Column("status", String(16), nullable=False),
+    # The forwarding table query, when one was sent.
+    Column("query_id", BigInteger),
+    # The limit that skipped the walk, or another short reason; no host data.
+    Column("detail", String(CATEGORY)),
+    _ts("recorded_at", nullable=False),
+    UniqueConstraint("run_id", "device_id"),
+    CheckConstraint(_in("status", FDB_ATTEMPT_STATUSES), name="status"),
+    CheckConstraint(
+        "status NOT IN ('complete', 'partial', 'error', 'not_available') OR query_id IS NOT NULL",
+        name="query_required",
+    ),
+    CheckConstraint("status NOT IN ('skipped', 'not_bridge') OR query_id IS NULL", name="no_query"),
+    CheckConstraint("status <> 'skipped' OR detail IS NOT NULL", name="skip_detail"),
+    # The query belongs to the same device and to the same run.
+    ForeignKeyConstraint(
+        ["query_id", "device_id"],
+        ["snmp_queries.id", "snmp_queries.device_id"],
+        name="fk_fdb_attempts_query_device",
+    ),
+    ForeignKeyConstraint(
+        ["query_id", "run_id"],
+        ["snmp_queries.id", "snmp_queries.run_id"],
+        name="fk_fdb_attempts_query_run",
+    ),
+)
+
+aggregate_members = Table(
+    "aggregate_members",
+    metadata,
+    _id(),
+    Column("device_id", BigInteger, ForeignKey("devices.id"), nullable=False),
+    Column("aggregate_interface_id", BigInteger, nullable=False),
+    Column("member_if_index", Integer, nullable=False),
+    Column("member_interface_id", BigInteger),
+    # Named: the conventional name would pass PostgreSQL's 63-character limit.
+    UniqueConstraint(
+        "device_id", "aggregate_interface_id", "member_if_index", name="uq_aggregate_members_member"
+    ),
+    CheckConstraint(f"member_if_index BETWEEN 1 AND {IF_INDEX_MAX}", name="member_if_index"),
+    _interface_fk("aggregate_members", "aggregate_interface_id"),
+    _interface_fk("aggregate_members", "member_interface_id"),
+    *_groups(AGGREGATE_MEMBER_GROUP),
 )
 
 evaluation_snapshots = Table(
@@ -1130,6 +1268,18 @@ class NeighborEntry(Base):
 
 class IpMacEntry(Base):
     __table__ = ip_mac_entries
+
+
+class FdbEntry(Base):
+    __table__ = fdb_entries
+
+
+class FdbAttempt(Base):
+    __table__ = fdb_attempts
+
+
+class AggregateMember(Base):
+    __table__ = aggregate_members
 
 
 class EvaluationSnapshot(Base):

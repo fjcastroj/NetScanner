@@ -31,7 +31,7 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 3. Storage, methods and provenance
 
-- [ ] 3.1 Write migration `0010_host_location.py`:
+- [x] 3.1 Write migration `0010_host_location.py`:
   - `fdb_entries` with the four groups `entry`, `port_map`, `vlan_map` and `stack_map` (`port_if_index`, `port_interface_id`, `stack_failure`), the unique key `(device_id, fdb_id, mac_address, bridge_port)` with nulls not distinct, checks on VLAN range and failure reasons, and an index on `mac_address`;
   - `fdb_attempts` (`run_id`, `device_id`, `status`, `query_id`, `detail`, `recorded_at`), unique per run and device, with checks on status and the query of the same device (design D17);
   - `aggregate_members` (`device_id`, `aggregate_interface_id`, `member_if_index`, nullable `member_interface_id`, one observed group), unique per device, aggregate and member `ifIndex` (design D16);
@@ -44,8 +44,8 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
   - a repeated (device, aggregate, member `ifIndex`) is refused.
 
   Update the schema tests
-- [ ] 3.2 Add `IF-MIB::ifStackTable` (column `ifStackStatus`) to `snmp/tables.py` and to the store's MIB object list. Register the methods `fdb-bridge-port-ifindex`, `fdb-id-vlan` and `fdb-ifstack-lower-layer` (observed), and `host-port-role`, `host-location-access-port` and `host-location-candidates` (inferred), with assumptions and versions. Add `fdb_entries` and `aggregate_members` to the record tables of `store/evidence.py`. Document the methods in `docs/provenance.md`. Add tests: the registry, evidence citing a forwarding entry with a snapshot, and an observed translation with a snapshot rejected
-- [ ] 3.3 **Review stop.** Backend suite on Linux green; report
+- [x] 3.2 Add `IF-MIB::ifStackTable` (column `ifStackStatus`) to `snmp/tables.py` and to the store's MIB object list. Register the methods `fdb-bridge-port-ifindex`, `fdb-id-vlan` and `fdb-ifstack-lower-layer` (observed), and `host-port-role`, `host-location-access-port` and `host-location-candidates` (inferred), with assumptions and versions. Add `fdb_entries` and `aggregate_members` to the record tables of `store/evidence.py`. Document the methods in `docs/provenance.md`. Add tests: the registry, evidence citing a forwarding entry with a snapshot, and an observed translation with a snapshot rejected
+- [x] 3.3 **Review stop.** Backend suite on Linux green; report
 
 ## 4. Forwarding entries: mapping and storage
 

@@ -66,7 +66,8 @@ def test_migration_0008_upgrade_and_downgrade(test_db: TestDatabase) -> None:
         assert head >= SFLOW_TABLES
         command.downgrade(alembic_config(settings), "0007")
         down = asyncio.run(tables(settings))
-        assert down == head - SFLOW_TABLES
+        # Going down to 0007 also undoes 0010 (add-host-location).
+        assert down == head - SFLOW_TABLES - {"fdb_entries", "fdb_attempts", "aggregate_members"}
         assert {"devices", "interfaces", "interface_samples"} <= down
         assert upgrade(settings) == 0
         assert asyncio.run(tables(settings)) == head

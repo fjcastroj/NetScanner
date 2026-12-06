@@ -347,8 +347,17 @@ def test_migration_0005_upgrade_and_downgrade(test_db: TestDatabase) -> None:
         at_head = asyncio.run(tables(settings))
         assert AUTH_TABLES <= at_head
         command.downgrade(alembic_config(settings), "0004")
-        # Going down to 0004 also undoes the later migrations (0006: polling; 0008: sFlow).
-        later = {"monitored_interfaces", "interface_samples", "agent_restarts", *SFLOW_TABLES}
+        # Going down to 0004 also undoes the later migrations (0006: polling; 0008: sFlow;
+        # 0010: host location).
+        later = {
+            "monitored_interfaces",
+            "interface_samples",
+            "agent_restarts",
+            *SFLOW_TABLES,
+            "fdb_entries",
+            "fdb_attempts",
+            "aggregate_members",
+        }
         assert asyncio.run(tables(settings)) == at_head - AUTH_TABLES - later
         assert upgrade(settings) == 0
         assert asyncio.run(tables(settings)) == at_head

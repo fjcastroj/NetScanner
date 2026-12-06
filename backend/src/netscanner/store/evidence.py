@@ -30,6 +30,10 @@ RECORD_TABLES = frozenset(
         "ip_mac_entries",
         # Rates of interface polling cite the two samples they come from.
         "interface_samples",
+        # Port roles and host locations cite forwarding entries and aggregate
+        # members (add-host-location D3, D16).
+        "fdb_entries",
+        "aggregate_members",
     }
 )
 

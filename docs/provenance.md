@@ -78,6 +78,8 @@ foreign keys, so no table can forget them. Its check constraints are:
 | `interfaces` | `base` (`ifTable`), `ext` (`ifXTable`), `speed` (observed derivation with sources from both tables) |
 | `neighbor_entries` | `entry` (`lldpRemTable`, remote system description included, or CDP cache), `man_addr` (`lldpRemManAddrTable`, or the address columns of the same CDP cache row; a confirmed absence only when a complete `lldpRemManAddrTable` answer has no row for an entry confirmed by the `lldpRemTable` query of the same run, `add-device-neighbors` D5), `local_map` (mapping to a local interface, with its own verification times and queries, plus a failure reason) |
 | `device_addresses`, `ip_mac_entries`, `identity_resolutions` | one group each |
+| `fdb_entries` | `entry` (the learned entry of `dot1qTpFdbTable` or `dot1dTpFdbTable`; the bridge port is part of its key), `port_map` (bridge port to `ifIndex` and interface through `dot1dBasePortTable`, or a failure reason), `vlan_map` (filtering database to VLAN through `dot1qVlanFdbId`, or a failure reason), `stack_map` (bridge-port interface to physical port through `ifStackTable`, or a failure reason); the three translations are observed, each with its own sources (`add-host-location` D3, D16) |
+| `aggregate_members` | one group: a member of a link aggregate (`ieee8023adLag`) read from an active `ifStackTable` row, observed (`add-host-location` D16) |
 
 ### Storing a datum again
 
@@ -200,6 +202,10 @@ validated before writing (`store/evidence.py`):
 }
 ```
 
+A record input names one of the tables evidence may cite: `devices`,
+`device_addresses`, `interfaces`, `neighbor_entries`, `ip_mac_entries`,
+`interface_samples`, `fdb_entries` and `aggregate_members`.
+
 The method must be registered with the origin of the datum, at its current
 version. The sources of an observed derivation are references only. The
 evidence of an inferred datum has at least one input with a `snapshot` of the
@@ -245,6 +251,12 @@ method with its origin and version.
 | `netflow-mean-deviation` | inferred | 1 | `sflow-mean-deviation` on the NetFlow series of a key, final intervals only; computed when reading, never stored (`add-netflow-v5-input` D11) | As `sflow-mean-deviation`; minimum samples only for sampled values |
 | `netflow-port-assignment` | inferred | 1 | Device of a NetFlow v5 datagram: the inventory device holding the address `NETSCANNER_NETFLOW_EXPORTERS` assigns to its listen port (`add-netflow-v5-input` D5) | Only that device sends to that port; NetFlow v5 names no exporter and has no authentication |
 | `netflow-source-address` | inferred | 1 | Device of a NetFlow v5 datagram on an unassigned port: the one in-scope device holding its UDP source address, never a gateway of the container (`add-netflow-v5-input` D5) | The source was not rewritten on its way (false behind Docker Desktop) |
+| `fdb-bridge-port-ifindex` | observed | 1 | Forwarding entry linked to the interface whose `ifIndex` `dot1dBasePortIfIndex` gives for its bridge port (`add-host-location` D3); failures `bridge_port_zero`, `bridge_port_not_mapped`, `interface_unknown` | None beyond BRIDGE-MIB |
+| `fdb-id-vlan` | observed | 1 | VLAN of a Q-BRIDGE forwarding entry: the only VLAN whose `dot1qVlanFdbId` equals its filtering database (`add-host-location` D3); failures `bridge_mib`, `fdb_id_not_mapped`, `fdb_id_shared`, `vlan_table_unavailable` | None beyond Q-BRIDGE-MIB; a filtering database shared by several VLANs gives no VLAN |
+| `fdb-ifstack-lower-layer` | observed | 1 | Physical port of a forwarding entry: the interface reached by following the active lower layers of `ifStackTable` from the bridge-port interface; rows with higher layer 0 ignored, lower layer 0 only as the end; an `ieee8023adLag` interface with several lower layers is the port (`add-host-location` D16) | None beyond IF-MIB; a branch on another `ifType` is not followed (`stack_branch_ambiguous`) |
+| `host-port-role` | inferred | 1 | Role of a port where hosts are seen (`infrastructure`, `access`, `unknown`) from present neighbour entries, managed devices that report the port, and managed MAC addresses on it; for a link aggregate, also its members' signals; computed when reading, never stored (`add-host-location` D6) | Network devices behind a port show through these signals; an unmanaged switch without them looks like access; the interface that reports LLDP on an aggregate is hypothesis HL8 |
+| `host-location-access-port` | inferred | 1 | Host located directly on the only access port among its confirmed sightings, with no `unknown` port and no unconfirmed alternative; computed when reading (`add-host-location` D7, D17) | A MAC address learned on an access port is directly behind it; an unmanaged switch or hub behind the port is not seen |
+| `host-location-candidates` | inferred | 1 | Probable location of a host: every candidate port with one reason (`multiple_access_ports`, `only_infrastructure_ports`, `port_unknown`, `unconfirmed_alternative`); computed when reading (`add-host-location` D7, D17) | The host is behind one of the candidates; with only infrastructure ports, somewhere beyond them |
 | `sflow-agent-address` | observed | 1 | Device of an sFlow v5 datagram: the inventory device holding the agent address the datagram carries (`add-sflow-analysis` D3) | None beyond sFlow v5; it has no authentication |
 
 Flow data has no SNMP query: its source is the reception record of the

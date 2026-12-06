@@ -29,6 +29,7 @@ MIB_OBJECTS: frozenset[str] = frozenset(
         "CISCO-CDP-MIB::cdpCacheTable",
         "IF-MIB::ifTable",
         "IF-MIB::ifXTable",
+        "IF-MIB::ifStackTable",
         "IP-MIB::ipAddressTable",
         "IP-MIB::ipAddrTable",
         "IP-MIB::ipNetToPhysicalTable",
@@ -368,9 +369,81 @@ _NETFLOW_METHODS = (
     ),
 )
 
+# Host location (add-host-location D3, D6, D7, D16): the translations of a
+# forwarding entry are MIB cross-references, stored as observed; port roles and
+# locations are computed when reading, always inferred.
+_HOST_METHODS = (
+    Method(
+        "fdb-bridge-port-ifindex",
+        Origin.OBSERVED,
+        1,
+        "Forwarding entry linked to the interface whose ifIndex dot1dBasePortIfIndex gives "
+        "for the entry's bridge port.",
+        "None beyond BRIDGE-MIB: dot1dBasePortIfIndex is the ifIndex of the bridge port.",
+    ),
+    Method(
+        "fdb-id-vlan",
+        Origin.OBSERVED,
+        1,
+        "VLAN of a Q-BRIDGE forwarding entry: the only VLAN whose dot1qVlanFdbId equals the "
+        "entry's filtering database.",
+        "None beyond Q-BRIDGE-MIB; a filtering database shared by several VLANs gives no "
+        "VLAN (fdb_id_shared).",
+    ),
+    Method(
+        "fdb-ifstack-lower-layer",
+        Origin.OBSERVED,
+        1,
+        "Physical port of a forwarding entry: the interface reached by following the active "
+        "lower layers of ifStackTable from the bridge-port interface; an interface of "
+        "ifType ieee8023adLag with several lower layers is the port.",
+        "None beyond IF-MIB: only active rows count, and a branch on any other ifType is "
+        "not followed (stack_branch_ambiguous).",
+    ),
+    Method(
+        "host-port-role",
+        Origin.INFERRED,
+        1,
+        "Role of a port where hosts are seen: infrastructure when a present LLDP or CDP "
+        "neighbour on it is managed or advertises a network capability, a managed device "
+        "reports it as its neighbour's port, or it holds a managed device's MAC address; for "
+        "a link aggregate, also the signals of its members; access otherwise, unknown "
+        "without an interface or without established members. Computed when reading.",
+        "Network devices behind a port show through these signals; an unmanaged switch "
+        "without them looks like access (a known limitation). Which interface reports LLDP "
+        "on an aggregate is hypothesis HL8.",
+    ),
+    Method(
+        "host-location-access-port",
+        Origin.INFERRED,
+        1,
+        "Host located directly on the only access port among its confirmed sightings, with "
+        "no unknown port and no unconfirmed alternative. Computed when reading.",
+        "A MAC address learned on an access port is directly behind it; an unmanaged switch "
+        "or hub behind the port is not seen.",
+    ),
+    Method(
+        "host-location-candidates",
+        Origin.INFERRED,
+        1,
+        "Probable location of a host: every candidate port of its confirmed sightings, with "
+        "one reason (several access ports, only infrastructure ports, an unknown port or an "
+        "unconfirmed alternative). Computed when reading.",
+        "The host is behind one of the candidates; with only infrastructure ports it is "
+        "somewhere beyond them.",
+    ),
+)
+
 METHODS: dict[str, Method] = {
     m.name: m
-    for m in (*_METHODS, *_RATE_METHODS, *_NEIGHBOR_METHODS, *_SFLOW_METHODS, *_NETFLOW_METHODS)
+    for m in (
+        *_METHODS,
+        *_RATE_METHODS,
+        *_NEIGHBOR_METHODS,
+        *_SFLOW_METHODS,
+        *_NETFLOW_METHODS,
+        *_HOST_METHODS,
+    )
 }
 MATCH_METHODS = ("neighbor-chassis-id", "neighbor-management-address")
 IDENTITY_METHODS = frozenset({"chassis-id", "address"})

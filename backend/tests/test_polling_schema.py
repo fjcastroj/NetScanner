@@ -83,7 +83,8 @@ def test_migration_0006_upgrade_and_downgrade(test_db: TestDatabase) -> None:
 
         command.downgrade(alembic_config(settings), "0005")
         down = asyncio.run(_schema(settings))
-        assert down["tables"] == head["tables"] - POLLING_TABLES - SFLOW_TABLES
+        host_tables = {"fdb_entries", "fdb_attempts", "aggregate_members"}  # 0010
+        assert down["tables"] == head["tables"] - POLLING_TABLES - SFLOW_TABLES - host_tables
         assert "uq_snmp_queries_id_run_id" not in down["snmp_queries_unique"]
         assert "uq_collection_runs_one_active_polling" not in down["collection_runs_indexes"]
         # What 0004 and 0005 created is still there.
