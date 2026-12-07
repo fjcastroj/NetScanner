@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from netscanner.core.config import Settings
+from netscanner.core.logging_setup import quiet_sqlalchemy
 
 
 def database_url(settings: Settings) -> URL:
@@ -38,11 +39,22 @@ def database_url(settings: Settings) -> URL:
 
 
 def create_engine(settings: Settings) -> AsyncEngine:
+    """The only way the backend opens the database: API, collector, flow
+    receiver, administration commands and migrations.
+
+    Statements are never echoed, and parameters are hidden from the text of
+    any error, so an end-host address in a query cannot reach a log through
+    an exception (add-host-location D10).
+    """
+    quiet_sqlalchemy()
     # pool_pre_ping replaces connections left stale by a database restart.
     return create_async_engine(
         database_url(settings),
         pool_pre_ping=True,
         connect_args={"timeout": settings.db_connect_timeout},
+        echo=False,
+        echo_pool=False,
+        hide_parameters=True,
     )
 
 
@@ -55,6 +67,11 @@ async def ping(engine: AsyncEngine, timeout: float) -> None:
     async with asyncio.timeout(timeout):
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
+
+
+# The category of a failure the database reported itself (a refused
+# statement), as opposed to one reaching it.
+DATABASE_ERROR = "database error"
 
 
 def classify_db_error(exc: BaseException) -> str:
@@ -87,4 +104,4 @@ def classify_db_error(exc: BaseException) -> str:
         if isinstance(current, asyncpg.CannotConnectNowError):
             return "database starting up"
         current = getattr(current, "orig", None) or current.__cause__ or current.__context__
-    return "database error"
+    return DATABASE_ERROR

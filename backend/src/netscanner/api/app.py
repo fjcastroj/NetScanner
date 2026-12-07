@@ -8,6 +8,14 @@ Request validation errors give the field and the reason only, never the
 submitted value (design D10). Every ``/api`` route needs a session except the
 public list, and protected responses are never cached (add-admin-authentication
 D4).
+
+An internal error is logged with its type, its category and the route only:
+never the exception's text, the database driver's message (PostgreSQL's
+``DETAIL`` holds key values) or a traceback, any of which could hold an
+end-host address (add-host-location D10). A database that cannot be reached
+answers 503; any other failure answers a generic 500. Unexpected exceptions
+are contained in a middleware, so Starlette does not raise them again and the
+HTTP server does not log their traceback either.
 """
 
 from __future__ import annotations
@@ -27,7 +35,7 @@ from netscanner.auth import passwords
 from netscanner.auth.guard import PUBLIC_ROUTES
 from netscanner.auth.service import AuthService
 from netscanner.core.config import Settings
-from netscanner.core.db import classify_db_error, create_engine, ping
+from netscanner.core.db import DATABASE_ERROR, classify_db_error, create_engine, ping
 from netscanner.credential_store import CredentialService
 from netscanner.scope import DiscoveryCeilings
 from netscanner.store.service import Store
@@ -83,6 +91,19 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(router)
 
     @app.middleware("http")
+    async def contain_errors(request: Request, call_next):
+        try:
+            return await call_next(request)
+        except Exception as exc:
+            log.error(
+                "unhandled error in %s %s (%s, internal error)",
+                request.method,
+                request.url.path,
+                type(exc).__name__,
+            )
+            return JSONResponse({"detail": "Internal server error"}, status_code=500)
+
+    @app.middleware("http")
     async def no_store(request: Request, call_next):
         response = await call_next(request)
         path = request.url.path
@@ -106,20 +127,24 @@ def create_app(settings: Settings) -> FastAPI:
     @app.exception_handler(OperationalError)
     @app.exception_handler(DBAPIError)
     @app.exception_handler(OSError)
-    async def database_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    async def database_failure(request: Request, exc: Exception) -> JSONResponse:
+        category = classify_db_error(exc)
+        if category == DATABASE_ERROR:
+            # The database answered and refused the statement: not an outage.
+            log.error(
+                "request %s %s failed: %s (%s)",
+                request.method,
+                request.url.path,
+                type(exc).__name__,
+                category,
+            )
+            return JSONResponse({"detail": "Internal server error"}, status_code=500)
         log.warning(
             "request %s %s failed: database unavailable (%s)",
             request.method,
             request.url.path,
-            classify_db_error(exc),
+            category,
         )
         return JSONResponse({"detail": "Service unavailable"}, status_code=503)
-
-    @app.exception_handler(Exception)
-    async def unhandled(request: Request, exc: Exception) -> JSONResponse:
-        # The traceback goes to the log through the secret masking filter; the
-        # client only gets a generic body.
-        log.error("unhandled error in %s %s", request.method, request.url.path, exc_info=exc)
-        return JSONResponse({"detail": "Internal server error"}, status_code=500)
 
     return app

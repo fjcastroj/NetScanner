@@ -48,6 +48,14 @@ def api_client(
         yield client
 
 
-def login(client: TestClient, username: str = ADMIN, password: str = ADMIN_PASSWORD) -> None:
-    response = client.post("/api/auth/login", json={"username": username, "password": password})
+def login(
+    client: TestClient,
+    username: str = ADMIN,
+    password: str = ADMIN_PASSWORD,
+    *,
+    headers: dict[str, str] | None = None,
+) -> None:
+    response = client.post(
+        "/api/auth/login", json={"username": username, "password": password}, headers=headers
+    )
     assert response.status_code == 200, response.text

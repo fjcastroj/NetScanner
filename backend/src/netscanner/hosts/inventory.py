@@ -30,7 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from netscanner.hosts.location import Location, Sighting, locate
+from netscanner.hosts.location import Location, PortKey, Sighting, locate
 from netscanner.hosts.roles import (
     IF_TYPE_LAG,
     MacFact,
@@ -264,13 +264,59 @@ async def read_port_roles(
     conn: AsyncConnection, now: datetime, stale_after: timedelta, device_id: int
 ) -> dict[int | None, PortRole]:
     """Keyed by the port's interface id (None: entries without an interface)."""
+    ports = await read_device_ports(conn, now, stale_after, device_id)
+    return {p.interface_id: p.role for p in ports}
+
+
+@dataclass(frozen=True)
+class DevicePortEntries:
+    """A port of one device with present learned entries, managed MAC addresses
+    included, after the ``ifStackTable`` translation; with its role (D6)."""
+
+    key: PortKey
+    device_name: str | None
+    interface_id: int | None
+    name: str | None
+    bridge_ports: tuple[int, ...]
+    entry_ids: tuple[int, ...]
+    role: PortRole
+
+
+async def read_device_ports(
+    conn: AsyncConnection, now: datetime, stale_after: timedelta, device_id: int
+) -> list[DevicePortEntries]:
+    """Every port of the device with a present entry; one per translated
+    interface, or per bridge port when the entry has no interface."""
     managed = await _managed_macs(conn)
     attempts = await _attempts(conn)
     rows = [r for r in await _fdb_rows(conn, None, device_id) if _present(r, attempts)]
     names = await _device_names(conn, {device_id})
     ifaces = await _interfaces(conn, {r["port_interface_id"] for r in rows})
     roles = await _roles(conn, now, stale_after, rows, ifaces, managed, attempts, names)
-    return {interface: role for (_, interface), role in roles.items()}
+    grouped: dict[PortKey, list[dict[str, Any]]] = {}
+    for r in rows:
+        interface = r["port_interface_id"]
+        key: PortKey = (
+            (device_id, "interface", interface)
+            if interface is not None
+            else (device_id, "bridge_port", r["bridge_port"])
+        )
+        grouped.setdefault(key, []).append(r)
+    out = []
+    for key, group in grouped.items():
+        interface = group[0]["port_interface_id"]
+        out.append(
+            DevicePortEntries(
+                key=key,
+                device_name=names.get(device_id),
+                interface_id=interface,
+                name=_name(ifaces, interface),
+                bridge_ports=tuple(sorted({r["bridge_port"] for r in group})),
+                entry_ids=tuple(sorted(r["id"] for r in group)),
+                role=roles[(device_id, interface)],
+            )
+        )
+    return out
 
 
 # --- Managed MAC addresses and the hosts wanted ----------------------------------------
@@ -852,6 +898,7 @@ def _vlans(
 __all__ = [
     "HOST_IP_MAC_TYPES",
     "Attempt",
+    "DevicePortEntries",
     "HistoryEntry",
     "Host",
     "HostAddress",
@@ -859,6 +906,7 @@ __all__ = [
     "Source",
     "hosts",
     "port_roles",
+    "read_device_ports",
     "read_hosts",
     "read_port_roles",
 ]

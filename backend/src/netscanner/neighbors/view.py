@@ -199,7 +199,7 @@ async def read_all_neighbors(
     else:
         device_ids = [device_id]
     records = await reading.read_neighbors(conn, device_id, now, stale_after)
-    tables = await _latest_queries(conn, device_ids)
+    tables = await latest_queries(conn, device_ids)
     entries = [_Entry.of(record) for record in records]
 
     ifaces = await _interfaces(conn, {e.local_interface_id for e in entries} - {None})
@@ -295,15 +295,16 @@ def _address_or_none(value: str) -> str | None:
         return None
 
 
-def _no_tables() -> dict[str, TableState | None]:
-    return dict.fromkeys(NEIGHBOR_TABLES)
+def _no_tables(tables: tuple[str, ...] = NEIGHBOR_TABLES) -> dict[str, TableState | None]:
+    return dict.fromkeys(tables)
 
 
-async def _latest_queries(
-    conn: AsyncConnection, device_ids: list[int]
+async def latest_queries(
+    conn: AsyncConnection, device_ids: list[int], tables: tuple[str, ...] = NEIGHBOR_TABLES
 ) -> dict[int, dict[str, TableState | None]]:
-    """The latest query of each neighbour table on each device, in one query."""
-    found = {d: _no_tables() for d in device_ids}
+    """The latest query of each of ``tables`` on each device, in one query; None
+    for a table never queried on the device."""
+    found = {d: _no_tables(tables) for d in device_ids}
     if not device_ids:
         return found
     rows = await conn.execute(
@@ -319,7 +320,7 @@ async def _latest_queries(
         .ext(distinct_on(snmp_queries.c.device_id, snmp_queries.c.mib_object))
         .where(
             snmp_queries.c.device_id.in_(device_ids),
-            snmp_queries.c.mib_object.in_(NEIGHBOR_TABLES),
+            snmp_queries.c.mib_object.in_(tables),
         )
         .order_by(
             snmp_queries.c.device_id,

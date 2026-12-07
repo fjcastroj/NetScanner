@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends
 
 from netscanner.api.routes import (
     auth,
+    hosts,
     inventory,
     monitoring,
     runs,
@@ -29,7 +30,7 @@ from netscanner.auth.guard import check_cross_site, require_session
 router = APIRouter(
     prefix="/api", dependencies=[Depends(require_session), Depends(check_cross_site)]
 )
-for module in (status, auth, settings, runs, inventory, monitoring, topology, traffic):
+for module in (status, auth, settings, runs, inventory, hosts, monitoring, topology, traffic):
     router.include_router(module.router)
 
 __all__ = ["router"]

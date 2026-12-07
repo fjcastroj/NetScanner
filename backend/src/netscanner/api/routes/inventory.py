@@ -136,12 +136,12 @@ async def get_neighbors(device_id: int, svc: Svc) -> dict[str, Any] | JSONRespon
 def neighbors_body(view: DeviceNeighbors) -> dict[str, Any]:
     return {
         "device_id": view.device_id,
-        "tables": {name: _table(state) for name, state in view.tables.items()},
+        "tables": {name: table_body(state) for name, state in view.tables.items()},
         "items": [_neighbor(n) for n in view.items],
     }
 
 
-def _table(state: TableState | None) -> dict[str, Any] | None:
+def table_body(state: TableState | None) -> dict[str, Any] | None:
     if state is None:
         return None
     return {

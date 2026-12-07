@@ -81,6 +81,16 @@ class SecretMaskingFilter(logging.Filter):
         return True
 
 
+# SQLAlchemy loggers that could write statements, parameters or rows; they
+# stay at WARNING whatever the application's level (add-host-location D10).
+SQLALCHEMY_LOGGERS = ("sqlalchemy", "sqlalchemy.engine", "sqlalchemy.pool")
+
+
+def quiet_sqlalchemy() -> None:
+    for name in SQLALCHEMY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def configure_logging(level: str, secrets: Iterable[str]) -> logging.Handler:
     """Send every log record to stderr through the masking filter."""
     handler = logging.StreamHandler(sys.stderr)
@@ -91,4 +101,6 @@ def configure_logging(level: str, secrets: Iterable[str]) -> logging.Handler:
         root.removeHandler(old)
     root.addHandler(handler)
     root.setLevel(level)
+    # Never statements, parameters or rows, even at DEBUG (add-host-location D10).
+    quiet_sqlalchemy()
     return handler

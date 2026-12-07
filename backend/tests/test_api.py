@@ -114,8 +114,9 @@ def test_unhandled_exception_gives_generic_500(
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
     err = capsys.readouterr().err
-    assert "unhandled error in GET /api/boom" in err
-    assert "RuntimeError: internal detail *** ***" in err
+    # Type, category and route only: no text, no traceback (add-host-location D10).
+    assert "unhandled error in GET /api/boom (RuntimeError, internal error)" in err
+    assert "internal detail" not in err and "Traceback" not in err
     canaries.assert_absent(response.text, err)
 
 
