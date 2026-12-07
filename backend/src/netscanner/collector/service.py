@@ -16,7 +16,10 @@ Then two loops share one SNMP client:
   logged without changing the run;
 - the polling loop (``netscanner.collector.polling``) runs a polling cycle
   every ``NETSCANNER_MONITOR_INTERVAL`` seconds and applies retention once an
-  hour; it starts only after interrupted runs were marked.
+  hour; it starts only after interrupted runs were marked;
+- the host retention loop (``netscanner.collector.host_retention``) deletes
+  end-host data older than ``NETSCANNER_HOST_RETENTION`` when it starts and
+  then once an hour (add-host-location D9).
 
 The database connection is kept with the reconnection logic of design D12 of
 setup-project-skeleton, and stopping is clean: a discovery run or a polling
@@ -36,6 +39,7 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from netscanner.collector.host_retention import HostRetentionLoop
 from netscanner.collector.polling import PollingLoop
 from netscanner.core.config import Settings
 from netscanner.core.db import classify_db_error, create_engine, ping
@@ -136,6 +140,7 @@ async def run_collector(
     interrupted_checked = False
     ready = asyncio.Event()  # interrupted runs were marked: polling may start
     polling = asyncio.create_task(PollingLoop(settings, store, client, resolver).run(stop, ready))
+    host_retention = asyncio.create_task(HostRetentionLoop(settings, store).run(stop, ready))
     delay = BACKOFF_INITIAL
     log.info("collector started")
     try:
@@ -172,8 +177,9 @@ async def run_collector(
                 pass
     finally:
         # A cycle in progress is cancelled: its run stays running until the next start.
-        polling.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await polling
+        for task in (polling, host_retention):
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
         await engine.dispose()
         log.info("collector stopped")

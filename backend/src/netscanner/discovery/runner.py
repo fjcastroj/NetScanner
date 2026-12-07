@@ -25,6 +25,8 @@ from netscanner.credential_store import (
     delete_unused_credentials,
 )
 from netscanner.discovery.engine import DEFAULT_FDB_MAX_ROWS, DiscoveryEngine
+from netscanner.hosts.retention import purge_host_data
+from netscanner.hosts.snapshot import snapshot_locations
 from netscanner.scope import DiscoveryCeilings, LimitsAboveCeiling, ScopeError, ScopePolicy
 from netscanner.scope.settings import check_run_limits
 from netscanner.snmp import SnmpClient
@@ -59,6 +61,9 @@ async def execute_run(
     """
     engine: DiscoveryEngine | None = None
     try:
+        # Before reading anything, so expired end-host data does not outlive a
+        # stopped collector (add-host-location D9).
+        await purge_host_data(store, store.host_retention)
         engine = await _prepare(store, client, credentials, run_id, ceilings)
         engine.fdb_max_rows = fdb_max_rows
         summary = await engine.run()
@@ -116,7 +121,13 @@ async def _close(
 ) -> str:
     if summary is None and engine is not None:
         summary = engine.summary()
-    await store.finish_run(run_id, status, error_category=category, summary=summary)  # type: ignore[arg-type]
+    await store.finish_run(
+        run_id,
+        status,  # type: ignore[arg-type]
+        error_category=category,
+        summary=summary,
+        host_locations=snapshot_locations,  # evaluation snapshots (add-host-location D13)
+    )
     async with store.engine.begin() as conn:
         await delete_unused_credentials(conn)
     return status

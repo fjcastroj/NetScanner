@@ -24,12 +24,14 @@ from netscanner.store.groups import GroupSpec
 from netscanner.store.models import (
     ADDRESS_GROUP,
     DEVICE_GROUPS,
+    FDB_GROUPS,
     INTERFACE_GROUPS,
     IP_MAC_GROUP,
     NEIGHBOR_GROUPS,
     RESOLUTION_GROUP,
     device_addresses,
     devices,
+    fdb_entries,
     identity_resolutions,
     interfaces,
     ip_mac_entries,
@@ -329,6 +331,23 @@ async def read_ip_mac(
     conn: AsyncConnection, device_id: int, now: datetime, stale_after: timedelta
 ) -> list[RecordView]:
     return await read_ip_mac_where(conn, now, stale_after, ip_mac_entries.c.device_id == device_id)
+
+
+async def read_fdb(
+    conn: AsyncConnection, device_id: int, now: datetime, stale_after: timedelta
+) -> list[RecordView]:
+    """Forwarding entries of one device with their four groups (add-host-location D3).
+
+    Their ``presence`` follows the generic rule of each group's source; the
+    host inventory and snapshots judge an entry against the device's latest
+    complete forwarding-table attempt instead (D17).
+    """
+    return await _Reader(conn, now, stale_after).records(
+        fdb_entries,
+        FDB_GROUPS,
+        ("fdb_id", "mac_address", "bridge_port"),
+        fdb_entries.c.device_id == device_id,
+    )
 
 
 async def read_ip_mac_where(

@@ -23,6 +23,7 @@ from netscanner.core.config import Settings
 from netscanner.store import (
     configuration,
     evaluation,
+    host_data,
     identity,
     monitoring,
     observations,
@@ -49,15 +50,19 @@ class Store:
         engine: AsyncEngine,
         *,
         stale_after: timedelta = timedelta(days=7),
+        host_retention: timedelta = evaluation.DEFAULT_HOST_RETENTION,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self.engine = engine
         self.stale_after = stale_after
+        # NETSCANNER_HOST_RETENTION: what an evaluation snapshot may still
+        # copy, and what the retention keeps (add-host-location D9).
+        self.host_retention = host_retention
         self.clock = clock
 
     @classmethod
     def from_settings(cls, engine: AsyncEngine, settings: Settings) -> Store:
-        return cls(engine, stale_after=settings.stale_after)
+        return cls(engine, stale_after=settings.stale_after, host_retention=settings.host_retention)
 
     # --- Runs and queries ---------------------------------------------------
 
@@ -91,8 +96,13 @@ class Store:
         *,
         error_category: str | None = None,
         summary: dict | None = None,
+        host_locations: evaluation.HostLocations | None = None,
     ) -> None:
-        """Close a run; build its evaluation snapshot if it requested one (design D11)."""
+        """Close a run; build its evaluation snapshot if it requested one (design D11).
+
+        ``host_locations`` computes the snapshot's host locations through the
+        same connection (add-host-location D13); without it the list is empty.
+        """
         async with self.engine.connect() as conn:
             wants_snapshot = await runs.wants_snapshot(conn, run_id)
         if not wants_snapshot:
@@ -111,7 +121,9 @@ class Store:
                 async with conn.begin():
                     now = self.clock()
                     await runs.close_run(conn, run_id, status, now, error_category, summary)
-                    await evaluation.store_snapshot(conn, run_id, now)
+                    await evaluation.store_snapshot(
+                        conn, run_id, now, host_locations, self.host_retention
+                    )
             finally:
                 await conn.execution_options(isolation_level="AUTOCOMMIT")
                 await conn.execute(select(func.pg_advisory_unlock(OBSERVATION_LOCK)))
@@ -373,6 +385,11 @@ class Store:
     async def apply_retention(self, retention: timedelta, batch: int = 1000) -> dict[str, int]:
         async with self.engine.begin() as conn:
             return await polling.apply_retention(conn, self.clock(), retention, batch)
+
+    async def apply_host_retention(self, retention: timedelta, batch: int = 1000) -> dict[str, int]:
+        """End-host data retention (add-host-location D9); counts only."""
+        async with self.engine.begin() as conn:
+            return await host_data.apply_host_retention(conn, self.clock(), retention, batch)
 
     # --- Settings -----------------------------------------------------------
 

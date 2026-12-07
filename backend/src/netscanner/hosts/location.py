@@ -101,7 +101,14 @@ class Location:
     origin: str = str(Origin.INFERRED)
 
 
-def _ports(sightings: list[Sighting], unconfirmed: bool = False) -> list[Candidate]:
+def candidate_key(c: Candidate) -> PortKey:
+    if c.port_interface_id is not None:
+        return (c.device_id, "interface", c.port_interface_id)
+    return (c.device_id, "bridge_port", c.bridge_port)
+
+
+def ports(sightings: list[Sighting], unconfirmed: bool = False) -> list[Candidate]:
+    """The candidate ports of ``sightings``, one per port, in a fixed order."""
     grouped: dict[PortKey, list[Sighting]] = {}
     for s in sightings:
         grouped.setdefault(s.port_key, []).append(s)
@@ -158,7 +165,7 @@ def locate(
     """
     confirmed = [s for s in sightings if s.confirmed]
     unconfirmed = [s for s in sightings if not s.confirmed]
-    alternatives = _ports([s for s in unconfirmed if s.role.role in ("access", "unknown")], True)
+    alternatives = ports([s for s in unconfirmed if s.role.role in ("access", "unknown")], True)
     flags: list[str] = []
     if unconfirmed_devices:
         flags.append("unconfirmed_devices")
@@ -176,7 +183,7 @@ def locate(
             None,
             None,
         )
-    kind, reason, candidates = _classify(_ports(confirmed), alternatives)
+    kind, reason, candidates = _classify(ports(confirmed), alternatives)
     if len({s.confirmed_run_id for s in confirmed}) > 1:
         flags.append("mixed_runs")
     if any(s.stack_failure is not None for s in confirmed):
@@ -195,7 +202,7 @@ def locate(
         tuple(flags),
         unconfirmed_devices,
         age,
-        _evidence(method, kind, reason, confirmed + unconfirmed),
+        location_evidence(method, kind, reason, confirmed + unconfirmed),
     )
 
 
@@ -222,14 +229,21 @@ def _order(s: Sighting) -> tuple[Any, ...]:
     return (s.device_id, s.port_name or "", s.bridge_port, s.vlan_id or 0, s.entry_id)
 
 
-def _evidence(method: str, kind: str, reason: str, sightings: list[Sighting]) -> dict[str, Any]:
+def location_evidence(
+    method: str,
+    kind: str,
+    reason: str,
+    sightings: list[Sighting],
+    excluded: dict[str, int] | None = None,
+) -> dict[str, Any]:
     """One input per sighting, in a fixed order that puts what decides first.
 
     Confirmed sightings on ``access`` or ``unknown`` ports, then unconfirmed
     alternatives (``access`` or ``unknown``), then confirmed infrastructure
     sightings (the path), then the other unconfirmed ones; each group in a
     deterministic order. Classification used them all; ``omitted`` counts
-    what did not fit per group.
+    what did not fit per group, and ``excluded`` what was left out before
+    listing, per reason.
     """
     deciding = ("access", "unknown")
 
@@ -247,4 +261,4 @@ def _evidence(method: str, kind: str, reason: str, sightings: list[Sighting]) ->
         ("path", group(True, False)),
         ("unconfirmed_path", group(False, False)),
     ]
-    return bounded_evidence(method, groups, {"kind": kind, "reason": reason})
+    return bounded_evidence(method, groups, {"kind": kind, "reason": reason}, excluded)
