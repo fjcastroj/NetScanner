@@ -134,7 +134,7 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 7. Retention and evaluation snapshots
 
-- [ ] 7.1 Add the hourly host-data retention to the collector, in batches, with the exact scope of design D9. Add tests that it deletes exactly this, and nothing more:
+- [x] 7.1 Add the hourly host-data retention to the collector, in batches, with the exact scope of design D9. Add tests that it deletes exactly this, and nothing more:
   - deleted: end-host forwarding entries and end-host IP-MAC entries (`dynamic`, `static`, `other`) older than the retention;
   - kept: those inside the retention, including stale ones;
   - kept: IP-MAC entries of type `local` and entries holding a managed device's MAC address, however old;
@@ -144,8 +144,8 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
   - a snapshot without any end-host data is unchanged and gets no `host_data_removed_at`;
   - a snapshot of a run inside the limit is unchanged;
   - devices, interfaces, addresses, neighbour entries, runs, queries and `fdb_attempts` unchanged (row counts and contents)
-- [ ] 7.2 Move evaluation snapshots to schema version 2, with `fdb` and the run's `fdb_attempts` row per device, and `host_locations` with confirmed and unconfirmed sightings (design D13), keeping version 1 readable. The reader returns `host_data`: `removed` with `host_data_removed_at`; `present` when any end-host data is held (forwarding entries, locations or end-host IP-MAC entries), whatever the version; `none_collected` only without any end-host data. Add tests: a snapshot after the lab run, a host moved by a later run, a version 1 snapshot read back with end-host IP-MAC entries (`present`) and without them (`none_collected`), a purged version 2 snapshot and a purged version 1 snapshot (both `removed` with their time), a version 2 snapshot with only `local` IP-MAC entries (`none_collected`), and a version 2 snapshot without forwarding entries or locations but with end-host IP-MAC entries (`present`)
-- [ ] 7.3 **Review stop.** Backend suite on Linux green; report
+- [x] 7.2 Move evaluation snapshots to schema version 2, with `fdb` and the run's `fdb_attempts` row per device, and `host_locations` with confirmed and unconfirmed sightings (design D13), keeping version 1 readable. The reader returns `host_data`: `removed` with `host_data_removed_at`; `present` when any end-host data is held (forwarding entries, locations or end-host IP-MAC entries), whatever the version; `none_collected` only without any end-host data. Add tests: a snapshot after the lab run, a host moved by a later run, a version 1 snapshot read back with end-host IP-MAC entries (`present`) and without them (`none_collected`), a purged version 2 snapshot and a purged version 1 snapshot (both `removed` with their time), a version 2 snapshot with only `local` IP-MAC entries (`none_collected`), and a version 2 snapshot without forwarding entries or locations but with end-host IP-MAC entries (`present`)
+- [x] 7.3 **Review stop.** Backend suite on Linux green; report
 
 ## 8. API and personal data
 

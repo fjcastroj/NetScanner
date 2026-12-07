@@ -12,7 +12,7 @@ Forwarding entries SHALL be records that evidence can cite, as IP-MAC entries ar
 - **THEN** it is rejected, because observed derivations cite references only
 
 ### Requirement: Retention of host data apart from staleness
-End-host forwarding entries and end-host IP-MAC entries (not of type `local`, and not holding a managed device's MAC address) SHALL be deleted when their last observation is older than the host data retention, and only then. The end-host parts of evaluation snapshots SHALL be removed when their run closed earlier than that retention. Being stale SHALL NOT delete or modify any of them.
+End-host forwarding entries and end-host IP-MAC entries (not of type `local`, and not holding a managed device's MAC address) SHALL be deleted when their last observation is older than the host data retention, and only then. The end-host parts of evaluation snapshots SHALL be removed when their run started earlier than that retention. Being stale SHALL NOT delete or modify any of them.
 
 #### Scenario: Stale but within retention
 - **WHEN** an IP-MAC entry was last seen 10 days ago, with a stale period of 7 days and a retention of 30 days

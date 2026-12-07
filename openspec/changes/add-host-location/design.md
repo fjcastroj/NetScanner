@@ -364,23 +364,44 @@ Remaining limitation: a host that leaves a port and later comes back to the same
 - **Retention.** `NETSCANNER_HOST_RETENTION` (ISO 8601 duration, default P30D, configurable to a value strictly greater than `NETSCANNER_STALE_AFTER`, up to P365D, period to be confirmed with the organisation) deletes end-host data whose last seen time is older than the retention. Its exact scope:
   - `fdb_entries` rows whose MAC address is not a known MAC address of a managed device;
   - `ip_mac_entries` rows of type `dynamic`, `static` or `other` whose MAC address is not a known MAC address of a managed device;
-  - in evaluation snapshots of runs closed before the limit, only the end-host data (see below).
+  - in evaluation snapshots of runs started before the limit, only the end-host data (see below).
 
   It never deletes:
   - `ip_mac_entries` of type `local` (the devices' own addresses);
   - entries holding a managed device's MAC address;
   - devices, interfaces, addresses, neighbour entries, runs, queries or `fdb_attempts`.
 
-  The collector runs it once an hour, in batches, like polling retention. Deletion depends on time since the last observation, not on staleness, so the data-provenance rule "nothing is deleted because it is stale" still holds.
-- **Snapshots** (review decision). Evaluation snapshots follow the same retention, for data minimisation, and keep everything that is not end-host data. This applies to every schema version: a version 1 snapshot holds the same end-host IP-MAC entries as a version 2 one, so it is purged too (final review). When a snapshot's run closed earlier than the limit, the same hourly job rewrites its content:
+  The collector runs it once an hour, in batches, like polling retention, in a loop of its own beside polling, so it runs whether or not any interface is monitored. Every discovery run also applies it once before reading anything (group 7 review), with the same code and the same log line, which holds only counts. Deletion depends on time since the last observation, not on staleness, so the data-provenance rule "nothing is deleted because it is stale" still holds.
+- **Age of an entry** (group 7 review). An entry is aged by its last seen time (`entry_last_seen_at`, `last_seen_at`), never by its first: an entry first seen long ago and seen again within the retention is kept. Deletion depends only on that time, not on the forwarding attempts: a partial walk that reads an entry also updates its last seen time, so an entry is not deleted because no `complete` attempt confirmed it.
+- **End of a location** (group 7 review). When a sighting passes the retention without being seen again, it is deleted. If it was the host's last evidence of location, the host has no known location any more: locations are computed when reading (D10), so nothing else has to be removed, and no stored row points at a forwarding or IP-MAC entry, so the delete leaves no broken reference.
+- **Snapshots** (review decision). Evaluation snapshots follow the same retention, for data minimisation, and keep everything that is not end-host data. This applies to every schema version: a version 1 snapshot holds the same end-host IP-MAC entries as a version 2 one, so it is purged too (final review). A version 2 snapshot holds only end-host data its run observed (D13, group 7 review), so none of it precedes the run's start. When a snapshot's run started earlier than the limit, the same job rewrites its content:
   - it removes every device's `fdb` (version 2);
   - it removes the top-level `host_locations` (version 2);
   - from every device's `ip_mac`, it removes the entries of end hosts (types `dynamic`, `static`, `other` with a MAC address that is not a managed device's);
+  - from `unanswered`, it removes the candidates taken from IP-MAC entries (`reached_via` `ip-mac`): their addresses are end hosts' (group 7 review);
   - it records `host_data_removed_at`, also in a version 1 snapshot, whose schema version does not change.
+- **Date of a snapshot** (group 7 review). A snapshot is dated by its run's `started_at`. A run without it (`pending`, or interrupted before it started) is dated by its `finished_at`, and one without either by the snapshot's own `created_at`, which is never empty. The lifecycle constraint of `collection_runs` gives every started run its `started_at` and every closed run its `finished_at`, and the store writes a snapshot in the same transaction that closes its run, so only a direct write can leave a snapshot beside an open run; it is still purged. A run really in progress started within the limit, so the job never touches its snapshot. Version 1 snapshots, which may hold IP-MAC entries seen before their run, are dated the same way; they come only from `main`, where this change is not merged, and no data migration is made.
+- **Longest real retention** (group 7 review). The principle: no end-host MAC or IP address is kept longer than `NETSCANNER_HOST_RETENTION` (R) after it was last seen. With the job running, an entry last seen at L is deleted from its table by L + R + 1 hour, and a version 2 snapshot holding it was taken by a run that started at or before L, so it is purged by L + R + 1 hour as well: **R + 1 hour at most** (one job period, plus the time a batch takes). Before this review a snapshot copied history and earlier runs' sightings and was dated by its run's end, which gave 2R + 2 hours. The bound depends on the job running: the filter at creation keeps a snapshot from copying expired data, but nothing deletes expired data while no retention runs. With the collector stopped, the next discovery run deletes it before reading anything; with neither running, expired data stays in the tables until one of them runs.
 
   A snapshot without any end-host data is left unchanged and gets no `host_data_removed_at`.
 
   Devices, interfaces, neighbours, `local` IP-MAC entries and the run figures stay in the snapshot. The README documents this: location accuracy must be measured within the retention, or with a longer retention set for the evaluation period.
+- **Personal data and its retention** (group 7 review). Not every personal datum follows `NETSCANNER_HOST_RETENTION`. The full map:
+
+  | Data | Where | Retention |
+  |---|---|---|
+  | End-host MAC and IP addresses, their ports and VLANs | `fdb_entries`, `ip_mac_entries` (not `local`, not managed MAC addresses) | `NETSCANNER_HOST_RETENTION` from the last sighting |
+  | The same, copied, and host locations with their evidence | evaluation snapshots (`fdb`, `ip_mac`, `host_locations`, IP-MAC candidates in `unanswered`) | `NETSCANNER_HOST_RETENTION` from the run's start |
+  | Locations, roles and their evidence | computed when reading (D10) | not stored |
+  | End-host IP addresses of traffic (`sender`, `receiver`) | `traffic_top_aggregates` | `NETSCANNER_SFLOW_RETENTION` (default 7 days, add-sflow-analysis) |
+  | Address of the administrator's client | `login_attempts` | one day (add-admin-authentication) |
+  | Address of the administrator's client | `sessions` | until the session expires or is closed |
+  | End-host addresses that were discovery candidates (known limitation) | `run_devices.target_address`, `snmp_queries.target_address` | with the run history, no limit |
+  | End hosts that speak LLDP or CDP (known limitation) | `neighbor_entries` | with the inventory, no limit |
+
+- **Known limitations, later improvements** (group 7 review). They are not part of this change:
+  - With `follow_ip_mac` enabled, discovery tries the addresses of IP-MAC entries; an end host that does not answer keeps its address in `run_devices.target_address` and `snmp_queries.target_address`, with the run history, without limit. `follow_ip_mac` is disabled by default and must stay disabled during the evaluation. The retention only removes these candidates from snapshots.
+  - Neighbours reported by LLDP or CDP that are end hosts (an IP phone, a computer running an LLDP agent) keep their chassis MAC address, management addresses and name in `neighbor_entries`, like the rest of the inventory.
 
 Alternatives:
 - *Keep host data forever, like the rest of the inventory.* MAC and IP addresses of end hosts can identify people, so keeping them without limit fails data minimisation. Discarded.
@@ -434,9 +455,19 @@ The location kind, origin and method are fields, never only text, so the interfa
 The snapshot schema goes to version 2:
 - each device gains `fdb` (its forwarding entries with provenance);
 - a top-level `host_locations` holds the locations computed at closing time with the same read, with confirmed and unconfirmed sightings and flags;
-- each device gains its `fdb_attempts` row for the run;
+- each device gains its `fdb_attempts` row for the run (`fdb_attempt`), and the top level holds every attempt of the run (`fdb_attempts`), also of devices that did not answer;
 - version 1 snapshots stay readable;
 - the end-host parts are removed by the retention (D9), and the rest is kept.
+
+The store does not compute locations: `Store.finish_run` receives the function that does (`netscanner.hosts.snapshot`) from the discovery runner and calls it through the snapshot's connection, so the store does not depend on `hosts`.
+
+**Only what the run observed** (group 7 review). So that a snapshot can be dated by its run's start and purged within the retention (D9), its end-host data is limited to what its run observed, and anything last seen before the retention limit (closing time minus `NETSCANNER_HOST_RETENTION`) is left out as well:
+- a device's `fdb` holds its entries present under D17 (`present` is always true) whose last observation belongs to the run; history and entries of earlier runs are left out;
+- a device's `ip_mac` holds the entries whose last observation belongs to the run;
+- `host_locations` holds only hosts with a sighting the run observed (last seen at or after the run's start). A host the run did not observe is left out, even when the live view still locates it from an earlier run.
+- For each location included, the kind, reason and flags (`unconfirmed_devices`, `mixed_runs`, `stack_unverified`; the reason `unconfirmed_alternative`) and `unconfirmed_devices` are those of the live view, computed with every sighting, so they match it. Staleness is left out: it depends on the reading time.
+- Its sightings, candidates and evidence hold only the sightings the run observed. A candidate with none is dropped, so no identifier of an earlier run or past the retention is copied. IP-MAC associations are not part of a location.
+- Sightings not listed are counted with the evidence's mechanism, per reason, in `omitted_by_reason`: `evidence_limit` (the 64-input or 16 KiB limit, D7), `previous_run` (last seen before the run started) and `retention_expired` (last seen before the retention limit). The location document repeats the last two in `omitted_sightings`, also when it has no evidence (`not_located`). Evidence with any omission is `truncated`.
 
 The reader returns a field `host_data` that tells the cases apart:
 

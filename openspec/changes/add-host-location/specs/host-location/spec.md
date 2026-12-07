@@ -188,10 +188,12 @@ Host addresses, VLANs, sightings and locations SHALL be marked stale when their 
 - **THEN** the location is returned with the flag `stale` and its age
 
 ### Requirement: Retention of host data
-The system SHALL delete end-host data older than `NETSCANNER_HOST_RETENTION`, once an hour in batches in the collector, with this exact scope:
+The system SHALL delete end-host data older than `NETSCANNER_HOST_RETENTION`, once an hour in batches in the collector and once at the start of every discovery run, before it reads anything, logging only counts, with this exact scope:
 - forwarding entries whose last seen time is older than the limit and whose MAC address is not a known MAC address of a managed device;
 - IP-MAC entries of type `dynamic`, `static` or `other` whose last seen time is older than the limit and whose MAC address is not a known MAC address of a managed device;
-- in evaluation snapshots of runs closed before the limit, whatever their schema version, only the end-host data: every device's `fdb`, the top-level `host_locations`, and the end-host entries of every device's `ip_mac`, recording when they were removed. A snapshot without any end-host data SHALL be left unchanged.
+- in evaluation snapshots of runs started before the limit, whatever their schema version, only the end-host data: every device's `fdb`, the top-level `host_locations`, the end-host entries of every device's `ip_mac`, and the unanswered candidates taken from IP-MAC entries, recording when they were removed. A snapshot of a run without a start time SHALL be dated by its end time, or else by its own creation time. A snapshot without any end-host data SHALL be left unchanged.
+
+While the retention runs, no end-host MAC or IP address SHALL be kept longer than the retention plus one hour after it was last seen, in the tables or in snapshots.
 
 It SHALL NOT delete IP-MAC entries of type `local`, entries holding a managed device's MAC address, the rest of a snapshot, or any device, interface, address, neighbour entry, run, query or forwarding-table attempt. The README SHALL document this scope.
 
@@ -203,12 +205,20 @@ It SHALL NOT delete IP-MAC entries of type `local`, entries holding a managed de
 - **WHEN** retention runs and an IP-MAC entry of type `local`, and a forwarding entry holding `lab-sw-01`'s MAC address, were last seen 40 days ago
 - **THEN** both are kept
 
+#### Scenario: Entry first seen long ago but seen recently
+- **WHEN** retention runs with a retention of 30 days and an end-host entry was first seen 40 days ago and last seen today
+- **THEN** it is kept
+
+#### Scenario: Collector stopped
+- **WHEN** the collector has not run for 40 days and a discovery run starts
+- **THEN** the run deletes the end-host entries last seen more than 30 days ago before it reads any device, and its snapshot holds none of them
+
 #### Scenario: End-host data removed from an old snapshot
-- **WHEN** retention runs with a retention of 30 days and a snapshot belongs to a run closed 31 days ago
+- **WHEN** retention runs with a retention of 30 days and a snapshot belongs to a run started 31 days ago
 - **THEN** the snapshot keeps its devices, interfaces, neighbours, `local` IP-MAC entries and run figures, loses its `fdb`, `host_locations` and end-host IP-MAC entries, and records when they were removed
 
 #### Scenario: Version 1 snapshot past the retention
-- **WHEN** retention runs with a retention of 30 days and a version 1 snapshot, with end-host IP-MAC entries, belongs to a run closed 31 days ago
+- **WHEN** retention runs with a retention of 30 days and a version 1 snapshot, with end-host IP-MAC entries, belongs to a run started 31 days ago
 - **THEN** its end-host IP-MAC entries are removed, it keeps schema version 1 and everything else, and it records `host_data_removed_at`
 
 #### Scenario: Default retention
