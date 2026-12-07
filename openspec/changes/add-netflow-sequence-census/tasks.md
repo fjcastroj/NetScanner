@@ -1,7 +1,7 @@
 ## 1. Test captures and pcap endpoints
 
-- [ ] 1.1 Add to `scripts/tests/flow_helpers.py` a builder of NetFlow v5 captures from (payload, source address, source port, destination port) tuples, IPv4 or IPv6, using the existing generator functions (`gen.ipv4`, `gen.ipv6`, `gen.udp`, `gen.link_frame`, `nfgen.datagram`). It uses documentation addresses only and changes nothing in `lab/`. Add a helper that builds lossless sequences with a given start, record counts, advance unit (per record or per datagram), `sys_uptime` start and step, engine values and sampling field. Test the helpers with the census's existing lines
-- [ ] 1.2 Add `endpoints: bool = False` to `flow_pcap.read_records` and `iterate` (design D2). With it, a UDP record also carries the packed source address and the source and destination ports, for IPv4 and IPv6 and every supported link type. Update the module docstrings. Tests:
+- [x] 1.1 Add to `scripts/tests/flow_helpers.py` a builder of NetFlow v5 captures from (payload, source address, source port, destination port) tuples, IPv4 or IPv6, using the existing generator functions (`gen.ipv4`, `gen.ipv6`, `gen.udp`, `gen.link_frame`, `nfgen.datagram`). It uses documentation addresses only and changes nothing in `lab/`. Add a helper that builds lossless sequences with a given start, record counts, advance unit (per record or per datagram), `sys_uptime` start and step, engine values and sampling field. Test the helpers with the census's existing lines
+- [x] 1.2 Add `endpoints: bool = False` to `flow_pcap.read_records` and `iterate` (design D2). With it, a UDP record also carries the packed source address and the source and destination ports, for IPv4 and IPv6 and every supported link type. Update the module docstrings. Tests:
   - endpoint values for each link type and both IP versions;
   - with the default, no endpoint is returned;
   - `flow_replay.py` output and behaviour unchanged (its tests pass unmodified)

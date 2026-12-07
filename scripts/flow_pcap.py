@@ -7,7 +7,10 @@
 add-sflow-analysis D15 and D16. Standard library only; imports nothing from
 NetScanner and opens no socket. It yields, per record, only what the tools
 need: a timestamp and the UDP payload of a complete datagram, or why the
-record has none. Addresses and ports are never extracted.
+record has none. The source address and the source and destination ports
+are extracted only when the caller asks (``endpoints=True``,
+add-netflow-sequence-census D2), as opaque values for in-memory keys; the
+tools never print or store them. The replay does not ask for them.
 
 Supported: both byte orders, microsecond and nanosecond timestamps, and the
 link types Ethernet (1, with up to two VLAN tags), raw IP (101), raw IPv4
@@ -49,6 +52,10 @@ class Record:
     timestamp_ns: int
     kind: Kind
     payload: bytes | None = None  # the UDP payload, for kind "udp" only
+    # With endpoints=True and kind "udp" only: opaque in-memory key values.
+    source: bytes | None = None  # packed source address, 4 or 16 bytes
+    source_port: int | None = None
+    destination_port: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,53 +105,69 @@ def _ip_payload(frame: bytes, link_type: int) -> bytes | None:
 
 def classify_packet(ip: bytes | None) -> tuple[Kind, bytes | None]:
     """The UDP payload of a complete datagram, or why there is none."""
+    kind, payload, _ = _udp_datagram(ip)
+    return kind, payload
+
+
+type Endpoints = tuple[bytes, int, int]  # source address, source port, destination port
+
+
+def _udp_datagram(ip: bytes | None) -> tuple[Kind, bytes | None, Endpoints | None]:
+    """``classify_packet`` with the endpoint values of a complete datagram."""
     if not ip:
-        return "non_udp", None
+        return "non_udp", None, None
     version = ip[0] >> 4
     if version == 4:
         if len(ip) < 20:
-            return "truncated", None
+            return "truncated", None, None
         ihl = (ip[0] & 0x0F) * 4
         (total,) = struct.unpack_from("!H", ip, 2)
         (flags,) = struct.unpack_from("!H", ip, 6)
         if flags & 0x3FFF:  # more fragments, or an offset
-            return "fragment", None
+            return "fragment", None, None
         if ip[9] != 17:
-            return "non_udp", None
+            return "non_udp", None, None
         if ihl < 20 or total > len(ip) or total < ihl + 8:
-            return "truncated", None
+            return "truncated", None, None
         udp = ip[ihl:total]
+        source = bytes(ip[12:16])
     elif version == 6:
         if len(ip) < 40:
-            return "truncated", None
+            return "truncated", None, None
         (length,) = struct.unpack_from("!H", ip, 4)
         if 40 + length > len(ip):
-            return "truncated", None
+            return "truncated", None, None
         nxt, pos, end = ip[6], 40, 40 + length
         for _ in range(8):
             if nxt == 44:
-                return "fragment", None
+                return "fragment", None, None
             if nxt not in IPV6_EXTENSIONS:
                 break
             if end - pos < 8:
-                return "truncated", None
+                return "truncated", None, None
             size = (ip[pos + 1] + 2) * 4 if nxt == 51 else (ip[pos + 1] + 1) * 8
             nxt, pos = ip[pos], pos + size
         if nxt != 17:
-            return "non_udp", None
+            return "non_udp", None, None
         udp = ip[pos:end]
+        source = bytes(ip[8:24])
     else:
-        return "non_udp", None
+        return "non_udp", None, None
     if len(udp) < 8:
-        return "truncated", None
+        return "truncated", None, None
     (udp_length,) = struct.unpack_from("!H", udp, 4)
     if udp_length < 8 or udp_length > len(udp):
-        return "truncated", None
-    return "udp", bytes(udp[8:udp_length])
+        return "truncated", None, None
+    source_port, destination_port = struct.unpack_from("!HH", udp)
+    return "udp", bytes(udp[8:udp_length]), (source, source_port, destination_port)
 
 
-def read_records(fh: BinaryIO, header: Header) -> Iterator[Record]:
-    """Every record after the file header; a cut record ends the file."""
+def read_records(fh: BinaryIO, header: Header, *, endpoints: bool = False) -> Iterator[Record]:
+    """Every record after the file header; a cut record ends the file.
+
+    With ``endpoints``, a complete UDP datagram also carries its source address
+    and ports; without it, they are never extracted.
+    """
     fmt = header.endian + "IIII"
     scale = 1 if header.nanoseconds else 1000
     while True:
@@ -166,8 +189,15 @@ def read_records(fh: BinaryIO, header: Header) -> Iterator[Record]:
         if captured < original:
             yield Record(timestamp, "truncated")  # cut by the snap length
             continue
-        kind, payload = classify_packet(_ip_payload(frame, header.link_type))
-        yield Record(timestamp, kind, payload)
+        if not endpoints:
+            kind, payload = classify_packet(_ip_payload(frame, header.link_type))
+            yield Record(timestamp, kind, payload)
+            continue
+        kind, payload, ends = _udp_datagram(_ip_payload(frame, header.link_type))
+        if ends is None:
+            yield Record(timestamp, kind, payload)
+        else:
+            yield Record(timestamp, kind, payload, *ends)
 
 
 def first_timestamp(path: Path) -> int:
@@ -179,8 +209,11 @@ def first_timestamp(path: Path) -> int:
     return 0
 
 
-def iterate(path: Path) -> Iterator[Record]:
-    """Every record of one file; raises UnsupportedFile before the first."""
+def iterate(path: Path, *, endpoints: bool = False) -> Iterator[Record]:
+    """Every record of one file; raises UnsupportedFile before the first.
+
+    ``endpoints``: also return the source address and ports of UDP datagrams.
+    """
     with path.open("rb") as fh:
         header = read_header(fh)
-        yield from read_records(fh, header)
+        yield from read_records(fh, header, endpoints=endpoints)
