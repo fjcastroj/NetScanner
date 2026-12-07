@@ -1,0 +1,323 @@
+## Context
+
+NetFlow v5 carries `flow_sequence`, the sequence number of the first flow of a datagram, which counts flows modulo 2³². The receiver (`add-netflow-v5-input` D10, `netscanner/netflow/sequence.py`) keys sequences by (device, listen port, `engine_type`, `engine_id`). It expects the next datagram at `flow_sequence + count`. With d the difference between the arrived and the expected sequence:
+
+| d | Receiver's effect |
+|---|---|
+| 0 < d ≤ 1 000 000 | counts d lost flows |
+| −10 000 ≤ d < 0 | counts the datagram as out of order and takes its flows back from the losses |
+| anything else, or `sys_uptime` more than 60 s lower than before | counts an exporter restart, with no loss |
+
+On the evaluation network the lost-flow counts are anomalous. NF3 says that the SRX counts exported flows per engine and restarts only with the export process. It is Pending, and several other explanations are possible.
+
+Facts that shape this design:
+
+| Fact | Consequence |
+|---|---|
+| The real captures can only be read by the author, locally. No AI tool may read them or their content | The diagnostic is a local, standard-library tool with aggregate output. Its conclusions must be readable without the capture |
+| `flow_census.py` keys NetFlow sequences by (`engine_type`, `engine_id`) only, across all files. `add-netflow-v5-input` D14 says "per source address and engine" | The existing lines model what the receiver counts after the capture is replayed to one port. They stay as they are; the discrepancy is documented, not corrected (D1) |
+| `flow_pcap.py` never extracts addresses or ports | Separating exporters, destination ports and source ports needs them. They are added as opaque in-memory values, on request only (D2) |
+| The census accepts several files and processes them in command-line order | Each file is analysed on its own, identified by its position (D3) |
+| A pcap cannot show what the capturing host dropped. tcpdump reports kernel drops only on its terminal | Capture loss is never concluded, only named as a possible cause. The procedure asks the author to note tcpdump's drop line by hand (D11) |
+| The existing tests check that every output line matches `label: number` and that no identifying token appears | The format grows only by closed codes and `name=number` fields, checked the same way (D9) |
+
+## Goals / Non-Goals
+
+**Goals:**
+- separate, with aggregate numbers only, these explanations of the receiver's lost flows:
+  - interleaved sequences;
+  - reordering;
+  - duplicates;
+  - exporter restarts;
+  - wraps of `flow_sequence` and of `sys_uptime`;
+  - advance per datagram;
+  - real losses or capture losses;
+- show the receiver's current count next to each alternative, never pick one by its result;
+- say when the evidence is insufficient, including when several explanations fit equally;
+- keep the census's existing output, rules and confidentiality.
+
+**Non-Goals:**
+- changing the receiver, its rule, stored data or the schema;
+- estimating the size of lost flows, or the records of lost datagrams;
+- per-datagram output, time series or any key value;
+- NetFlow v9 or IPFIX sequences;
+- changing the lab.
+
+## Decisions
+
+### D1. The existing lines stay; the diagnostic is a new section — Decision
+
+The census's NetFlow lines (`netflow/5 lost_flows` and the rest) keep their labels, values and rules. After the replay of `add-netflow-v5-input` D14, every datagram reaches one port of one device. Their engine-only key across all files is therefore what the receiver counts, and NF3's first check compares the two.
+
+**The D14 discrepancy.** D14's text says that sequences are "tracked per source address and engine", while the code keys by engine only.
+- The discrepancy is documented in `docs/architecture.md` and in this design.
+- The existing lines are described as "as the receiver counts after a replay".
+- Neither the census's existing lines, the receiver nor the production logic is corrected, and the archived D14 is left as it is.
+
+The diagnostic adds lines prefixed `netflow/5 sequence`, after the existing ones.
+
+- *Alternative: rekey the existing lines by source address and port.* Discarded: they would stop matching the receiver after a replay.
+- *Alternative: a separate script.* Discarded: the census is the tool to extend, and both share the pcap reading, the classification and the malformed-datagram checks.
+
+### D2. Endpoint values from the pcap reader, opaque and on request — Decision
+
+`flow_pcap.read_records` and `iterate` gain a keyword `endpoints: bool = False`. With it, a UDP record also carries:
+- `source`: the packed source address bytes, 4 or 16;
+- `source_port` and `destination_port`: integers.
+
+Without it, the record is the same as today, so `flow_replay.py` is unchanged.
+
+The census replaces each value with an ordinal as soon as it reads it, in per-file dictionaries discarded at the end of the file. No raw value is formatted, logged or kept after the file. The module docstrings change from "never extracted" to "extracted only on request, never printed or stored".
+
+- *Alternative: a keyed hash with a per-run random key.* Discarded. The key lives in the same memory as the values, so it adds nothing over discarding them.
+- *Alternative: key only by engine, as today.* Discarded. Several exporters, or two collectors on different ports, would mix, which is one of the explanations to be separated.
+- The destination address is not part of the key: the receiver keys by listen port.
+
+### D3. Sequence flows, per file, in capture order — Decision
+
+- **The key.** A sequence flow is (source address, destination port, `engine_type`, `engine_id`), the census's counterpart of the receiver's key.
+  - The source address stands for the exporter. The receiver uses the attributed device; in a capture taken before Docker, the source is the exporter's own address.
+  - Flows are numbered #1, #2… by their first datagram in the file.
+- **One file at a time.** Each file starts with no flows and no expected sequences. Files are identified by their position on the command line, never by name.
+- **Capture order.** Datagrams are processed in the order of the file's records, never sorted.
+- **Bounds.**
+  - The state per flow is bounded: counters, the models' expected values, a lookahead of 3 datagrams (D7) and a window of 1024 digests (D4).
+  - At most 1024 flows per file are tracked. Datagrams of further flows are counted as `untracked` in the file totals.
+- Only well-formed datagrams take part, by the census's existing checks (count 1 to 30 and length `24 + 48 × count`). Malformed ones are already counted by the existing lines.
+
+### D4. Counts per flow — Decision
+
+| Count | Meaning |
+|---|---|
+| `datagrams`, `records` | well-formed datagrams and the sum of their `count` |
+| `apparently_lost_records current_rule` (with `out_of_order` and `restarts` of that rule) | a copy of the receiver's rule, run on this flow only |
+| gap distribution | d against the current rule's expected sequence, before its restart decision, in the ranges: first datagram, zero, ahead 1–30, 31–1000, 1001–1000000, over 1000000, behind 1–30, 31–10000, over 10000 |
+| `duplicates` | same sequence, same count and the same payload digest as a datagram within the last 1024 of the flow |
+| `sequence_reused` | same sequence as a datagram in that window, with another digest |
+| `late` | not a duplicate, and its last flow lies before the highest sequence already reached in the flow (modulo 2³², within half the space) |
+| `uptime_back` | `sys_uptime` lower than the previous datagram's, wraps excluded |
+| `uptime_back_over_60s` | the same, by more than the receiver's 60 s |
+| `uptime_wrap` | the raw value decreased, but the modular step forward is at most 1 hour |
+| `sequence_wrap` | the raw sequence decreased, but the modular d is in (0, 1 000 000] |
+| `restarts`, `restarts_ambiguous` | joint backward jumps resolved by D7 |
+
+- 30 is the most records one datagram holds. The other ranges reuse the receiver's thresholds, so each range tells which branch of its rule a gap took.
+- Digests are 8-byte BLAKE2b values, kept in memory only and never printed.
+
+### D5. Models, transitions and coverage — Decision
+
+**A model** is one advance unit with one separation.
+
+| Unit | Step per datagram | Losses counted in |
+|---|---|---|
+| `per_record` | `count` | apparently lost records |
+| `per_datagram` | 1 | apparently lost datagrams. The records of a lost datagram are unknown and are not estimated |
+
+| Separation | Subsequences |
+|---|---|
+| `none` | the whole flow |
+| `by_source_port` | one per UDP source port |
+| `by_sampling_mode` | one per sampling mode (2 bits) |
+| `by_sampling_interval` | one per sampling interval (14 bits) |
+| `chains` | reconstructed, heuristic (D6) |
+
+That makes 10 models per flow.
+
+**Transitions.** Every datagram of a subsequence, in capture order, is classified exactly once. Exact duplicates (D4) are removed first, from every model. They are neither received nor lost and are reported only by `duplicates`. For the others, with d the difference from the subsequence's expected sequence, in the model's unit:
+
+| Class | Condition | Effect |
+|---|---|---|
+| `first` | first datagram of the subsequence | expected := its sequence + step |
+| `in_sequence` | d = 0 | expected advances |
+| `ahead` | 0 < d ≤ 1 000 000 | outstanding loss += d; expected advances |
+| `late` | −10 000 ≤ d < 0, or resolved as late by D7 | outstanding loss −= its step, never below 0; expected unchanged |
+| `restart` | a joint backward jump resolved as a restart by D7 | expected restarts from it; no loss |
+| `reset` | any other jump outside the ranges above | expected restarts from it; no loss; counts as unexplained |
+| `ambiguous` | a sequence reused with other content, or a joint backward jump that D7 cannot resolve | expected unchanged; no loss |
+
+Each datagram adds its step to `received`, except duplicates and `ambiguous` datagrams, which add nothing.
+
+**Coverage.** `coverage_bp = ⌊10 000 × received ÷ (received + outstanding loss)⌋`, summed over the model's subsequences, with outstanding loss as it stands at the end of the file. It is 10 000 when nothing is lost.
+
+**Fit.** A model *fits* when all of these hold:
+- `coverage_bp` ≥ 9500;
+- `reset` = 0;
+- `ambiguous` ≤ 1 % of the model's transitions (datagrams that are not `first`);
+- every subsequence has at least 3 datagrams.
+
+- The current rule is not a model: it keeps duplicates and the receiver's exact behaviour, so that the difference shows their effect.
+- *Alternative: coverage counted per transition (the share of `in_sequence`).* Discarded: one late datagram would count twice (a gap ahead, then behind) and reordering would look like loss.
+
+### D6. Reconstructed chains — Decision (heuristic)
+
+For interleaving that no field explains, the non-duplicate datagrams are assigned greedily, in capture order, to chains:
+1. the chain whose expected sequence equals the datagram's;
+2. otherwise the chain with the smallest gap ahead, of at most 30 records or 1 datagram;
+3. otherwise a new chain, up to 8. Past 8, the datagram goes to the chain with the nearest expected sequence.
+
+Chains with fewer than 3 datagrams are counted as `fragments` and make the model unfit.
+
+**What the chains mean.** The chains model's output line is labelled `heuristic`. A fit of this model only says that the data are compatible with several interleaved sequences.
+- It is never a demonstration of several export processes.
+- Its conclusion always has evidence `insufficient` (D8).
+- It never confirms NF6 by itself (D11).
+
+- *Alternative: sort by sequence and cluster.* Discarded: it loses capture order, which is needed to see reordering.
+
+### D7. Joint backward jumps: restart, late or ambiguous — Decision
+
+A datagram whose sequence goes back by more than 10 000 units **and** whose `sys_uptime` goes back by more than 60 s, wraps excluded, is only a candidate. A very late datagram looks the same.
+
+The census resolves it with the datagrams that follow it in the same subsequence, up to 3, by temporal coherence:
+- **Restart.** The following datagrams continue the candidate's sequence (d = 0 from its next value) with `sys_uptime` not below its own. The candidate starts a new segment, counted as `restarts`.
+- **Late.** The following datagrams continue the sequence expected before the candidate, with `sys_uptime` not below the last value before it. The candidate is classified `late`, and nothing restarts.
+- **Ambiguous.** Neither holds, both hold, or the file ends before any following datagram. It is counted as `restarts_ambiguous` and is an `ambiguous` transition.
+
+The receiver's rule, copied for `current_rule`, keeps its own behaviour and counts a restart at once.
+
+- *Alternative: trust the joint jump, as the receiver does.* Discarded: the user asked to tell a late datagram apart.
+- *Alternative: a longer lookahead.* The bound of 3 keeps the state small. A larger one may be revisited after real runs.
+
+### D8. Conclusion and evidence level — Decision (experimental criteria)
+
+**Distinct explanations.** The fitting models are grouped into distinct explanations. Two models are the same explanation when they have the same unit and the same partition of the datagrams. For example, `none` and `by_source_port` when the source port never changes are the same explanation.
+
+**The rules, in order:**
+
+| Situation | `conclusion` | `evidence` |
+|---|---|---|
+| fewer than 20 datagrams | `too_few_datagrams` | `insufficient` |
+| no model fits | `no_explanation_fits` | `insufficient` |
+| more than one distinct explanation fits, chains included | `several_explanations_fit` | `insufficient` |
+| only the chains model fits | `compatible_with_interleaving` | `insufficient` |
+| exactly one, `per_record` with no separation | `single_sequence_per_record` | `conclusive` |
+| exactly one, `per_datagram` with no separation | `single_sequence_per_datagram` | `conclusive` |
+| exactly one, an attribute separation | `interleaved_by_source_port`, `interleaved_by_sampling_mode` or `interleaved_by_sampling_interval`, with `conclusion unit` | `conclusive` |
+
+When the explanation is the same, the simplest separation names it, in the order none, source port, sampling mode, sampling interval.
+
+**Loss cause.** Each flow also prints `loss_cause`:
+- `none`: a conclusive explanation with no outstanding loss;
+- `real_or_capture`: a conclusive explanation that still has outstanding loss. The pcap cannot tell whether the network, the exporter or the capturing host dropped it, so capture loss is named only here, when no other explanation remains;
+- `undetermined`: evidence `insufficient`.
+
+**Reported, not concluded.** Duplicates, late datagrams, wraps, restarts and ambiguous jumps are counts (D4, D7) and enter the conclusion only through the fit (D5).
+
+**Experimental criteria.** The constants (coverage 9500 bp, at most 1 % ambiguous, 3 datagrams per subsequence, 20 per flow, 32 detailed flows) are judgement calls. They are module constants, printed at the start of the section as experimental (D9) and documented in the README, to be revised after the author's first real runs.
+
+- *Alternative: rank models by losses or by a likelihood score.* Discarded: it would pick an explanation where the data do not decide.
+
+### D9. Output: compact by default, full with `--detail` — Decision
+
+**Line format.** Every line is `label: value`.
+- The label uses only `[a-z0-9_/ ]`.
+- The value is one of: digits; one code of the closed vocabulary; or one or more `name=digits` fields separated by spaces, with names in `[a-z_]`.
+- Tests check every line against that grammar and the vocabulary.
+
+**Start of the section**, always printed:
+- `netflow/5 sequence criteria: experimental`;
+- one `netflow/5 sequence criterion <name>: <number>` line per D8 constant, and `max_detailed_flows`.
+
+**Per file**, always printed: `netflow/5 sequence file F totals:` with fields over all its flows, detailed or not:
+- `flows`, `flows_detailed`, `flows_not_detailed`, `untracked_datagrams`;
+- `datagrams`, `records`, `apparently_lost_records_current_rule`;
+- `duplicates`, `late`, `restarts`, `restarts_ambiguous`.
+
+**Per detailed flow, compact (default):**
+- `... flow K counts: datagrams=… records=… apparently_lost_records_current_rule=…`
+- `... flow K gaps: first=… zero=… ahead_1_30=… ahead_31_1000=… ahead_1001_1000000=… ahead_over_1000000=… behind_1_30=… behind_31_10000=… behind_over_10000=…`
+- `... flow K anomalies: duplicates=… sequence_reused=… late=… uptime_back=… uptime_back_over_60s=… restarts=… restarts_ambiguous=… sequence_wrap=… uptime_wrap=…`
+- one line per model, for example:
+  - `... flow K model per_record none: subsequences=1 apparently_lost_records=0 coverage_bp=10000 fits=1`
+  - `... flow K model per_datagram none: subsequences=1 apparently_lost_datagrams=0 coverage_bp=10000 fits=1`
+  - the chains lines are labelled `model per_record chains heuristic` and `model per_datagram chains heuristic`;
+- `... flow K conclusion: <code>`, `... flow K evidence: conclusive|insufficient` and `... flow K loss_cause: <code>`, plus `... flow K conclusion unit: per_record|per_datagram` when the conclusion names an interleaving.
+
+**With `--detail`**, also, per flow:
+- the current rule's `out_of_order` and `restarts`;
+- per model, `resets`, `ambiguous` and `fragments` (chains);
+- per subsequence, up to 8, in order of first appearance, with the rest added up as `other`: `datagrams`, `records`, the losses in the model's unit and `loss_bp`.
+
+Values that separate subsequences are never printed.
+
+**Flows not detailed** are counted in the file totals only.
+
+**What never appears:**
+- addresses, ports, engine values, sampling values;
+- digests;
+- file names or paths;
+- absolute timestamps, payload bytes.
+
+- `--detail` is the only option accepted. Any other argument starting with `-` is a usage error, as today.
+- *Alternative: everything always.* Discarded (review): several hundred lines per flow are hard to read. The detail is there when the author needs it.
+
+### D10. Which flows are detailed — Decision
+
+At most 32 flows per file are detailed. The choice is deterministic, made at the end of the file:
+1. flows with any anomaly first: apparent loss by the current rule or any model, duplicates, reused sequences, late datagrams, `sys_uptime` decreases, wraps, restarts, ambiguous jumps, or a conclusion other than a lossless `single_sequence_per_record`;
+2. among them, more anomaly counts first;
+3. then by flow number.
+
+The detailed flows are printed in flow-number order. The totals include every flow. The flows not detailed appear only in `flows_not_detailed`, with no number, so nothing distinguishes them.
+
+### D11. Errors without content — Decision
+
+Every error message is fixed text:
+- usage: the usage line, without echoing any argument;
+- `file N: unsupported file: <fixed reason>`;
+- `file N: unreadable file` for a missing path or a read error;
+- `internal error`, with no traceback, for any other exception, exit code 3.
+
+N is the position on the command line. No message holds a path, a name, an `OSError` text, content or a digest.
+
+- A truncated capture is not an error. It is counted by the existing lines and the census exits with 0.
+- Tests use a file and a directory whose names contain a distinctive token, for each kind of error and for a truncated capture.
+- *Alternative: let Python print its traceback.* Discarded: a traceback can carry a path.
+
+### D12. Procedure and hypotheses — Hypothesis
+
+**NF3, restated.** The SRX's `flow_sequence` counts exported flows per engine. It restarts only with the export process, and one export process writes each (exporter, port, engine) key.
+- *Verify:* the author runs the diagnostic on a real capture.
+  - NF3 is supported when the flows conclude `single_sequence_per_record` with `conclusive` evidence.
+  - `single_sequence_per_datagram` refutes the per-flow count.
+  - An `interleaved_by_*` conclusion refutes the single writer.
+  - Anything `insufficient` leaves it open.
+
+**NF6 (new).** Several export processes of one device, for example one per processing unit, write datagrams with the same engine values to the same collector port, each with its own sequence.
+- *Verify:*
+  - an `interleaved_by_source_port` conclusion with `conclusive` evidence on a real capture makes it plausible;
+  - confirming it needs the exporter's configuration or documentation;
+  - `compatible_with_interleaving` from the chains is never enough.
+
+Both stay Pending in `docs/vendors/README.md`. No result of a real capture enters the repository; the author records only the conclusion.
+
+**The procedure** (`docs/architecture.md`):
+1. Capture with tcpdump to a classic pcap, filtered at capture time by the exporter, and note tcpdump's "dropped by kernel" count by hand.
+2. Run the census. The existing lines are compared with the receiver after a replay (NF3, first check). The sequence section gives the diagnostic, and `--detail` gives the subsequences.
+
+## Risks / Trade-offs
+
+- [The experimental thresholds may misclassify real traffic] → The output prints them as experimental and gives every model's numbers beside the conclusion. When explanations tie, evidence is `insufficient`.
+- [The chain heuristic can split one lossy sequence] → Chains are labelled heuristic, and their conclusion is never conclusive.
+- [A late datagram mistaken for a restart, or the opposite] → D7 resolves only with coherent following datagrams. Otherwise it is ambiguous and counts against the fit.
+- [Endpoint values held in memory by a tool that used to never extract them] → They become ordinals at once and are never formatted. A test scans output and errors for every address and port used. The replay tool does not request them.
+- [A conclusion code read as a fact about the device] → The README says that conclusions are about the capture and are hypotheses until checked against the device's configuration.
+- [Capture loss cannot be measured] → It is never concluded on its own. tcpdump's drop count is noted by hand.
+
+## Data model and security impact
+
+- **Data model:** none. No table, migration, setting or API changes.
+- **Security and confidentiality:**
+  - The tool stays offline (no socket) and standard-library only, and imports nothing from NetScanner.
+  - Its output is aggregate: numbers, closed codes and named numeric fields.
+  - Raw addresses and ports exist only in per-file memory, and digests only in per-flow memory.
+  - Error messages carry no content, name, path or digest.
+  - Tests use documentation addresses (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32) and the lab's synthetic exporter only.
+
+## Migration Plan
+
+None: a standalone script, with the existing output lines unchanged. Rollback is reverting the commits.
+
+## Open Questions
+
+- Whether 32 detailed flows and a lookahead of 3 datagrams suit real captures. Answer after the author's first real run, from `flows_not_detailed` and `restarts_ambiguous`.
