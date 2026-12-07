@@ -27,6 +27,15 @@ assigned NetFlow port and, for the probe stream sent to the sFlow port, by its
 source address; the port assignment resolves to ``srx-01``, the withheld
 datagrams show as lost flows, and the sFlow of ``lab-sw-01`` is still there.
 
+add-host-location (task 10.1): after the lab discovery, an IP search of a
+``lab-sw-01`` host gives a ``direct`` location on its access port; a host
+learned only on the uplink gives a ``probable`` location with reason
+``only_infrastructure_ports`` on ``ge-0/0/23``, which needs the
+``ifStackTable`` translation of ``ge-0/0/23.0``; ``lab-sw-02``'s hosts show
+``dot1qTpFdbTable`` as ``empty`` and ``dot1dTpFdbTable`` as ``ok``. At the end,
+none of the host MAC or IP addresses used appears, in any common form, in the
+logs of ``api``, ``collector``, ``web`` and ``db`` (PostgreSQL).
+
 Usage: python scripts/stack_test.py
 """
 
@@ -36,6 +45,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -72,7 +82,23 @@ LAB_DEVICES = {"10.99.0.13", "10.99.0.2", "10.99.0.3", "10.99.0.4"}
 # srx-01, lab-sw-02 and lab-sw-03 are in the inventory; the others are lab-ap-01,
 # lab-ph-01 and lab-cam-01.
 LAB_SW1 = "10.99.0.2"
+LAB_SW2 = "10.99.0.3"
 LAB_SW3 = "10.99.0.4"  # add-topology-view: confirmed link with lab-sw-01, four phones
+# add-host-location: an access port of lab-sw-01 and its uplink, where bridge port 24
+# points to the logical unit ge-0/0/23.0 and the stack translation gives ge-0/0/23.
+HOST_ACCESS_PORT = "ge-0/0/1"
+HOST_UPLINK = "ge-0/0/23"
+HOST_LOG_SERVICES = ("api", "collector", "web", "db")
+# PostgreSQL log settings of docker-compose.yml (add-host-location D10).
+DB_LOG_SETTINGS = {
+    "log_statement": "none",
+    "log_min_error_statement": "panic",
+    "log_error_verbosity": "terse",
+    "log_parameter_max_length": "0",
+    "log_parameter_max_length_on_error": "0",
+    "log_min_duration_statement": "-1",
+}
+DB_PROBE_MAC = "00:00:5e:00:53:fe"  # RFC 7042 documentation address
 LAB_SW1_NEIGHBOURS = 6
 LAB_LINKED = ("10.99.0.13", "10.99.0.3", "10.99.0.4")
 # lab-ph-01's chassis id has subtype networkAddress (fix-lldp-binary-identifiers).
@@ -536,9 +562,12 @@ def authenticated_lab_discovery(stack: Stack) -> None:
     device_ids = {d["management_address"]: d["id"] for d in devices["items"]}
     lab_neighbours(stack, device_ids)
     lab_topology(stack, device_ids)
+    used = lab_hosts(stack, device_ids)
     lab_polling(stack, device_ids)
     lab_traffic(stack, device_ids)
     lab_netflow(stack, device_ids)
+    used.append(db_log_probe(stack))
+    host_logs(stack, used)
 
     step("logout")
     old = stack.cookie
@@ -634,6 +663,159 @@ def lab_topology(stack: Stack, device_ids: dict[str, int]) -> None:
         f"one group of four phones on lab-sw-03: {summary['groups']}",
     )
     check(summary["isolated"] == [], "no lab device is isolated after the full run")
+
+
+def port_hosts(view: dict, port: str) -> list[dict]:
+    """The hosts listed on one port of GET /api/devices/{id}/hosts."""
+    for item in view.get("ports", []):
+        if item.get("name") == port:
+            return list(item.get("hosts", []))
+    return []
+
+
+def location_summary(item: dict) -> dict[str, object]:
+    """Kind, origin, reason and candidate ports (device id, port) of a host location."""
+    location = item.get("location") or {}
+    return {
+        "kind": location.get("kind"),
+        "origin": location.get("origin"),
+        "reason": location.get("reason"),
+        "ports": sorted(
+            (c.get("device_id"), c.get("port_name")) for c in location.get("candidates", [])
+        ),
+    }
+
+
+def table_outcomes(view: dict) -> dict[str, str | None]:
+    """Outcome of each forwarding table of GET /api/devices/{id}/hosts (None: never queried)."""
+    return {
+        name: (state or {}).get("outcome") for name, state in (view.get("tables") or {}).items()
+    }
+
+
+def address_patterns(values: list[str]) -> list[re.Pattern[str]]:
+    """Patterns for the host addresses used, in the forms a log could hold them.
+
+    A MAC address in colon, hyphen, dotted and bare form, in either case; an
+    IP address as a whole token, so 192.0.2.20 does not match 192.0.2.204.
+    """
+    patterns = []
+    for value in values:
+        digits = re.sub(r"[^0-9a-fA-F]", "", value)
+        if ":" in value and len(digits) == 12 and value.count(":") == 5:
+            pairs = [digits[i : i + 2] for i in range(0, 12, 2)]
+            quads = [digits[i : i + 4] for i in range(0, 12, 4)]
+            forms = (":".join(pairs), "-".join(pairs), ".".join(quads), digits)
+            patterns += [re.compile(re.escape(f), re.IGNORECASE) for f in forms]
+        else:
+            patterns.append(
+                re.compile(
+                    rf"(?<![0-9A-Fa-f:.]){re.escape(value)}(?![0-9A-Fa-f]|\.\d)", re.IGNORECASE
+                )
+            )
+    return patterns
+
+
+def leaked(text: str, values: list[str]) -> list[str]:
+    """The values of ``values`` found in ``text`` in any form of address_patterns."""
+    return [v for v in values if any(p.search(text) for p in address_patterns([v]))]
+
+
+def lab_hosts(stack: Stack, device_ids: dict[str, int]) -> list[str]:
+    """add-host-location 10.1: host locations through the web port; the addresses used."""
+    step("end hosts of the lab")
+    sw1, sw2 = device_ids[LAB_SW1], device_ids[LAB_SW2]
+    status, view = stack.api("GET", f"/api/devices/{sw1}/hosts")
+    check(status == 200, "hosts per port of lab-sw-01 read")
+    used: list[str] = []
+
+    access = [h for h in port_hosts(view, HOST_ACCESS_PORT) if h.get("addresses")]
+    check(bool(access), f"lab-sw-01 {HOST_ACCESS_PORT} lists a host with an IP address")
+    address = access[0]["addresses"][0]
+    used += [access[0]["mac"], address]
+    status, found = stack.api("POST", "/api/hosts/search", {"query": address})
+    items = found.get("items", [])
+    summary = location_summary(items[0]) if items else {}
+    check(
+        status == 200 and found.get("total") == 1
+        and summary == {"kind": "direct", "origin": "inferred", "reason": "single_access_port",
+                        "ports": [(sw1, HOST_ACCESS_PORT)]},
+        f"an IP search gives a direct location on {HOST_ACCESS_PORT}: {summary}",
+    )  # fmt: skip
+    observed = {a.get("origin") for a in items[0].get("addresses", [])} if items else set()
+    check(observed == {"observed"}, "its IP addresses are observed")
+
+    uplink = port_hosts(view, HOST_UPLINK)
+    check(bool(uplink), f"lab-sw-01 {HOST_UPLINK} lists hosts after the stack translation")
+    expected = {"kind": "probable", "origin": "inferred",
+                "reason": "only_infrastructure_ports", "ports": [(sw1, HOST_UPLINK)]}  # fmt: skip
+    only_uplink = None
+    for host in uplink:
+        status, found = stack.api("POST", "/api/hosts/search", {"query": host["mac"]})
+        items = found.get("items", [])
+        if status == 200 and items and location_summary(items[0]) == expected:
+            only_uplink = host
+            break
+    check(
+        only_uplink is not None,
+        f"a host learned only on the uplink is probable on {HOST_UPLINK},"
+        " reason only_infrastructure_ports",
+    )
+    used.append(only_uplink["mac"])  # type: ignore[index]
+    used += list(only_uplink.get("addresses", []))  # type: ignore[union-attr]
+    status, detail = stack.api("POST", "/api/hosts/detail", {"mac": only_uplink["mac"]})  # type: ignore[index]
+    ports = sorted({s.get("port") for s in detail.get("sightings", [])})
+    check(status == 200 and ports == [HOST_UPLINK], f"its detail sightings are on {ports}")
+
+    status, view2 = stack.api("GET", f"/api/devices/{sw2}/hosts")
+    outcomes = table_outcomes(view2)
+    check(
+        status == 200
+        and outcomes.get("Q-BRIDGE-MIB::dot1qTpFdbTable") == "empty"
+        and outcomes.get("BRIDGE-MIB::dot1dTpFdbTable") == "ok",
+        f"lab-sw-02: dot1qTpFdbTable empty and dot1dTpFdbTable ok ({outcomes})",
+    )
+    check(stack.api("POST", "/api/hosts/search", {"query": "lab-sw-01"})[0] == 422,
+          "a search that is not an address answers 422")  # fmt: skip
+    print(f"    host checks used {len(used)} host addresses", flush=True)
+    return used
+
+
+def db_log_probe(stack: Stack) -> str:
+    """The PostgreSQL log settings, and a unique violation on a documentation MAC
+    address whose DETAIL (the key value) and statement must not be logged."""
+    step("PostgreSQL logs no statement, parameter or key value")
+    names = ", ".join(f"current_setting('{name}')" for name in DB_LOG_SETTINGS)
+    values = stack.psql(f"SELECT concat_ws('|', {names})").split("|")
+    settings = dict(zip(DB_LOG_SETTINGS, values, strict=False))
+    check(settings == DB_LOG_SETTINGS, f"PostgreSQL log settings {settings}")
+    insert = f"INSERT INTO stack_probe VALUES ('{DB_PROBE_MAC}')"  # noqa: S608 - constant
+    out = stack.compose(
+        "exec", "-T", "db", "psql", "-U", DB_USER, "-d", DB_NAME,
+        "-c", "CREATE TEMP TABLE stack_probe (mac macaddr PRIMARY KEY)",
+        "-c", insert, "-c", insert,
+        check=False, capture=True,
+    )  # fmt: skip
+    check(out.split() == ["CREATE", "TABLE", "INSERT", "0", "1"], "the second insert failed")
+    logs = stack.compose("logs", "--no-color", "db", capture=True)
+    check(
+        "stack_probe_pkey" in logs,
+        "PostgreSQL logged the unique violation (primary message only)",
+    )
+    check(not leaked(logs, [DB_PROBE_MAC]), "the key value is not in the PostgreSQL log")
+    return DB_PROBE_MAC
+
+
+def host_logs(stack: Stack, used: list[str]) -> None:
+    """add-host-location 10.1: no host address used reaches the service logs."""
+    step("no host address in the logs of api, collector, web and db")
+    logs = stack.compose("logs", "--no-color", *HOST_LOG_SERVICES, capture=True)
+    check(bool(logs.strip()), f"logs of {', '.join(HOST_LOG_SERVICES)} read")
+    found = leaked(logs, used)
+    check(
+        not found,
+        f"none of the {len(used)} host addresses used is in the logs ({len(found)} found)",
+    )
 
 
 def lab_polling(stack: Stack, device_ids: dict[str, int]) -> None:

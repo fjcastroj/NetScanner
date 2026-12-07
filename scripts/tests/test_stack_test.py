@@ -187,3 +187,86 @@ def test_netflow_summary() -> None:
     }
     empty = stack_test.netflow_summary({}, {}, 4, 40000)
     assert empty["intervals"] == 0 and empty["assignment"] == (None, None)
+
+
+# --- add-host-location 10.1 (documentation addresses only) --------------------------
+
+DOC_MAC = "00:00:5e:00:53:a1"
+DOC_IP = "192.0.2.20"
+DOC_IP6 = "2001:db8::53a1"
+
+
+def test_port_hosts_reads_one_port() -> None:
+    view = {
+        "ports": [
+            {"name": "ge-0/0/1", "hosts": [{"mac": DOC_MAC}]},
+            {"name": "ge-0/0/23", "hosts": []},
+        ]
+    }
+    assert stack_test.port_hosts(view, "ge-0/0/1") == [{"mac": DOC_MAC}]
+    assert stack_test.port_hosts(view, "ge-0/0/23") == []
+    assert stack_test.port_hosts(view, "ge-0/0/9") == []
+    assert stack_test.port_hosts({}, "ge-0/0/1") == []
+
+
+def test_location_summary() -> None:
+    item = {
+        "location": {
+            "kind": "probable",
+            "origin": "inferred",
+            "reason": "only_infrastructure_ports",
+            "candidates": [
+                {"device_id": 2, "port_name": "ge-0/0/23"},
+                {"device_id": 1, "port_name": "port1"},
+            ],
+        }
+    }
+    assert stack_test.location_summary(item) == {
+        "kind": "probable",
+        "origin": "inferred",
+        "reason": "only_infrastructure_ports",
+        "ports": [(1, "port1"), (2, "ge-0/0/23")],
+    }
+    assert stack_test.location_summary({}) == {
+        "kind": None, "origin": None, "reason": None, "ports": []
+    }  # fmt: skip
+
+
+def test_table_outcomes() -> None:
+    view = {
+        "tables": {
+            "Q-BRIDGE-MIB::dot1qTpFdbTable": {"outcome": "empty"},
+            "BRIDGE-MIB::dot1dTpFdbTable": {"outcome": "ok"},
+            "Q-BRIDGE-MIB::dot1qVlanCurrentTable": None,
+        }
+    }
+    assert stack_test.table_outcomes(view) == {
+        "Q-BRIDGE-MIB::dot1qTpFdbTable": "empty",
+        "BRIDGE-MIB::dot1dTpFdbTable": "ok",
+        "Q-BRIDGE-MIB::dot1qVlanCurrentTable": None,
+    }
+    assert stack_test.table_outcomes({}) == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"request for {DOC_MAC} failed",
+        "entry 00:00:5E:00:53:A1 stored",
+        "entry 00-00-5e-00-53-a1",
+        "dotted 0000.5E00.53a1 form",
+        "bare 00005e0053a1",
+    ],
+)
+def test_leaked_finds_every_mac_form(text: str) -> None:
+    assert stack_test.leaked(text, [DOC_MAC]) == [DOC_MAC]
+
+
+def test_leaked_matches_ip_addresses_as_whole_tokens() -> None:
+    values = [DOC_IP, DOC_IP6]
+    assert stack_test.leaked(f"from {DOC_IP}:161", values) == [DOC_IP]
+    assert stack_test.leaked(f"peer {DOC_IP6.upper()} closed", values) == [DOC_IP6]
+    assert stack_test.leaked("host 192.0.2.204 and 192.0.2.2 and 10.192.0.2.20", values) == []
+    assert stack_test.leaked("prefix 192.0.2.20.5", values) == []
+    assert stack_test.leaked("2001:db8::53a10 is another one", values) == []
+    assert stack_test.leaked("POST /api/hosts/search HTTP/1.1 200", values) == []
