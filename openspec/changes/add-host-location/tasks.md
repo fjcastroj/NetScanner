@@ -149,14 +149,14 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 8. API and personal data
 
-- [ ] 8.1 Add `api/routes/hosts.py` with `POST /api/hosts/search`, `POST /api/hosts/detail` and `GET /api/devices/{id}/hosts` (design D11), with the query parser for IP and MAC address forms. Add tests:
+- [x] 8.1 Add `api/routes/hosts.py` with `POST /api/hosts/search`, `POST /api/hosts/detail` and `GET /api/devices/{id}/hosts` (design D11), with the query parser for IP and MAC address forms. Add tests:
   - every scenario of the inventory-api delta;
   - session required on every route;
   - cross-site check on the `POST` routes;
   - `no-store`;
   - paging
-- [ ] 8.2 Make 422 answers on these routes name the field and code without the value, and add the log test of design D10: a lab discovery and every host route, with logs captured at DEBUG, then a scan for the lab host addresses used, which finds none
-- [ ] 8.3 **Review stop.** Backend suite on Linux green; report
+- [x] 8.2 Make 422 answers on these routes name the field and code without the value, and add the log test of design D10: a lab discovery and every host route, with logs captured at DEBUG, then a scan for the lab host addresses used, which finds none
+- [x] 8.3 **Review stop.** Backend suite on Linux green; report
 
 ## 9. Web interface
 

@@ -23,16 +23,24 @@ The API SHALL provide `POST /api/hosts/search`, with an optional exact IP or MAC
 - **WHEN** the search query is neither an IP address nor a MAC address
 - **THEN** the answer is 422 with code `invalid_query` and does not contain the query
 
+#### Scenario: Internal error
+- **WHEN** a host route fails with a database error whose message, parameters and detail hold an end host's MAC and IP addresses
+- **THEN** the answer is a generic 500, the log holds only the error type, its category and the route, and the next valid request works
+
 #### Scenario: Without a session
 - **WHEN** a client without a session posts to `/api/hosts/search`
 - **THEN** the answer is 401 and no host data is returned
 
 ### Requirement: RF-22 Hosts of a device
-The API SHALL provide `GET /api/devices/{id}/hosts`, returning each port of the device where hosts are seen, after the `ifStackTable` translation, with its role, method and evidence, the number of hosts on it and its hosts (MAC address, location kind and IP addresses), together with the device's latest forwarding-table attempt (status, detail and run) and the latest query on that device of `dot1dBasePortTable`, `ifStackTable`, `dot1qTpFdbTable`, `dot1dTpFdbTable` and `dot1qVlanCurrentTable`: its outcome, indicator, time and run, or that it was never queried.
+The API SHALL provide `GET /api/devices/{id}/hosts`, returning each port of the device with a present forwarding entry, after the `ifStackTable` translation, including a port that only sees managed MAC addresses, with its role, method and evidence, its number of present entries, the number of end hosts on it (0 when none) and its hosts (MAC address, location kind and IP addresses), together with the device's latest forwarding-table attempt (status, detail and run) and the latest query on that device of `dot1dBasePortTable`, `ifStackTable`, `dot1qTpFdbTable`, `dot1dTpFdbTable` and `dot1qVlanCurrentTable`: its outcome, indicator, time and run, or that it was never queried.
 
 #### Scenario: Access switch in the lab
 - **WHEN** the hosts of `lab-sw-01` are read after the lab run
-- **THEN** `ge-0/0/1` is returned as `access` with its host and a count of 1, `ge-0/0/23` (not `ge-0/0/23.0`) as `infrastructure`, and `ifStackTable` and `dot1qTpFdbTable` with outcome `ok`
+- **THEN** `ge-0/0/1` is returned as `access` with its two hosts (one in VLAN 10, one in VLAN 20) and a count of 2, `ge-0/0/23` (not `ge-0/0/23.0`) as `infrastructure`, and `ifStackTable` and `dot1qTpFdbTable` with outcome `ok`
+
+#### Scenario: Port that only sees managed devices
+- **WHEN** the hosts of a lab switch are read and one of its ports only learned MAC addresses of managed devices
+- **THEN** that port is returned with its role, method and evidence, its number of entries and a host count of 0
 
 #### Scenario: Switch without Q-BRIDGE-MIB
 - **WHEN** the hosts of `lab-sw-02` are read

@@ -420,8 +420,13 @@ Alternatives:
   - a validation error names the field, never the value.
 - **URLs.** Searches and host details are `POST` requests with the query or the MAC address in the body. nginx and uvicorn access logs record the request line, so with `POST` they never record an identifier. The device hosts endpoint uses the device id.
   - The web page keeps the search in component state, not in the URL, so it does not stay in the browser history either.
-- **Validation errors.** A 422 answer names the field and the error code without the submitted value. The default FastAPI answer echoes the input.
-- **Tests.** A test runs a lab discovery and the host endpoints, then scans the captured logs for the lab host addresses and finds none. The stack test does the same on the Compose logs of `api`, `collector` and `web`.
+- **Validation errors.** A 422 answer names the field and the error code without the submitted value. The default FastAPI answer echoes the input. The host routes read their body themselves (group 8 review) and answer `{"detail": [{"field", "reason"}]}` with a code: `invalid_query`, `invalid_mac`, `required`, `invalid_limit`, `invalid_offset`, `invalid_json`, `invalid_body` or `unknown_field`. An unexpected field is not named (its field is `request`), because its name could itself be an address.
+- **Internal errors** (group 8 review). An error is logged with its type, its category and the route only, never the exception's text, the database driver's message (PostgreSQL's `DETAIL` holds key values) or a traceback:
+  - a database that cannot be reached answers 503 with its category, as before; a statement the database refused (category `database error`) answers a generic 500;
+  - any other exception is contained in a middleware and answers a generic 500, so Starlette does not raise it again and uvicorn does not log its traceback. This applies to every route, not only the host routes, so a traceback no longer reaches the log for any route;
+  - the single engine of the backend (API, collector, flow receiver, administration commands and migrations) has `hide_parameters=True` and no `echo`, and the `sqlalchemy`, `sqlalchemy.engine` and `sqlalchemy.pool` loggers stay at WARNING whatever `NETSCANNER_LOG_LEVEL` is, so no statement, parameter or row is logged, even at DEBUG;
+  - uvicorn's access log records the request line, without a body; its error log receives no exception from the application.
+- **Tests.** A test runs a lab discovery and the host endpoints, then scans the captured logs for the lab host addresses and finds none. The stack test does the same on the Compose logs of `api`, `collector` and `web`. Others raise, in each host route, SQLAlchemy and driver exceptions whose message, parameters and `DETAIL` hold synthetic documentation addresses, at DEBUG, through the test client and through a real uvicorn server: the answer is a generic 500, no address appears in the logs in any form, and the next valid request works.
 
 Alternatives:
 - *`GET` with the query in the URL and an access-log format without query strings.* It leaves the MAC address in the detail path and depends on two log configurations. Discarded.
@@ -432,12 +437,15 @@ Alternatives:
 Every route requires a session. Responses are `no-store` (existing).
 
 - **`POST /api/hosts/search`.**
-  - Body: `{query?, limit, offset}`.
-  - `query` is an IPv4 or IPv6 address, or a MAC address in the colon, hyphen, dotted or bare form, matched exactly. No query lists every host, most recently seen first.
+  - Body: `{query?, limit, offset}`; `limit` 1 to 500, 100 by default.
+  - `query` is an IPv4 or IPv6 address (without a zone), or a MAC address in the colon, hyphen, dotted or bare form in either case, matched exactly. No query lists every host, most recently seen first (last seen time, then MAC address, descending), and so does a query; `total` counts every match.
   - Anything else answers 422 `invalid_query`.
   - Each item holds the MAC address, the current and past addresses, the VLANs, the location kind and its ports, the first and last observation, and stale flags.
 - **`POST /api/hosts/detail`.** Body: `{mac}`. It returns the location with method, reason, flags and evidence, the sightings with their port roles, the IP-MAC entries with their provenance, and the history. An unknown MAC address answers 404.
 - **`GET /api/devices/{id}/hosts`.** It returns each port with sightings, after the `ifStackTable` translation: its role, method and evidence, the number of hosts, and its hosts (MAC address, location kind, addresses). It also returns the latest query of `dot1dBasePortTable`, `ifStackTable`, `dot1qTpFdbTable`, `dot1dTpFdbTable` and `dot1qVlanCurrentTable` on that device, or "never queried", as the neighbour endpoint does for its tables.
+  - Every port with a present forwarding entry is listed (group 8 review), also a port that only sees managed MAC addresses, with its role, method and evidence, its number of present entries and its number of end hosts (0 there). The ports come from the same reading as the port roles (`read_device_ports`, on which `read_port_roles` is built). A port without a translated interface is listed per bridge port, and its evidence is anchored on its first entry.
+  - A host whose entry is present but unconfirmed (the latest walk did not answer) is listed with `confirmed` false and its last seen time.
+- **Measure for HL5** (group 8 review). Each search and each device view logs at INFO its duration, the number of hosts and ports it processed (every match, not only the page) and the page size, without any address. The search computes the whole inventory and pages it in memory; it is not optimised until the first real run has measured it.
 
 The location kind, origin and method are fields, never only text, so the interface can mark them.
 
@@ -543,7 +551,7 @@ None of these is taken as true; each goes to `docs/vendors/README.md` as Pending
 | HL2 | `dot1dBasePortIfIndex` gives the `ifIndex` of a logical unit (`ge-0/0/0.0`) or of the physical port, and in the first case `ifStackTable` names the physical port as its lower layer (D16) | Compare the mapped `ifIndex` with `ifName` in `ifXTable`, and the translated port with the LLDP local port; count each `stack_failure` reason |
 | HL3 | The filtering database id differs from the VLAN tag, and `dot1qVlanFdbId` maps each VLAN to a distinct filtering database (no shared VLAN learning) | Compare `dot1qVlanFdbId` with the VLAN configuration; count `fdb_id_shared` and `fdb_id_not_mapped` |
 | HL4 | FortiGate and SRX expose their ARP table through `ipNetToPhysicalTable` or `ipNetToMediaTable`, complete across VDOMs and routing instances, with entry types `dynamic` and `static` | Compare the walked entries with the device's ARP command output, per VDOM or routing instance; check the SNMP community or context needed per VDOM |
-| HL5 | Real forwarding tables stay well below 50 000 rows per switch and are walked within the datagram budget | Row counts and walk times of the first real run; `fdb_row_limits` empty |
+| HL5 | Real forwarding tables stay well below 50 000 rows per switch and are walked within the datagram budget | Row counts and walk times of the first real run; `fdb_row_limits` empty; the durations the host search and the device view log (D11) |
 | HL6 | Forwarding entries (ageing about 300 s) and ARP entries live long enough for a discovery run to find active hosts | Share of reference hosts found per run; repeat runs at different times |
 | HL8 | On Junos, LLDP neighbours of an aggregated link are reported on the member interfaces (`ge-0/0/x`), not on `ae0`, and `dot1dBasePortIfIndex` points to `ae0.0`, whose lower layer is `ae0` with `ifType` `ieee8023adLag` | On a switch with an aggregated uplink, compare `lldpRemTable` local ports with the `ifStackTable` members, and check that the uplink's role is `infrastructure` by a member signal |
 | HL7 | IP phones with a PC port advertise telephone together with bridge, and access points advertise WLAN access point, so the role rule classifies their ports as intended | Capabilities of the LLDP neighbours on access ports in the first real run |
