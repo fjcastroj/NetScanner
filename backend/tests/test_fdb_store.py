@@ -11,6 +11,7 @@ bridge port 24 is the logical unit 550 over 524, bridge port 25 the aggregate
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from typing import Any
 
@@ -215,6 +216,63 @@ async def test_only_learned_entries_are_stored(lab: Lab, engine: AsyncEngine) ->
     for n in (2, 3, 4, 5, 6, 7, 10, 11):
         assert mac(n) not in text
     assert "01:80:c2:00:00:0e" not in text
+
+
+def malformed_forms(raw: str) -> set[str]:
+    """Every rendering of a malformed address that a log line could carry."""
+    octets = raw.split(":")
+    digits = "".join(octets)
+    forms = {
+        raw,
+        raw.replace(":", "-"),
+        raw.replace(":", "."),
+        digits,
+        ".".join(digits[i : i + 4] for i in range(0, len(digits), 4)),
+        repr(raw),
+        repr(raw.encode()),
+    }
+    if all(len(o) == 2 and all(c in "0123456789abcdef" for c in o) for o in octets):
+        decimal = [int(o, 16) for o in octets]
+        forms |= {".".join(map(str, decimal)), str(tuple(decimal)), str(decimal)}
+        forms.add(bytes(decimal).hex(" "))
+        forms.add(repr(bytes(decimal)))
+    return forms | {f.upper() for f in forms}
+
+
+async def test_rejected_forwarding_row_is_counted_and_not_logged(
+    lab: Lab,
+    engine: AsyncEngine,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Scenario "Rejected forwarding row": counted without the raw value, nothing logged."""
+    malformed = [
+        "02:00:5e:c4:a7",  # five octets
+        "02:00:5e:c4:a7:1b:3d",  # seven octets
+        "02:00:5e:c4:zq:1b",  # not hexadecimal
+    ]
+    device = await switch(lab)
+    caplog.set_level(logging.DEBUG)
+    rows = [entry(1)] + [{**entry(20 + i), "mac_address": m} for i, m in enumerate(malformed)]
+    fdb, result = await walk(lab, device, rows)
+
+    assert (result.stored, result.rejected) == (1, len(malformed))
+    assert (await lab.one(snmp_queries, id=fdb))["rejected_count"] == len(malformed)
+    stored = await lab.rows(fdb_entries)
+    assert [str(r["mac_address"]) for r in stored] == [mac(1)]
+    text = await all_rows_text(engine)
+    during = list(caplog.records)
+    logged = caplog.text + "\n".join(str(r.args) for r in during)
+    logged += capsys.readouterr().err
+    for raw in malformed:
+        forms = malformed_forms(raw)
+        assert not {f for f in forms if f in text}, raw
+        assert not {f for f in forms if f in logged}, raw
+    # Nothing at all is logged while storing the walk, not even without the value.
+    assert [(r.name, r.levelname, r.getMessage()) for r in during] == []
+    # The capture was live at DEBUG, so the empty list above is not vacuous.
+    logging.getLogger("netscanner.store").debug("capture probe")
+    assert [r.getMessage() for r in caplog.records] == ["capture probe"]
 
 
 async def test_rows_cut_by_a_partial_walk_are_counted_not_rejected(lab: Lab) -> None:
