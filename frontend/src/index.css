@@ -635,3 +635,65 @@ table.neighbors tr.stale td {
 td.indent {
   padding-left: 1.5rem;
 }
+
+/* End hosts (add-host-location D11): the location kind is a mark of its own,
+   apart from the origin mark. */
+.badge-kind {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.badge-kind-direct {
+  color: var(--ok);
+}
+
+.badge-kind-probable {
+  color: var(--warn-text);
+}
+
+.badge-kind-not_located {
+  color: var(--muted);
+}
+
+ul.plain {
+  margin: 0.15rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.host-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+  margin-bottom: 0.75rem;
+}
+
+.host-search label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.host-search input {
+  min-width: 18rem;
+}
+
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--observed);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.host-detail h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.device-hosts td:first-child strong {
+  white-space: nowrap;
+}

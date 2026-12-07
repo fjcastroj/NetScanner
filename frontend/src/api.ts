@@ -538,3 +538,167 @@ export type TrafficStatus = {
   }[]
   lost_flows?: number
 }
+
+// --- End hosts (add-host-location D10, D11) -----------------------------------
+
+// The table and query of an observed value of a host: its IP-MAC entry, VLAN
+// or forwarding entry.
+export type HostSource = {
+  table: string
+  record_id: number
+  device_id: number
+  device: string | null
+  mib_object: string
+  query_id: number
+  first_seen_at: string
+  last_seen_at: string
+  present: boolean
+  stale: boolean
+  origin: Origin
+  method: string | null
+}
+
+export type HostAddress = { address: string; current: boolean; stale: boolean; origin: Origin; source: HostSource }
+
+export type HostVlan = { vlan_id: number; origin: Origin; source: HostSource }
+
+export type LocationKind = 'direct' | 'probable' | 'not_located'
+
+export type HostCandidate = {
+  device_id: number
+  device_name: string | null
+  port_interface_id: number | null
+  port_name: string | null
+  bridge_port: number
+  role: string
+  vlans: number[]
+  last_seen_at: string
+  entry_ids: number[]
+  unconfirmed: boolean
+  // The attempt status of the switch, for an unconfirmed candidate.
+  reason: string | null
+}
+
+export type HostEvidence = {
+  method?: string
+  method_version?: number
+  inputs?: EvidenceInput[]
+  truncated?: boolean
+  omitted?: Record<string, number>
+  omitted_by_reason?: Record<string, number>
+  [key: string]: unknown
+}
+
+export type HostLocation = {
+  kind: LocationKind
+  origin: Origin
+  method: string | null
+  reason: string
+  flags: string[]
+  candidates: HostCandidate[]
+  // Only in a host's detail:
+  unconfirmed_candidates?: HostCandidate[]
+  unconfirmed_devices?: number[]
+  age_seconds?: number | null
+  evidence?: HostEvidence | null
+}
+
+export type HostItem = {
+  mac: string
+  addresses: HostAddress[]
+  vlans: HostVlan[]
+  location: HostLocation
+  first_seen_at: string
+  last_seen_at: string
+  stale: boolean
+}
+
+export type RoleSignal = {
+  signal: string
+  interface_id: number
+  member: string | null
+  table: string
+  record_id: number
+  detail: Record<string, unknown>
+}
+
+export type PortRoleInfo = {
+  role: string
+  reason: string | null
+  origin: Origin
+  method: string
+  signals: RoleSignal[]
+  members: { interface_id: number | null; record_id: number; name: string | null }[]
+}
+
+export type HostSighting = {
+  entry_id: number
+  device_id: number
+  device: string | null
+  bridge_port: number
+  bridge_interface: string | null
+  port_interface_id: number | null
+  port: string | null
+  vlan_id: number | null
+  stack_failure: string | null
+  first_seen_at: string
+  last_seen_at: string
+  origin: Origin
+  confirmed: boolean
+  confirmed_run_id: number | null
+  attempt_status: string
+  attempt_detail: string | null
+  role: PortRoleInfo
+}
+
+export type HostHistoryEntry = {
+  table: string
+  record_id: number
+  device_id: number
+  device_name: string | null
+  first_seen_at: string
+  last_seen_at: string
+  present: boolean
+  stale: boolean
+  bridge_port: number | null
+  port_name: string | null
+  vlan_id: number | null
+  ip_address: string | null
+}
+
+export type HostDetail = HostItem & {
+  sightings: HostSighting[]
+  unconfirmed_sightings: HostSighting[]
+  ip_mac: HostAddress[]
+  history: HostHistoryEntry[]
+}
+
+export type PortHost = {
+  mac: string
+  kind: LocationKind
+  addresses: string[]
+  vlans: number[]
+  confirmed: boolean
+  last_seen_at: string
+}
+
+export type DeviceHostPort = {
+  interface_id: number | null
+  name: string | null
+  bridge_ports: number[]
+  role: string
+  role_reason: string | null
+  origin: Origin
+  method: string
+  evidence: HostEvidence
+  entry_count: number
+  host_count: number
+  hosts: PortHost[]
+}
+
+export type DeviceHosts = {
+  device_id: number
+  attempt: { run_id: number; status: string; query_id: number | null; detail: string | null } | null
+  tables: Record<string, NeighborTable | null>
+  ports: DeviceHostPort[]
+}

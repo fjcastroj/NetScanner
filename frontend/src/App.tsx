@@ -18,6 +18,7 @@ import { LANGUAGES, type Language } from './i18n'
 import { DevicePage } from './pages/DevicePage'
 import { DevicesPage } from './pages/DevicesPage'
 import { DiscoveryPage } from './pages/DiscoveryPage'
+import { HostsPage } from './pages/HostsPage'
 import { LoginPage } from './pages/LoginPage'
 import { MonitoringPage } from './pages/MonitoringPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -75,6 +76,7 @@ const PAGES = [
   ['/settings', 'nav.settings'],
   ['/discovery', 'nav.discovery'],
   ['/devices', 'nav.devices'],
+  ['/hosts', 'nav.hosts'],
   ['/monitoring', 'nav.monitoring'],
   ['/topology', 'nav.topology'],
   ['/traffic', 'nav.traffic'],
@@ -139,6 +141,7 @@ function AppRouteTable() {
         <Route path="discovery" element={<DiscoveryPage />} />
         <Route path="devices" element={<DevicesPage />} />
         <Route path="devices/:id" element={<DevicePage />} />
+        <Route path="hosts" element={<HostsPage />} />
         <Route path="monitoring" element={<MonitoringPage />} />
         <Route path="topology" element={<TopologyPage />} />
         <Route path="traffic" element={<TrafficPage />} />

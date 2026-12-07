@@ -10,7 +10,8 @@
 // Each interface has a monitoring switch (RF-07): its state comes from the
 // monitoring list, and a refusal at the ceiling turns it back off with the
 // maximum number of monitored interfaces. The neighbours section loads on
-// its own (add-device-neighbors D10).
+// its own (add-device-neighbors D10), and so does the hosts per port section
+// (add-host-location D11).
 import { useEffect, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
@@ -26,6 +27,7 @@ import {
   type Value,
 } from '../api'
 import { displayValue, Provenance } from '../Provenance'
+import { HostsSection } from './HostsSection'
 import { NeighborsSection } from './NeighborsSection'
 
 const DEVICE_GROUPS = ['system', 'chassis', 'vendor', 'model'] as const
@@ -213,6 +215,7 @@ export function DevicePage() {
         </table>
       </div>
       <NeighborsSection key={device.id} deviceId={String(device.id)} />
+      <HostsSection key={`hosts-${device.id}`} deviceId={String(device.id)} />
       <div className="card">
         <h3>{t('device.interfaces', { count: device.interfaces.length })}</h3>
         {monitoringError && (

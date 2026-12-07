@@ -8,6 +8,7 @@
     "settings": "Configuración",
     "discovery": "Descubrimiento",
     "devices": "Dispositivos",
+    "hosts": "Equipos finales",
     "monitoring": "Monitorización",
     "topology": "Topología",
     "traffic": "Tráfico"
@@ -125,6 +126,183 @@
     "range": "{{from}}–{{to}} de {{total}}",
     "previous": "Anterior",
     "next": "Siguiente"
+  },
+  "hosts": {
+    "title": "Equipos finales",
+    "intro": "Dónde se aprendió cada equipo final, según las tablas de reenvío de los conmutadores. La búsqueda es exacta y se queda en esta página: no se añade a la dirección.",
+    "search_label": "Dirección IP o MAC",
+    "search_placeholder": "192.0.2.10 o 00:00:5e:00:53:01",
+    "search": "Buscar",
+    "invalid_query": "Escriba una dirección IP completa (IPv4 como 192.0.2.10, o IPv6 como 2001:db8::10, sin zona) o una dirección MAC (00:00:5e:00:53:01, 00-00-5E-00-53-01, 0000.5e00.5301 o 00005e005301). No se admiten búsquedas parciales.",
+    "total_one": "{{count}} equipo conocido.",
+    "total_other": "{{count}} equipos conocidos.",
+    "found_one": "{{count}} equipo encontrado.",
+    "found_other": "{{count}} equipos encontrados.",
+    "range": "{{from}}–{{to}} de {{total}}",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "no_addresses": "sin dirección IP",
+    "not_current": "no vigente",
+    "bridge_port": "puerto de puente {{n}}",
+    "via_bridge": "puerto de puente {{n}} ({{name}})",
+    "vlans_list": "VLAN {{vlans}}",
+    "vlan_unknown": "desconocida",
+    "kind": {
+      "direct": "directa",
+      "probable": "probable",
+      "not_located": "no localizado"
+    },
+    "reason": {
+      "single_access_port": "Aprendido en un único puerto de acceso.",
+      "multiple_access_ports": "Aprendido en varios puertos de acceso; puede estar en cualquiera de ellos.",
+      "only_infrastructure_ports": "Visto solo en puertos hacia otros equipos de red: no se conoce el puerto de acceso.",
+      "port_unknown": "Aprendido en un puerto cuyo papel no se ha podido determinar.",
+      "unconfirmed_alternative": "Aprendido en un puerto de acceso, pero un conmutador que no respondió lo vio por última vez en otro.",
+      "no_confirmed_sighting": "Solo lo han visto conmutadores cuya última consulta no se completó.",
+      "no_current_sighting": "Conocido solo por las tablas IP-MAC (ARP): ningún conmutador tiene una entrada de reenvío vigente para él."
+    },
+    "method": {
+      "host-location-access-port": "el único puerto de acceso donde se aprendió",
+      "host-location-candidates": "cada puerto donde se aprendió es un candidato"
+    },
+    "method_text": "Método: {{method}}.",
+    "flag": {
+      "unconfirmed_devices": "Algunos conmutadores no completaron su última consulta, así que la ubicación puede estar incompleta:",
+      "mixed_runs": "Los avistamientos proceden de ejecuciones de descubrimiento distintas.",
+      "stack_unverified": "No se ha podido comprobar un puerto con la pila de interfaces.",
+      "stale": "La ubicación está obsoleta."
+    },
+    "role": {
+      "access": "acceso",
+      "infrastructure": "infraestructura",
+      "unknown": "desconocido"
+    },
+    "role_reason": {
+      "no_interface": "(el puerto de puente no tiene una interfaz conocida)",
+      "aggregate_members_unknown": "(no se conocen los miembros del agregado)"
+    },
+    "signals_title": "Señales ({{count}})",
+    "signal": {
+      "neighbour_managed": "el vecino {{protocol}} es el equipo gestionado {{device}}",
+      "neighbour_capability": "el vecino {{protocol}} anuncia {{capabilities}}",
+      "reported_by_managed": "el equipo gestionado {{device}} indica este puerto como su vecino",
+      "managed_mac": "aquí se aprende una dirección MAC del equipo gestionado {{device}}"
+    },
+    "on_member": "(en el miembro {{member}})",
+    "members": "Miembros del agregado: {{members}}",
+    "stack_failure": {
+      "text": "No se ha podido comprobar este puerto con la pila de interfaces: {{why}}.",
+      "stack_branch_ambiguous": "la pila tiene más de una capa inferior",
+      "stack_table_unavailable": "la tabla de pila de interfaces no estaba disponible",
+      "stack_incomplete": "la tabla de pila de interfaces se leyó solo en parte",
+      "lower_layer_unknown": "una capa inferior no es una interfaz conocida",
+      "stack_loop": "la pila tiene un bucle"
+    },
+    "attempt": {
+      "complete": "completa",
+      "partial": "el conmutador respondió solo en parte en su última consulta",
+      "no_response": "el conmutador no respondió en su última consulta",
+      "skipped": "el conmutador no se consultó en la última ejecución",
+      "error": "la última consulta del conmutador falló",
+      "not_available": "el conmutador no ofrece las tablas de reenvío",
+      "not_bridge": "el conmutador no actúa como puente"
+    },
+    "omitted": {
+      "evidence_limit_one": "{{count}} entrada más omitida por el límite de la evidencia",
+      "evidence_limit_other": "{{count}} entradas más omitidas por el límite de la evidencia",
+      "previous_run_one": "{{count}} entrada de una ejecución anterior omitida",
+      "previous_run_other": "{{count}} entradas de una ejecución anterior omitidas",
+      "retention_expired_one": "{{count}} entrada fuera de la retención omitida",
+      "retention_expired_other": "{{count}} entradas fuera de la retención omitidas"
+    },
+    "detail_title": "Equipo {{mac}}",
+    "close": "Cerrar",
+    "location": "Ubicación",
+    "location_age": "Visto por última vez en esta ubicación {{age}}.",
+    "unconfirmed_candidates": "Otros puertos donde lo vio por última vez un conmutador que no respondió:",
+    "sightings": "Avistamientos ({{count}})",
+    "no_sightings": "Ningún avistamiento confirmado.",
+    "unconfirmed_sightings": "Avistamientos sin confirmar ({{count}})",
+    "unconfirmed_hint": "Entradas conservadas de una consulta completa anterior de un conmutador cuya última consulta no se completó. No se usan como candidatos.",
+    "ip_mac": "Direcciones IP ({{count}})",
+    "history": "Historial ({{count}})",
+    "no_history": "Sin historial.",
+    "present": "presente",
+    "absent": "ya no está presente",
+    "table": {
+      "fdb_entries": "entrada de reenvío",
+      "ip_mac_entries": "entrada IP-MAC"
+    },
+    "col": {
+      "mac": "Dirección MAC",
+      "addresses": "Direcciones IP",
+      "vlans": "VLAN",
+      "location": "Ubicación",
+      "first_seen": "Visto por primera vez",
+      "last_seen": "Visto por última vez",
+      "switch": "Conmutador",
+      "port": "Puerto",
+      "vlan": "VLAN",
+      "entry": "Entrada",
+      "role": "Papel del puerto",
+      "why": "Por qué sin confirmar",
+      "address": "Dirección",
+      "source": "Origen",
+      "kind": "Tipo",
+      "where": "Puerto o dirección",
+      "state": "Estado"
+    }
+  },
+  "device_hosts": {
+    "title": "Equipos por puerto ({{ports}} puertos, {{hosts}} equipos)",
+    "load_error": "No se han podido cargar los equipos por puerto. El resto del detalle del dispositivo se sigue mostrando.",
+    "attempt": "Última consulta de las tablas de reenvío: ejecución {{run}}, {{status}}.",
+    "attempt_never": "Nunca se han consultado las tablas de reenvío de este dispositivo.",
+    "empty": {
+      "never": "Sin equipos: aún no se han consultado las tablas de reenvío.",
+      "not_available": "Las tablas de reenvío no están disponibles en este dispositivo.",
+      "no_response": "Sin equipos: las tablas de reenvío no respondieron en la última consulta.",
+      "partial": "No se listan equipos: las tablas de reenvío se leyeron solo en parte ({{cause}}). No es un conmutador sin equipos.",
+      "error": "No se listan equipos: la consulta de las tablas de reenvío falló ({{cause}}).",
+      "skipped": "No se listan equipos: las tablas de reenvío no se consultaron en la última ejecución porque se alcanzó un límite de carga ({{cause}}).",
+      "no_entries": "Las tablas de reenvío respondieron por completo sin entradas aprendidas."
+    },
+    "not_complete": {
+      "no_response": "Las tablas de reenvío no respondieron en la última consulta: los equipos mostrados proceden de una consulta completa anterior y están sin confirmar.",
+      "partial": "Las tablas de reenvío se leyeron solo en parte en la última consulta ({{cause}}): los equipos mostrados proceden de una consulta completa anterior y están sin confirmar.",
+      "error": "La última consulta de las tablas de reenvío falló ({{cause}}): los equipos mostrados proceden de una consulta completa anterior y están sin confirmar.",
+      "skipped": "Las tablas de reenvío no se consultaron en la última ejecución porque se alcanzó un límite de carga ({{cause}}): los equipos mostrados proceden de una consulta completa anterior y están sin confirmar."
+    },
+    "category": {
+      "row_limit": "límite de filas alcanzado",
+      "request_limit": "límite de peticiones alcanzado",
+      "non_increasing_oid": "el dispositivo devolvió filas desordenadas",
+      "timeout": "sin respuesta a tiempo",
+      "error_status": "el dispositivo respondió con un error",
+      "v3_report": "informe SNMPv3 del dispositivo",
+      "decode_error": "respuesta que no se pudo decodificar",
+      "transport_error": "error de red",
+      "exception": "error interno"
+    },
+    "limit": {
+      "max_devices": "máximo de dispositivos consultados",
+      "max_datagrams": "máximo de datagramas",
+      "max_candidates": "máximo de candidatos",
+      "fdb_max_rows": "máximo de filas de las tablas de reenvío"
+    },
+    "cause_unknown": "causa no registrada",
+    "stack_unverified": "No se han podido comprobar los puertos con la pila de interfaces: la tabla de pila de interfaces no estaba disponible.",
+    "no_q_bridge": "Este conmutador no ofrece Q-BRIDGE-MIB: no se conoce la VLAN de cada entrada.",
+    "bridge_ports": "puerto de puente {{ports}}",
+    "no_hosts_on_port": "sin equipos finales (solo equipos gestionados)",
+    "seen_through": "Equipos vistos a través de este puerto (no necesariamente conectados a él):",
+    "unconfirmed": "sin confirmar, visto por última vez {{time}}",
+    "tables": "Estado de las tablas de reenvío",
+    "col": {
+      "entries": "Entradas",
+      "hosts": "Equipos",
+      "host_list": "Equipos finales"
+    }
   },
   "device": {
     "groups": {

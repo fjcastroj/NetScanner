@@ -8,6 +8,7 @@
     "settings": "Settings",
     "discovery": "Discovery",
     "devices": "Devices",
+    "hosts": "End hosts",
     "monitoring": "Monitoring",
     "topology": "Topology",
     "traffic": "Traffic"
@@ -125,6 +126,183 @@
     "range": "{{from}}–{{to}} of {{total}}",
     "previous": "Previous",
     "next": "Next"
+  },
+  "hosts": {
+    "title": "End hosts",
+    "intro": "Where each end host was learned, from the forwarding tables of the switches. The search is exact and stays on this page: it is not added to the address.",
+    "search_label": "IP or MAC address",
+    "search_placeholder": "192.0.2.10 or 00:00:5e:00:53:01",
+    "search": "Search",
+    "invalid_query": "Enter one complete IP address (IPv4 such as 192.0.2.10, or IPv6 such as 2001:db8::10, without a zone) or one MAC address (00:00:5e:00:53:01, 00-00-5E-00-53-01, 0000.5e00.5301 or 00005e005301). Partial searches are not accepted.",
+    "total_one": "{{count}} host known.",
+    "total_other": "{{count}} hosts known.",
+    "found_one": "{{count}} host found.",
+    "found_other": "{{count}} hosts found.",
+    "range": "{{from}}–{{to}} of {{total}}",
+    "previous": "Previous",
+    "next": "Next",
+    "no_addresses": "no IP address",
+    "not_current": "not current",
+    "bridge_port": "bridge port {{n}}",
+    "via_bridge": "bridge port {{n}} ({{name}})",
+    "vlans_list": "VLAN {{vlans}}",
+    "vlan_unknown": "unknown",
+    "kind": {
+      "direct": "direct",
+      "probable": "probable",
+      "not_located": "not located"
+    },
+    "reason": {
+      "single_access_port": "Learned on a single access port.",
+      "multiple_access_ports": "Learned on several access ports; it may be on any of them.",
+      "only_infrastructure_ports": "Seen only on ports towards other network devices: the access port is not known.",
+      "port_unknown": "Learned on a port whose role could not be determined.",
+      "unconfirmed_alternative": "Learned on one access port, but a switch that did not answer had last seen it on another one.",
+      "no_confirmed_sighting": "Only seen by switches whose latest query did not complete.",
+      "no_current_sighting": "Known only from IP-MAC (ARP) tables: no switch has a current forwarding entry for it."
+    },
+    "method": {
+      "host-location-access-port": "the single access port where it was learned",
+      "host-location-candidates": "every port where it was learned is a candidate"
+    },
+    "method_text": "Method: {{method}}.",
+    "flag": {
+      "unconfirmed_devices": "Some switches did not complete their latest query, so the location may be incomplete:",
+      "mixed_runs": "The sightings come from different discovery runs.",
+      "stack_unverified": "A port could not be checked against the interface stack.",
+      "stale": "The location is stale."
+    },
+    "role": {
+      "access": "access",
+      "infrastructure": "infrastructure",
+      "unknown": "unknown"
+    },
+    "role_reason": {
+      "no_interface": "(the bridge port has no known interface)",
+      "aggregate_members_unknown": "(the members of the aggregate are not known)"
+    },
+    "signals_title": "Signals ({{count}})",
+    "signal": {
+      "neighbour_managed": "{{protocol}} neighbour is the managed device {{device}}",
+      "neighbour_capability": "{{protocol}} neighbour announces {{capabilities}}",
+      "reported_by_managed": "the managed device {{device}} reports this port as its neighbour",
+      "managed_mac": "a MAC address of the managed device {{device}} is learned here"
+    },
+    "on_member": "(on member {{member}})",
+    "members": "Aggregate members: {{members}}",
+    "stack_failure": {
+      "text": "This port could not be checked against the interface stack: {{why}}.",
+      "stack_branch_ambiguous": "the stack has more than one lower layer",
+      "stack_table_unavailable": "the interface stack table was not available",
+      "stack_incomplete": "the interface stack table was read only in part",
+      "lower_layer_unknown": "a lower layer is not a known interface",
+      "stack_loop": "the stack has a loop"
+    },
+    "attempt": {
+      "complete": "complete",
+      "partial": "the switch answered only in part in its latest query",
+      "no_response": "the switch did not answer in its latest query",
+      "skipped": "the switch was not queried in the latest run",
+      "error": "the latest query of the switch failed",
+      "not_available": "the switch does not offer the forwarding tables",
+      "not_bridge": "the switch does not act as a bridge"
+    },
+    "omitted": {
+      "evidence_limit_one": "{{count}} more input left out by the evidence limit",
+      "evidence_limit_other": "{{count}} more inputs left out by the evidence limit",
+      "previous_run_one": "{{count}} input of an earlier run left out",
+      "previous_run_other": "{{count}} inputs of an earlier run left out",
+      "retention_expired_one": "{{count}} input past the retention left out",
+      "retention_expired_other": "{{count}} inputs past the retention left out"
+    },
+    "detail_title": "Host {{mac}}",
+    "close": "Close",
+    "location": "Location",
+    "location_age": "Last seen at this location {{age}}.",
+    "unconfirmed_candidates": "Other ports where a switch that did not answer had last seen it:",
+    "sightings": "Sightings ({{count}})",
+    "no_sightings": "No confirmed sighting.",
+    "unconfirmed_sightings": "Unconfirmed sightings ({{count}})",
+    "unconfirmed_hint": "Entries kept from an earlier complete query of a switch whose latest query did not complete. They are not used as candidates.",
+    "ip_mac": "IP addresses ({{count}})",
+    "history": "History ({{count}})",
+    "no_history": "No history.",
+    "present": "present",
+    "absent": "no longer present",
+    "table": {
+      "fdb_entries": "forwarding entry",
+      "ip_mac_entries": "IP-MAC entry"
+    },
+    "col": {
+      "mac": "MAC address",
+      "addresses": "IP addresses",
+      "vlans": "VLANs",
+      "location": "Location",
+      "first_seen": "First seen",
+      "last_seen": "Last seen",
+      "switch": "Switch",
+      "port": "Port",
+      "vlan": "VLAN",
+      "entry": "Entry",
+      "role": "Port role",
+      "why": "Why unconfirmed",
+      "address": "Address",
+      "source": "Source",
+      "kind": "Kind",
+      "where": "Port or address",
+      "state": "State"
+    }
+  },
+  "device_hosts": {
+    "title": "Hosts per port ({{ports}} ports, {{hosts}} hosts)",
+    "load_error": "The hosts per port could not be loaded. The rest of the device detail is still shown.",
+    "attempt": "Latest forwarding-table query: run {{run}}, {{status}}.",
+    "attempt_never": "The forwarding tables of this device have never been queried.",
+    "empty": {
+      "never": "No hosts: the forwarding tables have not been queried yet.",
+      "not_available": "The forwarding tables are not available on this device.",
+      "no_response": "No hosts: the forwarding tables did not answer in the latest query.",
+      "partial": "No hosts listed: the forwarding tables were read only in part ({{cause}}). This is not a switch without hosts.",
+      "error": "No hosts listed: the query of the forwarding tables failed ({{cause}}).",
+      "skipped": "No hosts listed: the forwarding tables were not queried in the latest run because a load limit was reached ({{cause}}).",
+      "no_entries": "The forwarding tables answered in full with no learned entries."
+    },
+    "not_complete": {
+      "no_response": "The forwarding tables did not answer in the latest query: the hosts shown come from an earlier complete query and are unconfirmed.",
+      "partial": "The forwarding tables were read only in part in the latest query ({{cause}}): the hosts shown come from an earlier complete query and are unconfirmed.",
+      "error": "The latest query of the forwarding tables failed ({{cause}}): the hosts shown come from an earlier complete query and are unconfirmed.",
+      "skipped": "The forwarding tables were not queried in the latest run because a load limit was reached ({{cause}}): the hosts shown come from an earlier complete query and are unconfirmed."
+    },
+    "category": {
+      "row_limit": "row limit reached",
+      "request_limit": "request limit reached",
+      "non_increasing_oid": "the device returned rows out of order",
+      "timeout": "no answer in time",
+      "error_status": "the device answered with an error",
+      "v3_report": "SNMPv3 report from the device",
+      "decode_error": "answer that could not be decoded",
+      "transport_error": "network error",
+      "exception": "internal error"
+    },
+    "limit": {
+      "max_devices": "maximum devices queried",
+      "max_datagrams": "maximum datagrams",
+      "max_candidates": "maximum candidates",
+      "fdb_max_rows": "maximum forwarding-table rows"
+    },
+    "cause_unknown": "cause not recorded",
+    "stack_unverified": "The ports could not be checked against the interface stack: the interface stack table was not available.",
+    "no_q_bridge": "This switch does not offer Q-BRIDGE-MIB: the VLAN of each entry is not known.",
+    "bridge_ports": "bridge port {{ports}}",
+    "no_hosts_on_port": "no end hosts (only managed devices)",
+    "seen_through": "Hosts seen through this port (not necessarily connected to it):",
+    "unconfirmed": "unconfirmed, last seen {{time}}",
+    "tables": "State of the forwarding tables",
+    "col": {
+      "entries": "Entries",
+      "hosts": "Hosts",
+      "host_list": "End hosts"
+    }
   },
   "device": {
     "groups": {
