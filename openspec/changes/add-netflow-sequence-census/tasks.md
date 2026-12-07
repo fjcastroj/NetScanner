@@ -39,7 +39,8 @@
   - per subsequence (up to 8, the rest as `other`) datagrams, records, losses and `loss_bp`.
 
   Tests:
-  - the coverage of each transition class (late gives back without going below 0, duplicates and ambiguous datagrams add nothing);
+  - the coverage of each transition class (late fills recorded gaps; a datagram behind that is not inside a gap is an overlap; duplicates, overlaps, uncertain and ambiguous datagrams add nothing);
+  - more than 64 gaps: the oldest are forgotten and counted, a datagram behind inside a forgotten range is `uncertain` (not late, not overlap), and one outside every gap and the forgotten span is still an overlap;
   - two interleaved sequences by source port;
   - an exporter advancing per datagram, with and without a withheld datagram;
   - separation by sampling mode and by sampling interval;
@@ -59,7 +60,8 @@
   - only the chains fit;
   - a single sequence per record, with and without loss;
   - a single sequence per datagram;
-  - interleaved by source port, by sampling mode and by sampling interval.
+  - interleaved by source port, by sampling mode and by sampling interval;
+  - gap limit reached (uncertain transitions make the evidence insufficient).
 
   Also a test that the conclusion follows the fitting model when a model that does not fit has fewer losses
 - [ ] 4.2 Add the selection of detailed flows of design D10 and the file totals over all flows. Tests: 40 flows with the anomaly in the last one, totals over all 40, `flows_not_detailed`, identical output over two runs
@@ -94,6 +96,6 @@
 - [ ] 6.1 Update the documentation:
   - README census section: the diagnostic, `--detail`, the models and the coverage, the experimental criteria, the conclusion vocabulary, that chains are heuristic, and that conclusions are about the capture;
   - `docs/architecture.md`: the procedure with a real capture, including noting tcpdump's kernel drops by hand, and the discrepancy between the archived `add-netflow-v5-input` D14 text and the census code (documented, not corrected);
-  - `docs/vendors/README.md`: NF3 restated with how the diagnostic verifies it, and NF6 added, both Pending, with NF6 never confirmed by chains alone;
+  - `docs/vendors/README.md`: NF3 restated with how the diagnostic verifies it, with the corrected sign of the per-datagram case (gaps behind, not count − 1 lost), and NF6 added, both Pending, with NF6 never confirmed by chains alone;
   - CHANGELOG
 - [ ] 6.2 Run `scripts/tests` as in CI (Linux container, uid 1001, with git; it includes the agreement test with the receiver's `SequenceTracker`), the pre-commit hooks on every changed file and `openspec validate --all --strict`. Record the results

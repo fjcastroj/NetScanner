@@ -121,15 +121,16 @@ Each line SHALL give:
 
 **Coverage and transitions.**
 - Exact duplicates SHALL be excluded from every model.
-- Every other datagram SHALL be classified once as first, in sequence, ahead, late, restart, reset or ambiguous.
-- Late datagrams SHALL give back their step from the outstanding loss, never below zero.
-- Coverage SHALL be the received units divided by the received units plus the outstanding loss, with ambiguous datagrams adding nothing to either.
+- Every other datagram SHALL be classified once as first, in sequence, ahead, late, overlap, uncertain, restart, reset or ambiguous.
+- A datagram behind the expected sequence SHALL be late only when its whole range lies inside gaps recorded earlier, which it then fills. Otherwise it SHALL be an overlap, which counts against the fit.
+- At most 64 gap ranges SHALL be recorded per subsequence. Beyond that, the oldest ranges are forgotten (their units stay lost) and are covered by one forgotten span. A datagram behind that could have filled a forgotten range SHALL be counted apart as uncertain, never as a confirmed overlap.
+- Coverage SHALL be the received units divided by the received units plus the units still lost, with overlap, uncertain and ambiguous datagrams adding nothing to either.
 
 **Chains.** The reconstructed-chains lines SHALL be labelled as heuristic.
 
 **Never printed.** The census SHALL NOT print the values that separate the subsequences, and SHALL NOT choose or rank a model by its number of losses.
 
-**With `--detail`**, it SHALL also print, per model, the resets and ambiguous transitions, and per subsequence, up to 8, the datagrams, records, losses and loss rate.
+**With `--detail`**, it SHALL also print, per model, the resets, overlaps, uncertain and ambiguous transitions and the forgotten gaps, and per subsequence, up to 8, the datagrams, records, losses and loss rate.
 
 #### Scenario: Two interleaved sequences with the same key
 - **WHEN** two lossless sequences with the same exporter, port and engine values, sent from two UDP source ports, alternate in one file, with at least 20 datagrams each
@@ -141,11 +142,15 @@ Each line SHALL give:
 
 #### Scenario: Exporter that advances per datagram
 - **WHEN** an exporter sends 30 datagrams of several records each whose sequence grows by 1 per datagram
-- **THEN** the current rule counts apparently lost records, the per-datagram model without separation shows 0 apparently lost datagrams and no apparently lost records at all, and the conclusion is `single_sequence_per_datagram`
+- **THEN** the current rule counts every datagram after the first as out of order with a gap behind, the per-record model without separation counts them as overlaps and does not fit, the per-datagram model without separation shows 0 apparently lost datagrams and no apparently lost records at all, and the conclusion is `single_sequence_per_datagram`
 
 #### Scenario: Lost datagram counted in datagrams
 - **WHEN** one datagram is withheld from an exporter that advances per datagram
 - **THEN** the per-datagram model shows 1 apparently lost datagram and no line estimates its records
+
+#### Scenario: More than 64 gaps
+- **WHEN** a subsequence records 70 gaps, and later a datagram arrives behind the expected sequence inside the range of one of the 6 forgotten gaps
+- **THEN** the datagram is counted as uncertain, not as late or as an overlap, the forgotten gaps are counted, and the flow's conclusion is `gap_limit_reached` with evidence `insufficient`
 
 #### Scenario: Compact and detailed output
 - **WHEN** the same capture is read without and with `--detail`
@@ -158,7 +163,8 @@ For each detailed flow, the census SHALL print one conclusion from a closed voca
 - the flow has fewer than 20 datagrams;
 - no model fits;
 - more than one distinct explanation fits equally;
-- only the reconstructed chains fit.
+- only the reconstructed chains fit;
+- the only fitting explanation has uncertain transitions or forgotten gaps.
 
 **Capture loss.** Loss in the capture itself SHALL be given only as part of `real_or_capture`, and only when a single conclusive explanation still has losses.
 

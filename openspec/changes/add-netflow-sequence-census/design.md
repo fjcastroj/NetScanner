@@ -94,7 +94,7 @@ The census replaces each value with an ordinal as soon as it reads it, in per-fi
 | gap distribution | d against the current rule's expected sequence, before its restart decision, in the ranges: first datagram, zero, ahead 1–30, 31–1000, 1001–1000000, over 1000000, behind 1–30, 31–10000, over 10000 |
 | `duplicates` | same sequence, same count and the same payload digest as a datagram within the last 1024 of the flow |
 | `sequence_reused` | same sequence as a datagram in that window, with another digest |
-| `late` | not a duplicate, and its last flow lies before the highest sequence already reached in the flow (modulo 2³², within half the space) |
+| `late` | not a duplicate, and its sequence is lower than the highest sequence already seen in the flow (modulo 2³², within half the space) |
 | `uptime_back` | `sys_uptime` lower than the previous datagram's, wraps excluded |
 | `uptime_back_over_60s` | the same, by more than the receiver's 60 s |
 | `uptime_wrap` | the raw value decreased, but the modular step forward is at most 1 hour |
@@ -129,21 +129,33 @@ That makes 10 models per flow.
 |---|---|---|
 | `first` | first datagram of the subsequence | expected := its sequence + step |
 | `in_sequence` | d = 0 | expected advances |
-| `ahead` | 0 < d ≤ 1 000 000 | outstanding loss += d; expected advances |
-| `late` | −10 000 ≤ d < 0, or resolved as late by D7 | outstanding loss −= its step, never below 0; expected unchanged |
+| `ahead` | 0 < d ≤ 1 000 000 | the gap [expected, sequence) is recorded as outstanding loss; expected advances |
+| `late` | −10 000 ≤ d < 0, or a joint backward jump resolved as late by D7, and in both cases its whole range [sequence, sequence + step) lies inside recorded gaps | that range is removed from the outstanding gaps; expected unchanged |
+| `overlap` | the same, but its range is not wholly inside recorded gaps: it repeats units already received, for example a sequence reused with other content, or the next datagram of an exporter that advances by less than its count | expected unchanged; no loss; counts as unexplained |
 | `restart` | a joint backward jump resolved as a restart by D7 | expected restarts from it; no loss |
 | `reset` | any other jump outside the ranges above | expected restarts from it; no loss; counts as unexplained |
-| `ambiguous` | a sequence reused with other content, or a joint backward jump that D7 cannot resolve | expected unchanged; no loss |
+| `uncertain` | a datagram behind the expected sequence whose range is not wholly inside recorded gaps but touches the forgotten span (below): it may fill a gap that was forgotten, or repeat received units | expected unchanged; no loss and nothing received; counted apart |
+| `ambiguous` | a joint backward jump that D7 cannot resolve | expected unchanged; no loss |
 
-Each datagram adds its step to `received`, except duplicates and `ambiguous` datagrams, which add nothing.
+- **Gaps and their limit.** The recorded gaps of a subsequence are kept as at most 64 ranges, so that the state per subsequence stays bounded.
+  - When a 65th gap is recorded, the oldest range is *forgotten*. Its units stay in the outstanding loss, because they were never received, but the range itself is no longer known.
+  - The subsequence keeps one *forgotten span*: from the start of the oldest forgotten range to the end of the newest one. It may also cover units that were received.
+  - A datagram behind the expected sequence whose range is inside recorded gaps is `late`, as before.
+  - If its range is not wholly inside recorded gaps but intersects the forgotten span, the census cannot tell a late fill from a repeat. It is `uncertain`, never a confirmed `overlap`, and it is counted apart (`uncertain`).
+  - Only a range that intersects neither recorded gaps wholly nor the forgotten span is an `overlap`.
+  - `gaps_forgotten` counts the forgotten ranges of each model (shown with `--detail`).
+- **Received units.** Each datagram adds its step to `received`, except duplicates, `overlap`, `uncertain` and `ambiguous` datagrams, which add nothing.
+- *Why gaps, not a counter.* With a plain counter, an exporter that advances per datagram (d = 1 − count < 0 at every datagram) would look like a run of late datagrams that give back nothing, and the per-record model would fit it with full coverage.
 
 **Coverage.** `coverage_bp = ⌊10 000 × received ÷ (received + outstanding loss)⌋`, summed over the model's subsequences, with outstanding loss as it stands at the end of the file. It is 10 000 when nothing is lost.
 
 **Fit.** A model *fits* when all of these hold:
 - `coverage_bp` ≥ 9500;
 - `reset` = 0;
-- `ambiguous` ≤ 1 % of the model's transitions (datagrams that are not `first`);
+- `overlap` + `uncertain` + `ambiguous` ≤ 1 % of the model's transitions (datagrams that are not `first`);
 - every subsequence has at least 3 datagrams.
+
+**Uncertain transitions in the conclusion.** An explanation whose model has any `uncertain` transition, or any forgotten gap, is never conclusive. D8 gives it evidence `insufficient` with the conclusion `gap_limit_reached`, because the uncertain datagrams could change its losses and its coverage.
 
 - The current rule is not a model: it keeps duplicates and the receiver's exact behaviour, so that the difference shows their effect.
 - *Alternative: coverage counted per transition (the share of `in_sequence`).* Discarded: one late datagram would count twice (a gap ahead, then behind) and reordering would look like loss.
@@ -190,6 +202,7 @@ The receiver's rule, copied for `current_rule`, keeps its own behaviour and coun
 | no model fits | `no_explanation_fits` | `insufficient` |
 | more than one distinct explanation fits, chains included | `several_explanations_fit` | `insufficient` |
 | only the chains model fits | `compatible_with_interleaving` | `insufficient` |
+| exactly one, but its model has `uncertain` transitions or forgotten gaps (D5) | `gap_limit_reached` | `insufficient` |
 | exactly one, `per_record` with no separation | `single_sequence_per_record` | `conclusive` |
 | exactly one, `per_datagram` with no separation | `single_sequence_per_datagram` | `conclusive` |
 | exactly one, an attribute separation | `interleaved_by_source_port`, `interleaved_by_sampling_mode` or `interleaved_by_sampling_interval`, with `conclusion unit` | `conclusive` |
@@ -203,7 +216,7 @@ When the explanation is the same, the simplest separation names it, in the order
 
 **Reported, not concluded.** Duplicates, late datagrams, wraps, restarts and ambiguous jumps are counts (D4, D7) and enter the conclusion only through the fit (D5).
 
-**Experimental criteria.** The constants (coverage 9500 bp, at most 1 % ambiguous, 3 datagrams per subsequence, 20 per flow, 32 detailed flows) are judgement calls. They are module constants, printed at the start of the section as experimental (D9) and documented in the README, to be revised after the author's first real runs.
+**Experimental criteria.** The constants (coverage 9500 bp, at most 1 % overlaps, uncertain and ambiguous transitions, 3 datagrams per subsequence, 20 per flow, 64 gap ranges per subsequence, 32 detailed flows) are judgement calls. They are module constants, printed at the start of the section as experimental (D9) and documented in the README, to be revised after the author's first real runs.
 
 - *Alternative: rank models by losses or by a likelihood score.* Discarded: it would pick an explanation where the data do not decide.
 
@@ -235,7 +248,7 @@ When the explanation is the same, the simplest separation names it, in the order
 
 **With `--detail`**, also, per flow:
 - the current rule's `out_of_order` and `restarts`;
-- per model, `resets`, `ambiguous` and `fragments` (chains);
+- per model, `resets`, `overlaps`, `uncertain`, `ambiguous`, `gaps_forgotten` and `fragments` (chains);
 - per subsequence, up to 8, in order of first appearance, with the rest added up as `other`: `datagrams`, `records`, the losses in the model's unit and `loss_bp`.
 
 Values that separate subsequences are never printed.
@@ -282,6 +295,7 @@ N is the position on the command line. No message holds a path, a name, an `OSEr
   - `single_sequence_per_datagram` refutes the per-flow count.
   - An `interleaved_by_*` conclusion refutes the single writer.
   - Anything `insufficient` leaves it open.
+  - **Correction to the current NF3 text.** `docs/vendors/README.md` says that "about count − 1 lost per datagram would mean datagram counting". With the receiver's rule that is not what happens. An exporter that advances by 1 per datagram is behind the expected sequence: d runs 1 − count, …, −1, because the expected value does not move on an out-of-order datagram, and it catches up every `count` datagrams. The receiver counts those datagrams as out of order and takes their flows back, so its lost flows go negative (the census prints them as 0), never towards count − 1. A test of the existing lines records it. The NF3 row is corrected to say so; the receiver is not changed.
 
 **NF6 (new).** Several export processes of one device, for example one per processing unit, write datagrams with the same engine values to the same collector port, each with its own sequence.
 - *Verify:*
@@ -295,6 +309,15 @@ Both stay Pending in `docs/vendors/README.md`. No result of a real capture enter
 1. Capture with tcpdump to a classic pcap, filtered at capture time by the exporter, and note tcpdump's "dropped by kernel" count by hand.
 2. Run the census. The existing lines are compared with the receiver after a replay (NF3, first check). The sequence section gives the diagnostic, and `--detail` gives the subsequences.
 
+### D13. Known issue of the receiver, out of scope — Pending analysis
+
+With an exporter that advances per datagram, the receiver's rule (`netflow/sequence.py`, `add-netflow-v5-input` D10) treats the gaps behind as out of order and returns `lost = −count` for each such datagram.
+- The reception adds it as `max(0, lost_flows + lost)` (`netflow/records.py`), and the database requires `lost_flows ≥ 0`. So the stored value is never negative.
+- The negative sum is clamped at 0 per reception, that is per interval. Real losses counted earlier in the same interval can therefore be cancelled, and an exporter that advances per datagram shows 0 lost flows instead of a sign of trouble.
+- The same give-back happens with any datagram behind the expected sequence that does not fill a gap, for example a duplicate.
+
+This change does not touch the receiver or any production component. The issue is recorded in `docs/vendors/README.md` beside NF3 as pending analysis. Whether and how to correct it depends on what the diagnostic finds on the real captures.
+
 ## Risks / Trade-offs
 
 - [The experimental thresholds may misclassify real traffic] → The output prints them as experimental and gives every model's numbers beside the conclusion. When explanations tie, evidence is `insufficient`.
@@ -303,6 +326,7 @@ Both stay Pending in `docs/vendors/README.md`. No result of a real capture enter
 - [Endpoint values held in memory by a tool that used to never extract them] → They become ordinals at once and are never formatted. A test scans output and errors for every address and port used. The replay tool does not request them.
 - [A conclusion code read as a fact about the device] → The README says that conclusions are about the capture and are hypotheses until checked against the device's configuration.
 - [Capture loss cannot be measured] → It is never concluded on its own. tcpdump's drop count is noted by hand.
+- [More than 64 gaps in a subsequence] → The forgotten span marks what can no longer be told apart. Datagrams that touch it are `uncertain` and make the conclusion `gap_limit_reached`, never a confirmed overlap or a conclusive result.
 
 ## Data model and security impact
 
