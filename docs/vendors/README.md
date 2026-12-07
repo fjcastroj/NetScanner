@@ -24,6 +24,8 @@ documentation addresses and fictitious names (`lab-sw-01`) in every example.
 | `SNMPv2-MIB::sysObjectID` | enterprise number and vendor registry |
 | `SNMPv2-MIB::sysDescr` | model and version fragments, if any |
 | `ENTITY-MIB::entPhysicalModelName` | observed model |
+| `BRIDGE-MIB::dot1dBasePortTable`, `IF-MIB::ifStackTable`, `Q-BRIDGE-MIB::dot1qTpFdbTable`, `BRIDGE-MIB::dot1dTpFdbTable`, `Q-BRIDGE-MIB::dot1qVlanCurrentTable` (`dot1qVlanFdbId`) | HL1 to HL3, HL5, HL8, HL9: forwarding entries, port and VLAN translation |
+| `IP-MIB::ipNetToPhysicalTable`, `IP-MIB::ipNetToMediaTable` | HL4, ARP tables per VDOM or routing instance |
 | sFlow v5 datagrams, as counts of `scripts/flow_census.py` and results of `netscanner.sflow.coherence` | S2, S4, sample and record types the agent sends |
 | NetFlow v5 datagrams, as counts of `scripts/flow_census.py` (sampling modes and intervals, lost flows), the receiver status after a replay or a live export, and `python -m netscanner.sflow.coherence --source netflow --counters snmp` with the same interfaces monitored by polling | NF1 to NF5 |
 
@@ -57,6 +59,15 @@ listed; every other model stays pending until it is captured.
 | NF3 | `flow_sequence` counts exported flows per engine and restarts only with the exporting process | Lost flows counted by the census on the capture equal those of the receiver after a clean loopback replay; about count − 1 lost per datagram would mean datagram counting | Pending (`add-netflow-v5-input` D10) |
 | NF4 | Flows respect the configured active and inactive timeouts, and `first` and `last` agree with `sys_uptime` | `flow_time_invalid` and `flow_span_exceeded` near 0 and a stable clock offset in the receiver status | Pending (`add-netflow-v5-input` D10) |
 | NF5 | On the evaluation host the exporter's datagrams reach the assigned port with a rewritten source, so port assignment is the usable method | The receiver status: datagrams on the assigned port attributed with `netflow-port-assignment`, no `unknown_exporter` on it | Pending; behind Docker Desktop the source is rewritten (`add-sflow-analysis` D3) |
+| HL1 | Juniper EX (ELS) and SRX in switching mode implement `dot1qTpFdbTable` with learned entries as status `learned` (3); `dot1dTpFdbTable` is empty or limited to one VLAN | Walk both tables on each model; compare with `show ethernet-switching table`; count entries per status | Pending (`add-host-location`) |
+| HL2 | `dot1dBasePortIfIndex` gives the `ifIndex` of a logical unit or of the physical port, and for a logical unit `ifStackTable` names the physical port as its lower layer | Compare the mapped `ifIndex` with `ifName`, and the translated port with the LLDP local port; count each `stack_failure` reason | Pending (`add-host-location`) |
+| HL3 | The filtering database id differs from the VLAN tag, and `dot1qVlanFdbId` maps each VLAN to a distinct filtering database | Compare `dot1qVlanFdbId` with the VLAN configuration; count `fdb_id_shared` and `fdb_id_not_mapped` | Pending (`add-host-location`) |
+| HL4 | FortiGate and SRX expose their ARP table through `ipNetToPhysicalTable` or `ipNetToMediaTable`, complete across VDOMs and routing instances | Compare the walked entries with the ARP command output per VDOM or routing instance | Pending (`add-host-location`) |
+| HL5 | Real forwarding tables stay well below 50 000 rows per switch and are walked within the datagram budget | Row counts and walk times of the first real run; `fdb_row_limits` empty; the durations logged by the host search and the device view | Pending (`add-host-location`) |
+| HL6 | Forwarding and ARP entries live long enough for a discovery run to find active hosts | Share of reference hosts found per run, at different times | Pending (`add-host-location`) |
+| HL7 | IP phones with a PC port advertise telephone with bridge, and access points advertise WLAN access point | Capabilities of the LLDP neighbours on access ports in the first real run | Pending (`add-host-location`) |
+| HL8 | On Junos, LLDP neighbours of an aggregated link are reported on the member interfaces, not on `ae0`, and `dot1dBasePortIfIndex` points to `ae0.0` over `ae0` (`ieee8023adLag`) | On a switch with an aggregated uplink, compare `lldpRemTable` local ports with the `ifStackTable` members, and check that the uplink's role is `infrastructure` by a member signal; to check on the real switch | Pending (`add-host-location`) |
+| HL9 | Agents answer `noSuchObject` to a GET of a table they do not implement; some may answer `noSuchInstance`, as snmpsim does, so `not_available` is taken for `empty` | GET a column of an unimplemented table and record the exception value | Pending (`add-host-location`) |
 
 Verified models: [Juniper SRX1500, JUNOS 19.4R3.11](juniper-srx1500.md).
 

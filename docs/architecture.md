@@ -705,3 +705,153 @@ responses and coherence output, is compared on every test run.
 | NF3 | `flow_sequence` counts flows per engine | Lost flows of the census equal those of the receiver after a clean replay |
 | NF4 | Flows respect the timeouts and agree with `sys_uptime` | `flow_time_invalid` and `flow_span_exceeded` near 0, stable clock offset |
 | NF5 | On the evaluation host the source is rewritten, so port assignment is the usable method | Receiver status after a replay or live export |
+
+## Host location
+
+`add-host-location` (RF-12 to RF-17, RF-22, RF-29, RF-30) finds where
+end hosts are connected from the forwarding tables of the switches. The
+complete design is in `openspec/changes/add-host-location/design.md` (D1 to
+D17).
+
+### What discovery reads
+
+At the end of each device's collection, after the IP-MAC tables:
+
+1. `BRIDGE-MIB::dot1dBasePortTable`. Empty or not available: the device is
+   not a bridge (`not_bridge`) and nothing else is read. No answer or an
+   error are recorded as such, never as "not a bridge".
+2. `IF-MIB::ifStackTable` (`ifStackStatus` only), to translate logical units
+   to physical ports.
+3. `Q-BRIDGE-MIB::dot1qTpFdbTable`; if it is empty or not available,
+   `BRIDGE-MIB::dot1dTpFdbTable`.
+4. With Q-BRIDGE-MIB rows, `dot1qVlanFdbId` of
+   `Q-BRIDGE-MIB::dot1qVlanCurrentTable` (TimeFilter 0 only), to turn
+   filtering databases into VLANs.
+
+Each device gets one forwarding-table attempt per run (`complete`,
+`partial`, `no_response`, `skipped`, `error`, `not_available`, `not_bridge`).
+A forwarding entry is a sighting **confirmed** only when the latest attempt
+of its device is complete and read it; an entry kept from an earlier complete
+walk while the latest one did not complete is present but **unconfirmed**.
+Forwarding entries and their translations are observed data, with methods
+`fdb-bridge-port-ifindex`, `fdb-ifstack-lower-layer` and the VLAN mapping.
+
+### The `ifStackTable` translation
+
+A bridge port may point to a logical unit (`ge-0/0/23.0`). Following the
+single active lower layer of each interface gives the physical port
+(`ge-0/0/23`), so that roles and locations use the port where cables and
+LLDP are. An interface with several active lower layers is the port when its
+`ifType` is `ieee8023adLag` (an aggregate, whose members are stored); any
+other is an ambiguous branch. When the walk cannot be made the entry keeps
+the bridge-port interface and a `stack_failure`
+(`stack_table_unavailable`, `stack_incomplete`, `stack_branch_ambiguous`,
+`lower_layer_unknown`, `stack_loop`), and the location gets the flag
+`stack_unverified`.
+
+### Port roles (inferred, `host-port-role`)
+
+A port is `infrastructure` when it has at least one signal: an LLDP or CDP
+neighbour that is a managed device, or that advertises router, bridge, WLAN
+access point or repeater (not a phone with a PC port); a managed device that
+reports this port as its neighbour; or a learned MAC address of another
+managed device. On an aggregate, the signals of its members count too; with
+no signal and members not established, the role is `unknown`. A port without
+a known interface is `unknown`. Otherwise it is `access`.
+
+### Location rules (inferred)
+
+Only confirmed sightings classify a location:
+
+| Confirmed sightings | Kind | Reason |
+|---|---|---|
+| one access port and no `unknown` port | `direct` | `single_access_port` |
+| two or more access ports | `probable` | `multiple_access_ports` |
+| only infrastructure ports | `probable` | `only_infrastructure_ports` |
+| an `unknown` port and no single access port | `probable` | `port_unknown` |
+| would be direct, but an unconfirmed sighting is on an access or unknown port | `probable` | `unconfirmed_alternative` |
+| none, but unconfirmed sightings | `not_located` | `no_confirmed_sighting` |
+| none (for example, known only from ARP) | `not_located` | `no_current_sighting` |
+
+Flags: `unconfirmed_devices` (some switch did not complete its latest
+attempt), `mixed_runs`, `stack_unverified` and `stale`. Every location has
+its method and evidence (one snapshot per sighting, up to 64 inputs and
+16 KiB, with what was left out counted), so it can still be explained after
+the entries change. Nothing of this is stored: it is computed when reading,
+from one consistent snapshot of the database, without SNMP queries.
+
+### Load
+
+- The forwarding tables are the last walks of a device, so a datagram budget
+  that runs out skips them first, recorded as `skipped` or `partial` with
+  `request_limit`.
+- `NETSCANNER_FDB_MAX_ROWS` (50 000 by default) bounds each forwarding walk;
+  a walk cut there is `partial` with `row_limit`, its rows are stored, its
+  device appears in the run summary (`fdb_row_limits`), and its sightings are
+  unconfirmed.
+- The search and the device view compute the inventory in memory and log at
+  INFO their duration and the number of hosts and ports processed, without
+  any address (hypothesis HL5).
+
+### Personal data and retention
+
+What is stored about a host, what `NETSCANNER_HOST_RETENTION` deletes, the
+personal data it does not delete (LLDP or CDP neighbours that are end hosts,
+discovery candidates with `follow_ip_mac` enabled, traffic aggregates under
+`NETSCANNER_SFLOW_RETENTION`, login attempts and sessions), and why no
+address reaches logs or URLs are described in the README
+([Personal data of end hosts](../README.md#personal-data-of-end-hosts)) and in
+design D9 and D10.
+
+- **Service logs.** Host routes take the address in a `POST` body; 422
+  answers name the field and a code; internal errors are logged with their
+  type, category and route; every SQLAlchemy engine has
+  `hide_parameters=True` and its loggers stay at WARNING.
+- **PostgreSQL log.** The `db` service runs with `log_statement=none`,
+  `log_min_error_statement=panic` (the failing statement is not logged),
+  `log_error_verbosity=terse` (no DETAIL, where key values of a unique
+  violation appear, nor HINT, QUERY or CONTEXT),
+  `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0` and
+  `log_min_duration_statement=-1`. Changing them recreates the `db` container
+  on the next `docker compose up`; the data volume is kept.
+- **Tested, not absolute.** Automated tests show that no host address
+  reaches the logs or URLs in the cases they cover (see "How it is tested");
+  they do not cover a reverse proxy or log collector of the operator,
+  backups, or the browser and operating system, and a PostgreSQL primary
+  message may quote an invalid input value. Vendor behaviour stays a set of
+  hypotheses (HL1 to HL9) until checked on real devices.
+
+### How it is tested
+
+- Lab cases (`lab/README.md`): access ports, two candidates, hosts only on
+  the uplink behind the logical unit `ge-0/0/23.0`, an aggregate `ae0` whose
+  role comes from its member's LLDP signal, a switch with BRIDGE-MIB only
+  (`lab-sw-02`) and one with empty forwarding tables (`lab-sw-03`).
+- Scripted-agent tests for what snmpsim cannot produce: `not_available`
+  tables, partial walks, row limits and stack failures.
+- API tests that scan the logs for host addresses, also with database errors
+  at DEBUG, and component tests of the page and the device section.
+- The stack test searches a direct and a probable host through the web port,
+  reads `lab-sw-02`'s table states, checks the PostgreSQL log settings and
+  forces a unique violation on a documentation MAC address, and scans the
+  logs of `api`, `collector`, `web` and `db` for the addresses used.
+
+### Known limitations
+
+- **Ports with many MAC addresses and no neighbour** (an unmanaged switch
+  under a desk) are `access`: there is no sound threshold without real data.
+  The device detail shows the number of hosts per port, so they can be seen.
+- **Clients behind an unmanaged access point** are probable with
+  `only_infrastructure_ports`: the access point's port is infrastructure.
+- **Locations are as of the latest discovery run.** Forwarding entries age
+  out in minutes on the switches, so a host idle at the time of the run is
+  not seen. Periodic collection of the forwarding tables is later work.
+- **The stack notice of the device view is per device**, from the state of
+  `ifStackTable`; the host detail shows it per sighting. A notice per port
+  is possible later work.
+- In the lab, snmpsim answers `noSuchInstance` for tables it does not hold,
+  so `not_available` appears as `empty` (HL9).
+
+### Hypotheses to verify on real devices
+
+HL1 to HL9 are listed, Pending, in [vendors/README.md](vendors/README.md).

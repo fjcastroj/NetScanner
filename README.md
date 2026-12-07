@@ -5,15 +5,16 @@ Bachelor's Degree in Computer Engineering at the Universidad Internacional de
 La Rioja (UNIR).
 
 NetScanner is a self-hosted web application for SNMP-based discovery,
-inventory, topology and basic monitoring of enterprise networks, plus traffic
-analysis with sFlow v5. It records where every piece of data came from (which
+inventory, topology, end-host location and basic monitoring of enterprise
+networks, plus traffic analysis with sFlow v5 and NetFlow v5. It records where every piece of data came from (which
 device, MIB table or protocol), when it was obtained and whether it was
 observed directly or inferred, so inferences are never presented as facts.
 Nothing is installed on the monitored devices.
 
-> **Status:** discovery and basic inventory, administrator authentication
-> and the monitoring of selected interfaces, tested against the simulated
-> lab. Topology and sFlow come in later changes (see `openspec/`).
+> **Status:** discovery and basic inventory, administrator authentication,
+> the monitoring of selected interfaces, neighbours and topology, traffic
+> analysis with sFlow and NetFlow v5, and the location of end hosts, tested
+> against the simulated lab (see `openspec/`).
 
 ## Components
 
@@ -22,7 +23,7 @@ Nothing is installed on the monitored devices.
 | `web`       | React interface (Spanish and English) served by nginx; proxies `/api` |
 | `api`       | FastAPI backend: settings, credential, runs, devices (`/api`)   |
 | `collector` | SNMP collector: runs pending discovery runs and the polling cycles of the monitored interfaces |
-| `sflow`     | sFlow v5 receiver: accepts datagrams of inventoried devices and stores interval aggregates |
+| `sflow`     | sFlow v5 and NetFlow v5 receiver: accepts datagrams of inventoried devices and stores interval aggregates |
 | `migrate`   | One-shot step that runs the database migrations                 |
 | `db`        | PostgreSQL                                                      |
 
@@ -298,6 +299,101 @@ library. The chart of the *Traffic* page is drawn with
 [uPlot](https://github.com/leeoniya/uPlot) 1.6.32 (MIT), loaded by that page
 only.
 
+## End hosts
+
+The *End hosts* page finds where an end host (a computer, a phone, a printer)
+is connected, from the forwarding tables (`dot1qTpFdbTable` or
+`dot1dTpFdbTable`) and the IP-MAC (ARP) tables read during discovery runs.
+Search one exact IP or MAC address, or list every host. Each location is
+**direct** (learned on a single access port), **probable** (several
+candidate ports, or only ports towards other network devices) or **not
+located** (known only from ARP tables, or seen only by switches whose latest
+query did not complete). A location is always marked *inferred*; the
+addresses and forwarding entries it comes from are *observed*. The detail
+shows the reason in words, the sightings with their port role and signals,
+the unconfirmed sightings apart and the history. The device detail lists the
+hosts seen on each port. Locations are as of the latest discovery run: there
+is no periodic collection of the forwarding tables yet. How locations,
+roles and the `ifStackTable` translation work, the load and the known
+limitations are in [docs/architecture.md](docs/architecture.md#host-location).
+
+| Setting | Default | What it sets |
+|---------|---------|--------------|
+| `NETSCANNER_FDB_MAX_ROWS` | `50000` | Rows read per forwarding table and device (100 to 1 000 000, not above `NETSCANNER_SNMP_MAX_ROWS`); a table cut there is partial and its hosts unconfirmed |
+| `NETSCANNER_HOST_RETENTION` | `P30D` | How long end-host data is kept after it was last seen, ISO 8601 (greater than `NETSCANNER_STALE_AFTER`, up to `P365D`) |
+
+The retention period of P30D is a default to be confirmed with the
+organisation. Compose gives both settings to `api` and `collector`.
+
+### Personal data of end hosts
+
+MAC and IP addresses of end hosts can identify people. NetScanner keeps only
+what locating them needs.
+
+- **What is stored about a host:** its MAC address; its IP addresses; the
+  VLAN, filtering database, bridge port, interface and port where it was
+  seen; and their provenance (source device, MIB table, queries, first and
+  last seen, presence). The evidence of an inference holds snapshots of those
+  same values and of the port signals, and the translation failures. Nothing
+  else: no name, no vendor, no traffic. Locations, roles and the host
+  inventory are computed when reading and not stored, except inside
+  evaluation snapshots.
+- **What `NETSCANNER_HOST_RETENTION` deletes** (once an hour in the
+  collector, and at the start of every discovery run), by the time since the
+  entry was last seen: forwarding entries, and IP-MAC entries of type
+  `dynamic`, `static` or `other`, whose MAC address is not one of a managed
+  device. In evaluation snapshots of runs started before the limit it
+  removes only the end-host parts (forwarding entries, host locations,
+  end-host IP-MAC entries and the discovery candidates taken from them); the
+  rest of the snapshot stays. With the job running, no end-host address in
+  those tables is kept more than the retention plus one hour after it was
+  last seen. Measure location accuracy within the retention, or set a longer
+  one for the evaluation. It never deletes IP-MAC entries of type `local`
+  (the devices' own addresses), entries holding a managed device's MAC
+  address, or devices, interfaces, runs and queries.
+- **Personal data that `NETSCANNER_HOST_RETENTION` does not delete.** Not
+  every personal datum follows it:
+  - end hosts that speak LLDP or CDP (an IP phone, a computer with an LLDP
+    agent) are kept as neighbours, with their chassis MAC address,
+    management addresses and name, like the rest of the inventory;
+  - with `follow_ip_mac` enabled, the addresses of IP-MAC entries that were
+    tried as discovery candidates stay in the run history
+    (`run_devices`, `snmp_queries`) without limit. `follow_ip_mac` is
+    disabled by default and must stay disabled during the evaluation;
+  - traffic top senders and receivers (`traffic_top_aggregates`) follow
+    `NETSCANNER_SFLOW_RETENTION` (7 days by default);
+  - the administrator's client address is kept one day in login attempts,
+    and in a session until it expires or is closed.
+- **Not in logs or URLs.** Searches and details are `POST` requests with the
+  address in the body, so access logs never record it; the services log no
+  host address, a validation error names the field and never the value, and
+  internal errors are logged with their type, category and route only. PostgreSQL is started
+  with `log_statement=none`, `log_min_error_statement=panic`,
+  `log_error_verbosity=terse`, `log_parameter_max_length=0`,
+  `log_parameter_max_length_on_error=0` and `log_min_duration_statement=-1`:
+  no statement or parameter is logged, and an error is logged without its
+  DETAIL, where PostgreSQL puts key values. The web page keeps the search in
+  its own state, not in the URL, the browser history or browser storage,
+  and the search box has autocomplete and spelling turned off.
+- **What is verified, and how far.**
+  - *Checked by automated tests, in the cases tested:* a lab discovery and
+    every host route, database and driver errors holding documentation
+    addresses at DEBUG, through the test client and a real uvicorn server,
+    leave no host address in the logs; the stack test finds none of the host
+    addresses it used in the logs of `api`, `collector`, `web` and `db`, and
+    a forced unique violation logs no key value; component tests find the
+    query and the detail in no URL, history state or browser storage (also
+    checked with a browser on the lab stack during the review).
+  - *Not an absolute guarantee:* paths that no test covers, a reverse proxy
+    or log collector configured by the operator, database backups, and the
+    browser, its extensions or the operating system, which may keep what is
+    typed or shown. A PostgreSQL error's primary message may still quote a
+    value in rare cases (an invalid input value, for example), which the
+    services never send for host data.
+  - *Hypotheses still to verify on real devices:* how vendors implement the
+    forwarding, stack and ARP tables (HL1 to HL9), listed as Pending in
+    [docs/vendors/README.md](docs/vendors/README.md).
+
 ## Security and exposure
 
 - **One local administrator.** Every route under `/api` needs a session
@@ -385,7 +481,11 @@ protection, discovers the lab until the run completes and the four lab
 devices are listed, and reads the six LLDP neighbours of `lab-sw-01`, of
 which `srx-01`, `lab-sw-02` and `lab-sw-03` are linked to the inventory, and
 the topology: four managed nodes, the confirmed link between `lab-sw-01` and
-`lab-sw-03`, and the group of four phones. It checks that `api` and `collector` get the same
+`lab-sw-03`, and the group of four phones. It checks the end hosts: an IP search of a
+`lab-sw-01` host gives a direct location on `ge-0/0/1`, a host learned only
+on the uplink is probable on `ge-0/0/23` after the `ifStackTable`
+translation, and `lab-sw-02`'s forwarding tables read `dot1qTpFdbTable` as
+empty and `dot1dTpFdbTable` as answered. It checks that `api` and `collector` get the same
 polling settings from Compose, monitors two interfaces of `lab-sw-01` and one
 of `lab-sw-02`, waits for two samples of each, and checks an observed rate
 above zero for `lab-sw-01` and an inferred, unreliable rate without
@@ -399,7 +499,10 @@ the synthetic NetFlow of `lab-netflow`: the NetFlow usage of `srx-01` with
 counted parts marked observed, its attribution by the assigned port and, for
 the probe stream on the sFlow port, by its source address, the assignment
 resolved to `srx-01`, the lost flows of the withheld datagrams, and the sFlow
-of `lab-sw-01` still there. Then it logs out and checks the routes answer 401
+of `lab-sw-01` still there. It then checks that none of the host addresses
+used appears in the logs of `api`, `collector`, `web` and `db`, that
+PostgreSQL runs with the log settings below, and that a forced unique
+violation leaves no key value in its log. Then it logs out and checks the routes answer 401
 again. It removes everything at the end:
 
 ```sh

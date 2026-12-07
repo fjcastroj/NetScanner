@@ -430,7 +430,8 @@ Alternatives:
   - any other exception is contained in a middleware and answers a generic 500, so Starlette does not raise it again and uvicorn does not log its traceback. This applies to every route, not only the host routes, so a traceback no longer reaches the log for any route;
   - the single engine of the backend (API, collector, flow receiver, administration commands and migrations) has `hide_parameters=True` and no `echo`, and the `sqlalchemy`, `sqlalchemy.engine` and `sqlalchemy.pool` loggers stay at WARNING whatever `NETSCANNER_LOG_LEVEL` is, so no statement, parameter or row is logged, even at DEBUG;
   - uvicorn's access log records the request line, without a body; its error log receives no exception from the application.
-- **Tests.** A test runs a lab discovery and the host endpoints, then scans the captured logs for the lab host addresses and finds none. The stack test does the same on the Compose logs of `api`, `collector` and `web`. Others raise, in each host route, SQLAlchemy and driver exceptions whose message, parameters and `DETAIL` hold synthetic documentation addresses, at DEBUG, through the test client and through a real uvicorn server: the answer is a generic 500, no address appears in the logs in any form, and the next valid request works.
+- **PostgreSQL log** (group 10 review). The `db` service runs with `log_statement=none`, `log_min_error_statement=panic`, `log_error_verbosity=terse`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0` and `log_min_duration_statement=-1`: no statement or parameter is logged, and an error is logged without its DETAIL (which holds the key values of a unique violation), HINT, QUERY or CONTEXT. The primary message stays, so failures remain visible. A deployed stack gets it on its next `docker compose up`, which recreates the `db` container and keeps its volume. The stack test checks the effective settings, forces a unique violation on a documentation MAC address, and scans the `db` log with the others.
+- **Tests.** A test runs a lab discovery and the host endpoints, then scans the captured logs for the lab host addresses and finds none. The stack test does the same on the Compose logs of `api`, `collector`, `web` and `db`. Others raise, in each host route, SQLAlchemy and driver exceptions whose message, parameters and `DETAIL` hold synthetic documentation addresses, at DEBUG, through the test client and through a real uvicorn server: the answer is a generic 500, no address appears in the logs in any form, and the next valid request works.
 
 Alternatives:
 - *`GET` with the query in the URL and an access-log format without query strings.* It leaves the MAC address in the detail path and depends on two log configurations. Discarded.
@@ -657,6 +658,11 @@ Group 9 review:
 21. Hosts on an `infrastructure` or `unknown` port are "seen through" it; hosts known only from ARP are "not located" with their reason; partial, failed and skipped forwarding-table queries are told apart from a complete answer without entries (D12).
 22. The search box turns off autocomplete, spelling and capitalisation, and the query and detail stay out of browser storage, history state and the URL, tested; documented as additional measures, not guarantees (D10).
 23. The stack notice of the device view stays per device, from the `ifStackTable` state, without a backend change; per sighting in the host detail; per port is later work (D12).
+
+Group 10 review:
+
+24. PostgreSQL logs no statement, parameter or DETAIL; the stack test scans the `db` log too and forces a unique violation (D10).
+25. The documentation separates what automated tests show, what is not an absolute guarantee, and the hypotheses to verify on real devices, and names the personal data that `NETSCANNER_HOST_RETENTION` does not delete (D9, D10).
 
 ## Open Questions
 

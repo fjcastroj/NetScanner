@@ -32,6 +32,34 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- End-host location (`add-host-location`, RF-12 to RF-17, RF-22, RF-29, RF-30):
+  - discovery reads `dot1dBasePortTable`, `ifStackTable`, `dot1qTpFdbTable`
+    (or `dot1dTpFdbTable`) and `dot1qVlanFdbId`, bounded by
+    `NETSCANNER_FDB_MAX_ROWS` (50000), with one forwarding-table attempt per
+    device and run, so complete, partial, skipped and unanswered walks stay
+    distinct;
+  - logical units are translated to physical ports through `ifStackTable`,
+    with aggregates and their members stored, and each failure recorded;
+  - port roles (`host-port-role`) and locations (`direct`, `probable`,
+    `not_located`), inferred and computed when reading, with reasons, flags
+    and evidence; only sightings confirmed by a complete attempt classify;
+  - `POST /api/hosts/search`, `POST /api/hosts/detail` and
+    `GET /api/devices/{id}/hosts`, with the address in the body and 422
+    answers that never echo it;
+  - the *End hosts* page and the *Hosts per port* section of the device
+    detail, in Spanish and English;
+  - `NETSCANNER_HOST_RETENTION` (P30D, to be confirmed with the
+    organisation) deletes end-host data and the end-host parts of
+    evaluation snapshots, hourly and at the start of every discovery run;
+    evaluation snapshots move to version 2 with host locations;
+  - no host address in logs, URLs or browser storage in the cases tested;
+    every engine hides statement parameters, internal errors are logged
+    without their text, and PostgreSQL logs no statement, parameter or
+    error DETAIL (`db` is recreated on the next `docker compose up`);
+  - lab: hosts on access ports, two candidates, hosts only on an uplink
+    behind a logical unit, an aggregate, a BRIDGE-MIB-only switch; the stack
+    test checks host locations and scans the logs of `api`, `collector`,
+    `web` and `db`.
 - NetFlow v5 input (`add-netflow-v5-input`, OE5, RF-23 to RF-28):
   - the `sflow` service also receives NetFlow v5 on
     `NETSCANNER_NETFLOW_PORTS` (2055 by default, published on the same bind

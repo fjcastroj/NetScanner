@@ -172,11 +172,11 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 10. Stack test, documentation and full suite
 
-- [ ] 10.1 Extend `scripts/stack_test.py` with the host checks of the deployment delta (the host only on the uplink is probable on `ge-0/0/23`, which needs the `ifStackTable` translation), including the scan of the `api`, `collector` and `web` logs for the host addresses used. Add unit tests for its new helper functions
-- [ ] 10.2 Update the documentation:
+- [x] 10.1 Extend `scripts/stack_test.py` with the host checks of the deployment delta (the host only on the uplink is probable on `ge-0/0/23`, which needs the `ifStackTable` translation), including the scan of the `api`, `collector` and `web` logs for the host addresses used. Add unit tests for its new helper functions
+- [x] 10.2 Update the documentation:
   - README: end hosts, the two settings (retention P30D, to be confirmed with the organisation), and the personal data note: the exact list of what is stored about a host (design D10), the exact scope of the retention (design D9: end-host entries, not `local` ones or managed MAC addresses; in snapshots only the end-host parts), and that nothing reaches logs or URLs;
   - `docs/architecture.md`: a section on host location with the rules, roles, the `ifStackTable` translation, load, and the known limitations (ports with many MAC addresses and no neighbour; locations as of the latest discovery run, with periodic collection as later work);
   - `docs/vendors/README.md`: hypotheses HL1 to HL8 as Pending (HL8: Junos LLDP neighbours on aggregate members, to check on the real switch);
   - CHANGELOG
-- [ ] 10.3 Run the full suite on Linux in one pass, mounted like CI (backend, scripts, frontend), the stack test, and `npx @fission-ai/openspec@1.5.0 validate --all --strict`
-- [ ] 10.4 **Review stop.** Report the results and wait for approval before archiving
+- [x] 10.3 Run the full suite on Linux in one pass, mounted like CI (backend, scripts, frontend), the stack test, and `npx @fission-ai/openspec@1.5.0 validate --all --strict`
+- [x] 10.4 **Review stop.** Report the results and wait for approval before archiving
