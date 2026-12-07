@@ -420,6 +420,10 @@ Alternatives:
   - a validation error names the field, never the value.
 - **URLs.** Searches and host details are `POST` requests with the query or the MAC address in the body. nginx and uvicorn access logs record the request line, so with `POST` they never record an identifier. The device hosts endpoint uses the device id.
   - The web page keeps the search in component state, not in the URL, so it does not stay in the browser history either.
+- **Browser** (group 9 review). These are additional measures, not guarantees: the browser, extensions or the operating system may still keep what is typed or shown.
+  - Text that is neither an IP nor a MAC address is refused in the page, with the accepted formats, and is never sent.
+  - The search box has `autocomplete="off"`, `spellcheck="false"`, `autocapitalize="off"` and `autocorrect="off"`, so the browser does not offer earlier searches or send the text to a spelling service.
+  - Neither the query nor the host detail is written to `localStorage`, `sessionStorage`, `history.state` or the URL. Only the language choice is in `localStorage`. A component test, and Playwright on the lab stack, search, open a detail, leave the page and come back, and find no trace of the address or the MAC address in any of them.
 - **Validation errors.** A 422 answer names the field and the error code without the submitted value. The default FastAPI answer echoes the input. The host routes read their body themselves (group 8 review) and answer `{"detail": [{"field", "reason"}]}` with a code: `invalid_query`, `invalid_mac`, `required`, `invalid_limit`, `invalid_offset`, `invalid_json`, `invalid_body` or `unknown_field`. An unexpected field is not named (its field is `request`), because its name could itself be an address.
 - **Internal errors** (group 8 review). An error is logged with its type, its category and the route only, never the exception's text, the database driver's message (PostgreSQL's `DETAIL` holds key values) or a traceback:
   - a database that cannot be reached answers 503 with its category, as before; a statement the database refused (category `database error`) answers a generic 500;
@@ -451,12 +455,21 @@ The location kind, origin and method are fields, never only text, so the interfa
 
 ### D12. Web — Decision
 
-- **End-hosts page.**
+- **End-hosts page** (`/hosts`).
   - A search box for an IP or MAC address, and a table of hosts.
-  - Each location shows a badge, **Direct** or **Probable**, apart from the origin badge **Inferred**. The IP addresses and forwarding entries carry the **Observed** badge.
-  - A detail panel shows the evidence of each sighting (switch, port, VLAN, entry, time, role and signals), the reason in words, the flags and the history.
-- **Device detail.** It gains a "Hosts per port" section with each port's role, the number of hosts on it, its hosts, and the states of the bridge, stack and forwarding tables.
+  - Each location shows a badge, **Direct**, **Probable** or **Not located**, apart from the origin badge **Inferred**. The IP addresses and forwarding entries carry the **Observed** badge.
+  - A host known only from IP-MAC (ARP) tables is **Not located**, with its reason in words, in the table and in the detail; it never shows a probable location or an empty field (group 9 review).
+  - A stale location shows the stale mark and its age.
+  - A detail panel shows the method and reason in words, the flags in words (including the unconfirmed devices and mixed runs), the evidence on demand, the confirmed sightings (switch, port, VLAN, entry, time, port role and its signals), the unconfirmed sightings apart with their reason in words, the IP-MAC entries and the history.
+  - Text that is neither address is refused in the page with the accepted formats; a 422 `invalid_query` gives the same message (D10).
+- **Device detail.** It gains a "Hosts per port" section, loaded on its own so a failure leaves the rest of the detail visible.
+  - Each port shows its role, marked inferred, with its signals and evidence on demand, its number of entries and of hosts, and its hosts with their location kind. Ports are in natural order (`ge-0/0/2` before `ge-0/0/10`).
+  - On an `infrastructure` or `unknown` port the hosts are introduced as "seen through this port", since they need not be connected to it; on an `access` port the list is shown as before (group 9 review).
+  - The latest forwarding-table attempt and the state of each table tell apart, in words: never queried, not available, no answer, read only in part (with its category, such as the row limit), failed (with its category), skipped by a load limit (with the limit), and answered in full without learned entries. Only the last one is a switch without hosts. When the latest attempt is not complete and ports are listed, the page says that those hosts come from an earlier complete query and are unconfirmed. The category and the limit come from the attempt's `detail`; no backend change was needed.
+  - **Stack check per device** (group 9 review). In this view the "not checked against the interface stack" notice is per device: it is shown when `ifStackTable` did not answer in full, from the table's state, because the device endpoint does not carry the `stack_failure` of each port. The host detail shows it per sighting, with the failure in words. A notice per port is possible later work.
+  - Without `dot1qTpFdbTable` the page says that the VLAN of each entry is not known.
 - All strings are in the es and en locales.
+- **Lab and tests.** Component tests cover every scenario of the web-ui delta in both languages, with lab names and documentation addresses. The lab cannot produce a port not checked against the interface stack (`lab-sw-02`'s empty `ifStackTable` is not a failure) nor a device whose forwarding tables are not available (`lab-sw-03` answers them empty), so those cases use built data; on the lab, `lab-sw-03` shows the complete answer without entries.
 
 ### D13. Evaluation snapshots — Decision
 
@@ -638,6 +651,12 @@ Third review:
 18. Final review: `unconfirmed_devices` and `unconfirmed_alternative` consider only devices with at least one complete forwarding-table attempt (D17).
 19. Final review: version 1 snapshots hold the same personal data in their end-host IP-MAC entries, so the retention purges them too and they then read as `removed` (D9, D13).
 20. Final review: `NETSCANNER_HOST_RETENTION` must be strictly greater than `NETSCANNER_STALE_AFTER`, so that stale data is seen as stale before it is deleted (D9, D15).
+
+Group 9 review:
+
+21. Hosts on an `infrastructure` or `unknown` port are "seen through" it; hosts known only from ARP are "not located" with their reason; partial, failed and skipped forwarding-table queries are told apart from a complete answer without entries (D12).
+22. The search box turns off autocomplete, spelling and capitalisation, and the query and detail stay out of browser storage, history state and the URL, tested; documented as additional measures, not guarantees (D10).
+23. The stack notice of the device view stays per device, from the `ifStackTable` state, without a backend change; per sighting in the host detail; per port is later work (D12).
 
 ## Open Questions
 

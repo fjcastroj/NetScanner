@@ -160,15 +160,15 @@ Each group ends with a review stop: run the group's tests, the hooks (in the Lin
 
 ## 9. Web interface
 
-- [ ] 9.1 Add API types and `HostsPage.tsx` (route `/hosts`, navigation entry):
+- [x] 9.1 Add API types and `HostsPage.tsx` (route `/hosts`, navigation entry):
   - search kept in state;
   - the table with direct/probable and observed/inferred marks;
   - the detail panel with evidence, reason in words, flags and history;
   - the invalid-search message.
 
   Add es and en texts. Add component tests for every scenario of the web-ui delta, in both languages
-- [ ] 9.2 Add the "Hosts per port" section to `DevicePage.tsx`, with the port roles, the number of hosts per port, the hosts, and the bridge, stack and forwarding table states. Add component tests for an access switch, a switch without Q-BRIDGE-MIB and `ifStackTable`, tables not available, and the `stack_unverified` text in both languages
-- [ ] 9.3 **Review stop.** Frontend lint, tests and build on Linux green; screenshots of the page and the device section from the lab stack (lab data only), kept outside the repository; report
+- [x] 9.2 Add the "Hosts per port" section to `DevicePage.tsx`, with the port roles, the number of hosts per port, the hosts, and the bridge, stack and forwarding table states. Add component tests for an access switch, a switch without Q-BRIDGE-MIB and `ifStackTable`, tables not available, and the `stack_unverified` text in both languages
+- [x] 9.3 **Review stop.** Frontend lint, tests and build on Linux green; screenshots of the page and the device section from the lab stack (lab data only), kept outside the repository; report
 
 ## 10. Stack test, documentation and full suite
 
