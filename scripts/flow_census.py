@@ -33,6 +33,14 @@ of the section, not that it demonstrates how the exporter works inside.
 loss is guaranteed.
 
 Usage: python scripts/flow_census.py [--detail] FILE [FILE...]
+On Windows with application control, run it in an ephemeral container with no
+network, as uid 1001, the scripts and captures folders mounted read-only, and
+the output written outside the repository (README, NetFlow v5 sequence
+diagnostic):
+  docker run --rm --network none --user 1001 -e PYTHONDONTWRITEBYTECODE=1
+    -v SCRIPTS:/scripts:ro -v CAPTURES:/captures:ro python:3.12-slim
+    python /scripts/flow_census.py [--detail] /captures/FILE
+    | Out-File -Encoding utf8 OUTPUT
 Exit codes: 0 counted (also with truncated or malformed data); 2 usage error,
 or unsupported or unreadable file; 3 internal error. Error messages are fixed
 text and name a file only by its position.

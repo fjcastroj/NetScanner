@@ -348,7 +348,26 @@ are unchanged.
   as `other`) datagrams, records, losses and `loss_bp`.
 - **Sharing.** Only the `netflow/5 sequence` section is meant to be shared;
   the census lines before it are kept as they are. Errors name files by
-  position only; an internal error prints `internal error` and exits with 3. The chart of the *Traffic* page is drawn with
+  position only; an internal error prints `internal error` and exits with 3.
+- **On Windows with application control**, where a local Python cannot run,
+  run the census in an ephemeral container with no network, as uid 1001, with
+  the `scripts` folder and the captures folder mounted read-only, and write
+  the output outside the repository with `Out-File -Encoding utf8`
+  (PowerShell; adapt the two host paths and the file name):
+
+  ```powershell
+  $out = "$env:USERPROFILE\nf3-diagnostico"
+  New-Item -ItemType Directory -Force $out | Out-Null
+  docker run --rm --network none --user 1001 -e PYTHONDONTWRITEBYTECODE=1 `
+    -v "C:\path\to\NetScanner\scripts:/scripts:ro" `
+    -v "C:\path\to\captures:/captures:ro" `
+    python:3.12-slim python /scripts/flow_census.py --detail /captures/capture.pcap |
+    Out-File -Encoding utf8 "$out\detail.txt"
+  ```
+
+  Drop `--detail` for the compact output. Then keep only the section to
+  share: `Select-String -Path "$out\detail.txt" -Pattern '^netflow/5 sequence '
+  | ForEach-Object Line | Out-File -Encoding utf8 "$out\detail-section.txt"`. The chart of the *Traffic* page is drawn with
 [uPlot](https://github.com/leeoniya/uPlot) 1.6.32 (MIT), loaded by that page
 only.
 

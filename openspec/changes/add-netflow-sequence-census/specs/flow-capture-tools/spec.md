@@ -159,7 +159,7 @@ Each line SHALL give:
 
 #### Scenario: Exporter that advances per datagram
 - **WHEN** an exporter sends 30 datagrams of varying numbers of records whose sequence grows by 1 per datagram
-- **THEN** the current rule counts every datagram after the first as out of order with a gap behind, the per-record model without separation counts them as overlaps and does not fit, the per-datagram model without separation shows 0 apparently lost datagrams and no apparently lost records at all, and the conclusion is `single_sequence_per_datagram`
+- **THEN** the current rule counts the datagrams behind its expected sequence as out of order with a gap behind (with a constant record count it catches up every count datagrams; with varying counts the pattern varies), the per-record model without separation counts them as overlaps and does not fit, the per-datagram model without separation shows 0 apparently lost datagrams and no apparently lost records at all, and the conclusion is `single_sequence_per_datagram`
 
 #### Scenario: Lost datagram counted in datagrams
 - **WHEN** one datagram is withheld from an exporter that advances per datagram
@@ -210,14 +210,15 @@ Every line of the census SHALL have the form `label: value`. The label SHALL con
 
 None of these SHALL appear in the output or in any error message, including usage errors, missing paths, unreadable files, unsupported files, truncated captures and internal errors:
 - addresses, source or destination ports;
-- engine types or ids, sampling modes or intervals;
+- engine types or ids;
+- sampling modes or intervals in the `netflow/5 sequence` section (the census lines before it keep their datagram counts per sampling mode and interval, unchanged);
 - file names or paths;
 - absolute timestamps;
 - payload bytes or payload digests.
 
 #### Scenario: Synthetic capture with identifying values
 - **WHEN** the census reads, with and without `--detail`, from a directory and file whose names contain a distinctive token, synthetic captures with documentation IPv4 and IPv6 source addresses, distinctive source and destination ports, engine ids and sampling intervals
-- **THEN** every line matches the grammar, every non-numeric value belongs to the vocabulary, and none of those addresses, ports, engine ids, sampling values, the token, the capture timestamps, the payload bytes or any payload digest appears in stdout or stderr
+- **THEN** every line matches the grammar, every non-numeric value belongs to the vocabulary, and none of those addresses, ports, engine ids, the token, the capture timestamps, the payload bytes or any payload digest appears in stdout or stderr, nor any of those sampling values in the `netflow/5 sequence` section
 
 #### Scenario: Errors carry no names
 - **WHEN** the census is run with an unknown option followed by an argument holding a distinctive token, with a missing path, with a directory instead of a file, with a pcapng file, with a truncated capture and with a file that makes it fail internally, each named with a distinctive token

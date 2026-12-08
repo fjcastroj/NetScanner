@@ -1324,3 +1324,65 @@ def test_reasons_follow_the_fit_without_changing_it(tmp_path: Path) -> None:
     assert {"resets", "coverage_below_min", "not_interleaved", "fits"} <= seen
     chains = model(one_flow(tmp_path / "c2", cases["chains"]), "per_record", "chains")
     assert chains.reasons() == ["not_interleaved"]
+
+
+# --- Verification gaps (closing review) -------------------------------------------------
+
+
+def test_variable_records_conclude_per_record(tmp_path: Path) -> None:
+    """Spec "Variable records per datagram", with enough datagrams to conclude."""
+    counts = [2, 30, 7, 13, 5, 30, 21, 2, 9, 17, 30, 4, 11, 26, 3, 8, 30, 15, 6, 19, 2, 12]
+    assert len(counts) >= flow_census.MIN_FLOW_DATAGRAMS and min(counts) >= 2
+    flow = one_flow(tmp_path, netflow_sequence(counts))
+    assert flow.current.lost == 0
+    plain = model(flow, "per_record", "none")
+    assert (plain.lost, plain.coverage_bp, plain.fits) == (0, 10_000, True)
+    assert not model(flow, "per_datagram", "none").fits
+    assert not any(m.fits for m in flow.models if m.unit == "per_datagram")
+    assert concluded(flow) == ("single_sequence_per_record", "conclusive", "none", None)
+
+
+def test_duplicates_do_not_inflate_received_units(tmp_path: Path) -> None:
+    """Spec "Duplicated datagrams": 2 duplicates, full coverage, nothing added."""
+    payloads = netflow_sequence([30] * 40)
+    clean = one_flow(tmp_path / "clean", payloads)
+    flow = one_flow(
+        tmp_path / "dup",
+        [*payloads[:10], payloads[4], *payloads[10:30], payloads[25], *payloads[30:]],
+    )
+    assert flow.datagrams == 42
+    assert (flow.anomalies["duplicates"], flow.anomalies["sequence_reused"]) == (2, 0)
+    plain = model(flow, "per_record", "none")
+    assert (plain.lost, plain.coverage_bp) == (0, 10_000)
+    for m, base in zip(flow.models, clean.models, strict=True):
+        assert m.total("received") == base.total("received")
+        assert m.total("datagrams") == base.total("datagrams") == 40
+    assert plain.total("received") == 40 * 30
+    assert concluded(flow) == concluded(clean)
+
+
+def test_internal_error_while_a_file_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec "Internal error": the failure happens in the middle of reading the
+    second file, with the token in the folder, the file and the exception."""
+    folder = tmp_path / f"case-{TOKEN}"
+    folder.mkdir()
+    first = sent_capture(folder / f"{TOKEN}-a.pcap", [Sent(p) for p in netflow_sequence([30] * 5)])
+    second = sent_capture(folder / f"{TOKEN}-b.pcap", [Sent(p) for p in netflow_sequence([30] * 5)])
+    real, seen = flow_census.classify, []
+
+    def failing(data: bytes) -> str:
+        seen.append(data)
+        if len(seen) == 8:  # the third datagram of the second file
+            raise RuntimeError(f"{TOKEN} {second} {data.hex()}")
+        return real(data)
+
+    monkeypatch.setattr(flow_census, "classify", failing)
+    for args in ([first, second], ["--detail", first, second]):
+        seen.clear()
+        code, out, err = run_main(capsys, *args)
+        assert (code, out, err) == (3, "", "internal error\n")
+        assert len(seen) == 8
+        for text in (TOKEN, "case-", ".pcap", "Traceback", "RuntimeError", "192.0.2"):
+            assert text not in out + err
