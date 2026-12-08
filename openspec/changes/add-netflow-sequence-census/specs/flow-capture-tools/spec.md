@@ -134,7 +134,7 @@ Each line SHALL give:
 - whether the model fits the experimental criteria.
 
 **Coverage and transitions.**
-- Exact duplicates SHALL be excluded from every model. An identical datagram from another source port SHALL reach only the models separated by source port.
+- Exact duplicates SHALL be excluded from every model. An identical datagram from another source port SHALL reach every model, so that all models account for the same datagrams: a neutral duplicate where the source port does not separate, and classified without adding received units where it does.
 - Every other datagram SHALL be classified once as first, in sequence, ahead, late, overlap, uncertain, uncertain before the start, restart, reset or ambiguous.
 - A datagram behind the expected sequence SHALL be late only when its whole range lies inside gaps recorded earlier, which it then fills. A datagram behind the first sequence seen in its segment, with nothing to confirm an overlap, SHALL be uncertain before the start, counting neither for nor against the fit. Otherwise it SHALL be an overlap, which counts against the fit.
 - At most 64 gap ranges SHALL be recorded per subsequence. Beyond that, the oldest ranges are forgotten (their units stay lost) and are covered by one forgotten span. A datagram behind that could have filled a forgotten range SHALL be counted apart as uncertain, never as a confirmed overlap.
@@ -157,7 +157,7 @@ Each line SHALL give:
 - **THEN** no attribute separation fits, the per-record chains line is labelled heuristic and shows 2 subsequences without losses, the conclusion is `compatible_with_interleaving`, evidence `insufficient` and loss cause `undetermined`
 
 #### Scenario: Exporter that advances per datagram
-- **WHEN** an exporter sends 30 datagrams of several records each whose sequence grows by 1 per datagram
+- **WHEN** an exporter sends 30 datagrams of varying numbers of records whose sequence grows by 1 per datagram
 - **THEN** the current rule counts every datagram after the first as out of order with a gap behind, the per-record model without separation counts them as overlaps and does not fit, the per-datagram model without separation shows 0 apparently lost datagrams and no apparently lost records at all, and the conclusion is `single_sequence_per_datagram`
 
 #### Scenario: Lost datagram counted in datagrams

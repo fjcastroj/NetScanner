@@ -94,7 +94,7 @@ The census replaces each value with an ordinal as soon as it reads it, in per-fi
 | `apparently_lost_records current_rule` (with `out_of_order` and `restarts` of that rule) | a copy of the receiver's rule, run on this flow only |
 | gap distribution | d against the current rule's expected sequence, before its restart decision, in the ranges: first datagram, zero, ahead 1–30, 31–1000, 1001–1000000, over 1000000, behind 1–30, 31–10000, over 10000 |
 | `duplicates` | same sequence, same payload digest and same UDP source port as a datagram within the last 1024 of the flow |
-| `cross_port_identical` | same sequence and same payload digest as a datagram in that window, from another UDP source port. It is not removed before the models: it reaches only the models separated by source port, and takes no part in the steps, `late` or D7 |
+| `cross_port_identical` | same sequence and same payload digest as a datagram in that window, from another UDP source port. It is not removed before the models: it reaches every model (D5), and takes no part in the steps, `late` or D7 |
 | `sequence_reused` | same sequence as a datagram in that window, with another digest |
 | `late` | not a duplicate, and its sequence is lower than the highest sequence already seen in the flow (modulo 2³², within half the space) |
 | `uptime_back` | `sys_uptime` lower than the previous datagram's, wraps excluded |
@@ -128,7 +128,12 @@ The census replaces each value with an ordinal as soon as it reads it, in per-fi
 
 That makes 10 models per flow.
 
-**Transitions.** Every datagram of a subsequence, in capture order, is classified exactly once. Exact duplicates (D4) are removed first, from every model. A `cross_port_identical` datagram reaches only the `by_source_port` models. They are neither received nor lost and are reported only by `duplicates`. For the others, with d the difference from the subsequence's expected sequence, in the model's unit:
+**Transitions.** Every datagram of a subsequence, in capture order, is classified exactly once. Exact duplicates (D4) are removed first, from every model.
+
+**Identical datagrams from another source port.** A `cross_port_identical` datagram reaches every model, so that all models account for the same set of datagrams and their coverages are comparable; each model counts them (`cross_port_identical`, with `--detail`).
+- In the models that do not separate by source port it is a neutral duplicate: its original was already modelled, so it is not classified, adds nothing and does not move the expected sequence.
+- In the `by_source_port` models it is classified in its port's subsequence, so that subsequence keeps its own expected sequence, but it adds no received units, and its transitions do not count among the moves of the 1 % criterion. An `overlap` or `uncertain` it causes still counts against the fit, so it never favours the separation.
+- Then every model of one unit has the same received units; received plus lost units differ only by the losses each model finds, which is what coverage compares. A test checks it. They are neither received nor lost and are reported only by `duplicates`. For the others, with d the difference from the subsequence's expected sequence, in the model's unit:
 
 | Class | Condition | Effect |
 |---|---|---|
@@ -159,7 +164,7 @@ That makes 10 models per flow.
 **Fit.** A model *fits* when all of these hold:
 - `coverage_bp` ≥ 9500;
 - `reset` = 0;
-- `overlap` + `uncertain` + `ambiguous` ≤ 1 % of the model's transitions (datagrams that are neither `first` nor `uncertain_start`);
+- `overlap` + `uncertain` + `ambiguous` ≤ 1 % of the model's moves: transitions that are neither `first` nor `uncertain_start`, nor of a `cross_port_identical` datagram;
 - every subsequence has at least 3 datagrams.
 
 The thresholds (9500 bp, 1 %, 3 datagrams, and the 2 alternations below) are experimental criteria (D8). They are printed as such and stay experimental until real results exist; they are not tuned on synthetic captures alone.
@@ -195,6 +200,7 @@ Chains with fewer than 3 datagrams are counted as `fragments` and make the model
 - Its conclusion always has evidence `insufficient` (D8).
 - It never confirms NF6 by itself (D11).
 
+- *Found in implementation (group 4):* an exporter that advances by 1 per datagram with a **constant** count n gives exactly the datagrams of n interleaved per-record sequences of step n. The per-record chains model then fits with n chains, and the flow is `several_explanations_fit`: the data cannot tell them apart. With varying counts, as real exporters send, the chains do not fit. The tests use varying counts for the per-datagram conclusion and keep one test of the constant case.
 - *Alternative: sort by sequence and cluster.* Discarded: it loses capture order, which is needed to see reordering.
 
 ### D7. Joint backward jumps: restart, late or ambiguous — Decision
@@ -237,7 +243,7 @@ The flow-level counts (D4) resolve jumps over the whole flow. The models (D5) re
 | exactly one, `per_datagram` with no separation | `single_sequence_per_datagram` | `conclusive` |
 | exactly one, an attribute separation | `interleaved_by_source_port`, `interleaved_by_sampling_mode` or `interleaved_by_sampling_interval`, with `conclusion unit` | `conclusive` |
 
-When the explanation is the same, the simplest separation names it, in the order none, source port, sampling mode, sampling interval.
+When the explanation is the same, the simplest separation names it, in the order none, source port, sampling mode, sampling interval, chains. An explanation named by chains is `compatible_with_interleaving`; one shared by chains and an attribute separation is named by the attribute.
 
 **Loss cause.** Each flow also prints `loss_cause`:
 - `none`: a conclusive explanation with no outstanding loss;
@@ -279,7 +285,7 @@ When the explanation is the same, the simplest separation names it, in the order
 
 **With `--detail`**, also, per flow:
 - the current rule's `out_of_order` and `restarts`;
-- per model, `resets`, `overlaps`, `uncertain`, `uncertain_start`, `ambiguous`, `gaps_forgotten`, `interleaved` (0 or 1) and `fragments` (chains);
+- per model, `resets`, `overlaps`, `uncertain`, `uncertain_start`, `ambiguous`, `cross_port_identical`, `unmodelled`, `gaps_forgotten`, `interleaved` (0 or 1) and `fragments` (chains);
 - per subsequence, up to 8, in order of first appearance, with the rest added up as `other`: `datagrams`, `records`, the losses in the model's unit and `loss_bp`.
 
 Values that separate subsequences are never printed.
@@ -298,9 +304,14 @@ Values that separate subsequences are never printed.
 ### D10. Which flows are detailed — Decision
 
 At most 32 flows per file are detailed. The choice is deterministic, made at the end of the file:
-1. flows with any anomaly first: apparent loss by the current rule or any model, duplicates, reused sequences, late datagrams, `sys_uptime` decreases, wraps, restarts, ambiguous jumps, or a conclusion other than a lossless `single_sequence_per_record`;
-2. among them, more anomaly counts first;
+1. flows with any anomaly first: apparent loss by the current rule, duplicates, identical datagrams from another port, reused sequences, late datagrams, `sys_uptime` decreases, wraps, restarts, ambiguous jumps, or a conclusion other than a lossless `single_sequence_per_record` (which covers the losses of the explaining model);
+2. among them, more anomaly counts first. The score is the sum of the D4 anomaly counts (`cross_port_identical` included), plus 1 for apparent loss by the current rule, plus 1 for a conclusion other than a lossless `single_sequence_per_record` (ambiguous conclusions, no explanation, only chains, the gap limit), plus 1 for each diagnostic limit or uncertainty reached by any model: `unmodelled` datagrams, `uncertain` transitions, `uncertain_start` transitions;
+   - forgotten gaps give priority through the conclusion (`gap_limit_reached`, or a lossy conclusion), not through every model: the per-datagram models of a per-record exporter forget gaps in any long flow;
+   - untracked flows cannot be detailed; they show in the file totals (`flow_limit_reached`, `untracked_datagrams`, `untracked_records`);
 3. then by flow number.
+
+- **Apparent loss without an explaining model.** The apparent loss used here is always the current rule's. When the conclusion has no single explaining model (`several_explanations_fit`, `no_explanation_fits`, `compatible_with_interleaving`, `too_few_datagrams`, `gap_limit_reached`), no model is chosen and no model's losses are read.
+- *Found in implementation (group 4):* the losses of models that do not explain the flow are not anomalies. The per-datagram models of a per-record exporter always show losses, so counting them would make every flow anomalous.
 
 The detailed flows are printed in flow-number order. The totals include every flow. The flows not detailed appear only in `flows_not_detailed`, with no number, so nothing distinguishes them.
 
