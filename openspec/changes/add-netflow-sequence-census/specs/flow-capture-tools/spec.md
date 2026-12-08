@@ -131,6 +131,7 @@ Each line SHALL give:
 - the subsequences;
 - the losses in the model's own unit: apparently lost records for the per-record unit, apparently lost datagrams for the per-datagram unit, with no records estimated from lost datagrams;
 - the coverage;
+- the share of unexplained transitions (overlap, uncertain and ambiguous) per 10 000 moves;
 - whether the model fits the experimental criteria.
 
 **Coverage and transitions.**
@@ -146,7 +147,7 @@ Each line SHALL give:
 
 **Never printed.** The census SHALL NOT print the values that separate the subsequences, and SHALL NOT choose or rank a model by its number of losses.
 
-**With `--detail`**, it SHALL also print, per model, the resets, overlaps, uncertain and ambiguous transitions and the forgotten gaps, and per subsequence, up to 8, the datagrams, records, losses and loss rate.
+**With `--detail`**, it SHALL also print, per model, the reasons why it does not fit, or why a fitting model is not counted or not conclusive, as codes from a closed vocabulary that read the fit's conditions without changing them, the resets, overlaps, uncertain and ambiguous transitions and the forgotten gaps, and per subsequence, up to 8, the datagrams, records, losses and loss rate.
 
 #### Scenario: Two interleaved sequences with the same key
 - **WHEN** two lossless sequences with the same exporter, port and engine values, sent from two UDP source ports, alternate in one file, with at least 20 datagrams each

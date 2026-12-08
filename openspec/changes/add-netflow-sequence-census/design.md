@@ -260,7 +260,7 @@ When the explanation is the same, the simplest separation names it, in the order
 
 **Line format.** Every line is `label: value`.
 - The label uses only `[a-z0-9_/ ]`.
-- The value is one of: digits; one code of the closed vocabulary; or one or more `name=digits` fields separated by spaces, with names in `[a-z_]`.
+- The value is one of: digits; one code of the closed vocabulary; or one or more `name=digits` fields separated by spaces, with names in `[a-z0-9_]` (the gap ranges carry digits, as `ahead_1_30`).
 - Tests check every line against that grammar and the vocabulary.
 
 **Start of the section**, always printed:
@@ -271,6 +271,7 @@ When the explanation is the same, the simplest separation names it, in the order
 - `flows`, `flows_detailed`, `flows_not_detailed`;
 - `flow_limit_reached` (0 or 1), `untracked_datagrams`, `untracked_records`;
 - `datagrams` and `records`, including those of untracked flows, and `apparently_lost_records_current_rule`, which covers the tracked flows only;
+- `apparently_lost_records_current_rule`, here and per flow, is the rule's net loss clamped at 0, as the existing `lost_flows` line prints it: late datagrams take flows back, so the net value can be negative, for example for an exporter that advances per datagram. `out_of_order` (with `--detail`) shows them;
 - `duplicates`, `late`, `restarts`, `restarts_ambiguous`.
 
 **Per detailed flow, compact (default):**
@@ -278,19 +279,29 @@ When the explanation is the same, the simplest separation names it, in the order
 - `... flow K gaps: first=… zero=… ahead_1_30=… ahead_31_1000=… ahead_1001_1000000=… ahead_over_1000000=… behind_1_30=… behind_31_10000=… behind_over_10000=…`
 - `... flow K anomalies: duplicates=… cross_port_identical=… sequence_reused=… late=… uptime_back=… uptime_back_over_60s=… restarts=… restarts_ambiguous=… sequence_wrap=… uptime_wrap=…`
 - one line per model, for example:
-  - `... flow K model per_record none: subsequences=1 apparently_lost_records=0 coverage_bp=10000 fits=1`
-  - `... flow K model per_datagram none: subsequences=1 apparently_lost_datagrams=0 coverage_bp=10000 fits=1`
+  - `... flow K model per_record none: subsequences=1 apparently_lost_records=0 coverage_bp=10000 unexplained_bp=0 fits=1`
+  - `... flow K model per_datagram none: subsequences=1 apparently_lost_datagrams=0 coverage_bp=10000 unexplained_bp=0 fits=1`
+  - `unexplained_bp` is ⌊10 000 × (`overlap` + `uncertain` + `ambiguous`) ÷ moves⌋, 0 without moves. It is shown so that `fits=0` with `coverage_bp=10000` can be read; the fit still compares the same counts with 1 % (D5), unchanged;
   - the chains lines are labelled `model per_record chains heuristic` and `model per_datagram chains heuristic`;
 - `... flow K conclusion: <code>`, `... flow K evidence: conclusive|insufficient` and `... flow K loss_cause: <code>`, plus `... flow K conclusion unit: per_record|per_datagram` when the conclusion names an interleaving.
 
 **With `--detail`**, also, per flow:
 - the current rule's `out_of_order` and `restarts`;
+- per model, one or more `... flow K model <unit> <separation> reason: <code>` lines, from a closed vocabulary. For a model that does not fit, each failing condition of D5, in this order: `no_datagrams`, `coverage_below_min`, `resets`, `unexplained_above_max`, `short_subsequence` (a subsequence or chain under 3 datagrams), `unmodelled`. For a fitting model: `not_interleaved` (a separation that does not count as an explanation, D5), `gap_limit` (uncertain transitions or forgotten gaps, D8), or else `fits`. The reasons read the same conditions as the fit and decide nothing;
 - per model, `resets`, `overlaps`, `uncertain`, `uncertain_start`, `ambiguous`, `cross_port_identical`, `unmodelled`, `gaps_forgotten`, `interleaved` (0 or 1) and `fragments` (chains);
-- per subsequence, up to 8, in order of first appearance, with the rest added up as `other`: `datagrams`, `records`, the losses in the model's unit and `loss_bp`.
+- per subsequence, up to 8, in order of first appearance, with the rest added up as `other`: `datagrams`, `records`, the losses in the model's unit and `loss_bp` (⌊10 000 × lost ÷ (received + lost)⌋).
+
+The detail lines follow the compact block of each flow: `... flow K current_rule: …`, then per model `... flow K model <unit> <separation> detail: …` and `... flow K model <unit> <separation> subsequence N|other: …` (chains keep `heuristic` in the label). Removing them from the `--detail` output gives the compact output exactly; a test checks it.
 
 Values that separate subsequences are never printed.
 
 **Flows not detailed** are counted in the file totals only.
+
+**Sharing the results.** To share the results of the NF3 diagnostic, only the `netflow/5 sequence` section is shared. The census lines before it are kept intact and are not shared: they hold, for example, the exporter's sampling values (NF1), which the section never prints.
+
+**What the codes mean, and what they do not.**
+- `evidence: conclusive` means that exactly one explanation meets the experimental criteria defined here (D5, D8). It does not demonstrate how the exporter works inside.
+- `loss_cause: none` means that the selected model finds no gaps in the capture. It does not guarantee that nothing was lost: a loss the model's unit cannot see, or one outside the capture, is not ruled out.
 
 **What never appears:**
 - addresses, ports, engine values, sampling values;
