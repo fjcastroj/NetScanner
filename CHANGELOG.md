@@ -32,6 +32,27 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- NetFlow v5 sequence diagnostic in `scripts/flow_census.py`
+  (`add-netflow-sequence-census`, RF-23, RNF-04, hypotheses NF3 and NF6):
+  - after the census's unchanged lines, a `netflow/5 sequence` section per
+    file and per sequence flow (exporter, collector port, engine), with
+    counts, sequence gaps and anomalies, ten explanation models (advance per
+    record or per datagram; no separation, by source port, by sampling mode,
+    by sampling interval, reconstructed chains labelled heuristic), and a
+    conclusion with evidence and loss cause under experimental criteria
+    printed at its start; `--detail` adds fit reasons and subsequences;
+  - at most 1024 flows analysed and 32 detailed per file, anomalies first;
+  - aggregate output only: numbers, closed codes and `name=number` fields;
+    files named by position, flows and subsequences by order; addresses,
+    ports, engine and sampling values exist only as in-memory keys, and
+    payload and partition digests are discarded at the end of each file;
+  - fixed error messages naming files by position, exit code 3 for an
+    internal error;
+  - `flow_pcap` gives endpoint values only on request; the replay tool does
+    not request them;
+  - documentation: NF3 restated with the corrected per-datagram sign, NF6
+    added, the receiver's known issue (NF3-issue) and the archived D14
+    discrepancy documented; the receiver is unchanged.
 - NetFlow v5 input (`add-netflow-v5-input`, OE5, RF-23 to RF-28):
   - the `sflow` service also receives NetFlow v5 on
     `NETSCANNER_NETFLOW_PORTS` (2055 by default, published on the same bind

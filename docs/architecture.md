@@ -702,6 +702,47 @@ responses and coherence output, is compared on every test run.
 |----|------------|-------------------------|
 | NF1 | A Juniper SRX header carries the sampling it applies | Census of sampling modes and intervals against the exporter's configuration; a ratio near 1/N in the coherence check refutes it |
 | NF2 | The SRX fills `input` and `output` with its SNMP `ifIndex` | Share of NetFlow interface rows not in the inventory; coherence rows for polled interfaces |
-| NF3 | `flow_sequence` counts flows per engine | Lost flows of the census equal those of the receiver after a clean replay |
+| NF3 | `flow_sequence` counts exported flows per engine, restarts only with the export process, and one process writes each (exporter, port, engine) key | Lost flows of the census equal those of the receiver after a clean replay; the sequence diagnostic concludes `single_sequence_per_record` with `conclusive` evidence |
 | NF4 | Flows respect the timeouts and agree with `sys_uptime` | `flow_time_invalid` and `flow_span_exceeded` near 0, stable clock offset |
 | NF5 | On the evaluation host the source is rewritten, so port assignment is the usable method | Receiver status after a replay or live export |
+| NF6 | Several export processes of one device write the same engine values to the same collector port, each with its own sequence | An `interleaved_by_source_port` conclusion with `conclusive` evidence makes it plausible; confirming it needs the exporter's configuration. Chains alone never confirm it |
+
+#### NetFlow v5 sequence diagnostic
+
+`scripts/flow_census.py` ends with a `netflow/5 sequence` section
+(`add-netflow-sequence-census`) that explains the `flow_sequence` of each
+sequence flow (exporter address, collector port, engine type and id, per
+file) with ten models and gives a conclusion with an evidence level, under
+experimental criteria printed at its start. The README describes the output.
+
+**Procedure with a real capture.** The author runs it outside the
+repository; no result of a real capture enters it, only the conclusion.
+
+1. Capture with tcpdump to a classic pcap (`-w`, not pcapng), filtered at
+   capture time by the exporter. When tcpdump stops, note its "packets
+   dropped by kernel" count by hand: the census cannot see capture loss, and
+   `real_or_capture` cannot tell it apart.
+2. Run `python scripts/flow_census.py FILE` and, for the subsequences,
+   `python scripts/flow_census.py --detail FILE`, saving the output outside
+   the repository.
+3. Compare the existing lines (`netflow/5 lost_flows` and the rest) with the
+   receiver after a clean replay: the first check of NF3.
+4. Read the sequence section: `single_sequence_per_record` with `conclusive`
+   evidence supports NF3; `single_sequence_per_datagram` refutes the
+   per-flow count; an `interleaved_by_*` conclusion refutes the single writer
+   (NF6); anything `insufficient` leaves both open. Only that section is
+   shared.
+
+**The D14 discrepancy.** The archived `add-netflow-v5-input` D14 text says
+that the census tracks sequences "per source address and engine". The code
+of its existing lines keys them by engine type and id only, across all files,
+which is what the receiver counts after the capture is replayed to one port.
+The discrepancy is documented here and not corrected: the existing lines must
+keep matching the receiver. The sequence diagnostic keys flows by exporter
+address, collector port and engine, per file.
+
+**Known issue of the receiver (NF3-issue, pending analysis).** With an
+exporter that advances per datagram, the receiver's rule counts the gaps
+behind as out of order and gives their flows back, so out-of-order datagrams
+can cancel real losses of the same interval. The receiver is unchanged; the
+diagnostic's result on real captures decides whether it matters.

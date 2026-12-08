@@ -271,7 +271,7 @@ which device sends to which port.
    bytes (the `l2_error` column adds 18 bytes per packet). A large negative
    error on one interface points to encapsulation or partial export; a ratio
    stable near 1/N suggests the exporter samples while its header says it does
-   not (hypothesis NF1). The hypotheses NF1 to NF5 and how to check them are in
+   not (hypothesis NF1). The hypotheses NF1 to NF6 and how to check them are in
    [docs/vendors/README.md](docs/vendors/README.md#hypotheses).
 
 ### Tools for a capture
@@ -279,10 +279,11 @@ which device sends to which port.
 Three read-only tools help to check real sFlow and NetFlow without anyone
 reading its content (docs/architecture.md, sFlow validation):
 
-- `python scripts/flow_census.py FILE…` counts the datagrams of classic pcap
-  files per protocol and version, the sFlow v5 samples per type, and the
-  NetFlow v5 records, malformed datagrams, lost flows and sampling modes and
-  intervals;
+- `python scripts/flow_census.py [--detail] FILE…` counts the datagrams of
+  classic pcap files per protocol and version, the sFlow v5 samples per type,
+  and the NetFlow v5 records, malformed datagrams, lost flows and sampling
+  modes and intervals. After those lines it prints the NetFlow v5 sequence
+  diagnostic (below);
 - `python scripts/flow_replay.py --target 127.0.0.1:PORT FILE…` replays their
   UDP payloads to a loopback port with the original timing. For NetFlow,
   replay to the port assigned to the exporter, one exporter per capture
@@ -294,7 +295,60 @@ reading its content (docs/architecture.md, sFlow validation):
   counters, with neutral labels only.
 
 The first two print counts only and need nothing beyond the Python standard
-library. The chart of the *Traffic* page is drawn with
+library.
+
+#### NetFlow v5 sequence diagnostic
+
+`flow_census.py` ends with a section of lines prefixed `netflow/5 sequence`
+(`add-netflow-sequence-census`, hypotheses NF3 and NF6). The lines before it
+are unchanged.
+
+- **Flows.** In each file, a sequence flow is one exporter address, collector
+  port and engine type and id. Flows are numbered by order of appearance; no
+  address, port, engine or sampling value is printed. At most 1024 flows per
+  file are analysed; datagrams of further flows are counted in the file
+  totals (`flow_limit_reached`, `untracked_datagrams`, `untracked_records`),
+  and the conclusions then speak only about the analysed flows.
+- **Counts per flow.** Datagrams and records, the receiver's current rule
+  (its net loss, printed at least 0), the distribution of sequence gaps, and
+  anomalies: duplicates (same sequence, content and source port),
+  identical datagrams from another source port, reused sequences, late
+  datagrams, `sys_uptime` decreases and wraps, restarts and ambiguous jumps.
+  Duplicates and reused sequences are detected within a window of the last
+  1024 datagrams of each flow.
+- **Models.** Ten explanations per flow: the sequence advances per record or
+  per datagram, with no separation, by UDP source port, by sampling mode, by
+  sampling interval, or in reconstructed chains. Each model line gives its
+  subsequences, its losses in its own unit, `coverage_bp` (received units
+  per 10 000 of received plus lost), `unexplained_bp` and whether it fits.
+  The chains lines are labelled `heuristic`: a fit only says that the data
+  are compatible with interleaving.
+- **Conclusion.** One of `too_few_datagrams`, `no_explanation_fits`,
+  `several_explanations_fit`, `compatible_with_interleaving`,
+  `gap_limit_reached`, `single_sequence_per_record`,
+  `single_sequence_per_datagram`, `interleaved_by_source_port`,
+  `interleaved_by_sampling_mode` or `interleaved_by_sampling_interval`, with
+  `evidence` (`conclusive` or `insufficient`) and `loss_cause` (`none`,
+  `real_or_capture` or `undetermined`). Losses never choose between models.
+- **Experimental criteria.** Coverage of at least 9500 bp, at most 1 %
+  unexplained transitions, at least 3 datagrams per subsequence, 2
+  alternations in each direction for interleaving, 20 datagrams per flow, 64
+  gap ranges per subsequence and 32 detailed flows per file. They are printed
+  at the start of the section and are judgement calls, to be revised only
+  after real runs.
+- **What the codes mean.** Conclusions are about the capture, not facts
+  about the device, until checked against its configuration. `conclusive`
+  means that one explanation meets the experimental criteria, not that it
+  demonstrates how the exporter works inside. `loss_cause: none` means that
+  the selected model finds no gaps, not that nothing was lost;
+  `real_or_capture` cannot tell network, exporter and capturing-host losses
+  apart.
+- **`--detail`** adds the current rule's counters, per model the reasons for
+  a fit or not, the transition counts and per subsequence (up to 8, the rest
+  as `other`) datagrams, records, losses and `loss_bp`.
+- **Sharing.** Only the `netflow/5 sequence` section is meant to be shared;
+  the census lines before it are kept as they are. Errors name files by
+  position only; an internal error prints `internal error` and exits with 3. The chart of the *Traffic* page is drawn with
 [uPlot](https://github.com/leeoniya/uPlot) 1.6.32 (MIT), loaded by that page
 only.
 

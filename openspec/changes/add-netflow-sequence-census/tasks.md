@@ -93,9 +93,11 @@
 
 ## 6. Documentation and full checks
 
-- [ ] 6.1 Update the documentation:
+- [x] 6.1 Update the documentation:
   - README census section: the diagnostic, `--detail`, the models and the coverage, the experimental criteria, the conclusion vocabulary, that chains are heuristic, that conclusions are about the capture and, when the flow limit is reached, only about the analysed flows, and that duplicates are detected within a 1024-datagram window per flow;
   - `docs/architecture.md`: the procedure with a real capture, including noting tcpdump's kernel drops by hand, and the discrepancy between the archived `add-netflow-v5-input` D14 text and the census code (documented, not corrected);
   - `docs/vendors/README.md`: NF3 restated with how the diagnostic verifies it, with the corrected sign of the per-datagram case (gaps behind, not count − 1 lost), and NF6 added, both Pending, with NF6 never confirmed by chains alone;
   - CHANGELOG
-- [ ] 6.2 Run `scripts/tests` as in CI (Linux container, uid 1001, with git; it includes the agreement test with the receiver's `SequenceTracker`), the pre-commit hooks on every changed file and `openspec validate --all --strict`. Record the results
+- [x] 6.2 Run `scripts/tests` as in CI (Linux container, uid 1001, with git; it includes the agreement test with the receiver's `SequenceTracker`), the pre-commit hooks on every changed file and `openspec validate --all --strict`. Record the results
+
+  Results (group 6): `scripts/tests` in a Linux container as uid 1001 with git, no `GIT_*` variables and the shared `.git` read-only: 315 passed, including the agreement test with the receiver's `SequenceTracker`. Pre-commit hooks on the 15 files changed by the branch: confidentiality, licence headers, secrets, ruff check and ruff format passed. `openspec validate --all --strict`: 23 passed, 0 failed.
