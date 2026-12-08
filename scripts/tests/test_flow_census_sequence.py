@@ -435,7 +435,8 @@ def test_digests_and_ordinals_are_discarded_at_the_end_of_a_file(tmp_path: Path)
     for found in (first, second):
         assert (found._keys, found._sources, found._ports, found._source_ports) == ({}, {}, {}, {})
         for flow in found.flows:
-            assert not flow._recent and not flow._seen and not flow._seen_sequences
+            assert not flow._recent and not flow._seen and not flow._seen_contents
+            assert not flow._seen_sequences
             assert (flow._previous, flow._last, flow._highest, flow._pending) == (
                 None,
                 None,
@@ -445,3 +446,276 @@ def test_digests_and_ordinals_are_discarded_at_the_end_of_a_file(tmp_path: Path)
             assert not [
                 v for v in vars(flow).values() if isinstance(v, (bytes, flow_census.Datagram))
             ]
+
+
+# --- 3. Explanation models and chains ---------------------------------------------------
+
+
+def model(flow: flow_census.FlowSequence, unit: str, separation: str) -> flow_census.Model:
+    (found,) = [m for m in flow.models if (m.unit, m.separation) == (unit, separation)]
+    return found
+
+
+def fitting(flow: flow_census.FlowSequence) -> set[tuple[str, str]]:
+    return {(m.unit, m.separation) for m in flow.models if m.fits}
+
+
+def interleave(*sequences: list[Sent]) -> list[Sent]:
+    return [sent for group in zip(*sequences, strict=True) for sent in group]
+
+
+def test_every_model_is_built_in_a_fixed_order(tmp_path: Path) -> None:
+    flow = one_flow(tmp_path, netflow_sequence([30] * 3))
+    assert [(m.separation, m.unit) for m in flow.models] == [
+        (s, u) for s in flow_census.SEPARATIONS for u in flow_census.UNITS
+    ]
+
+
+def test_models_of_a_clean_sequence(tmp_path: Path) -> None:
+    flow = one_flow(tmp_path, netflow_sequence([30] * 40))
+    assert fitting(flow) == {("per_record", s) for s in flow_census.SEPARATIONS}
+    plain = model(flow, "per_record", "none")
+    assert (plain.lost, plain.coverage_bp, plain.total("received")) == (0, 10_000, 1200)
+    assert plain.transitions("first") == 1 and plain.transitions("in_sequence") == 39
+    assert not any(m.interleaved for m in flow.models if m.unit == "per_record")
+    per_datagram = model(flow, "per_datagram", "none")
+    assert per_datagram.transitions("ahead") == 39  # 29 datagrams missing each time
+    assert not per_datagram.fits
+
+
+def test_late_datagram_fills_a_recorded_gap(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 40)
+    payloads[2], payloads[3] = payloads[3], payloads[2]
+    plain = model(one_flow(tmp_path, payloads), "per_record", "none")
+    assert (plain.transitions("ahead"), plain.transitions("late")) == (1, 1)
+    assert (plain.lost, plain.coverage_bp) == (0, 10_000)
+    assert plain.fits
+
+
+def test_behind_outside_every_gap_is_an_overlap(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 110)
+    reused = netflow_sequence([30] * 110, uptime_ms=nfgen.UPTIME0 + 7)[5]
+    stream = [*payloads[:50], payloads[49], reused, *payloads[50:]]  # a duplicate, a reuse
+    flow = one_flow(tmp_path, stream)
+    plain = model(flow, "per_record", "none")
+    assert plain.total("datagrams") == 111  # the exact duplicate reaches no model
+    assert plain.transitions("overlap") == 1
+    assert (plain.total("received"), plain.lost) == (3300, 0)  # the overlap adds nothing
+    assert plain.fits  # 1 unexplained transition in 110 moves
+    short = model(one_flow(tmp_path, [*payloads[:50], reused]), "per_record", "none")
+    assert short.transitions("overlap") == 1
+    assert not short.fits  # 1 in 50 moves is over 1 %
+
+
+def test_gaps_beyond_the_limit_are_forgotten(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 150)
+    reused = netflow_sequence([30] * 150, uptime_ms=nfgen.UPTIME0 + 7)[140]
+    kept = [p for i, p in enumerate(payloads) if not (i % 2 == 1 and i < 140)]  # 70 gaps
+    flow = one_flow(tmp_path, [*kept, payloads[1], payloads[139], reused])
+    for m in flow.models:
+        if m.unit != "per_record" or m.separation == "chains":  # gaps of 60 split chains
+            continue
+        (sub,) = m.order
+        assert (sub.gaps_forgotten, sub.forgotten_lost, sub.forgotten) == (6, 180, (30, 360))
+        assert len(sub.gaps) == flow_census.MAX_GAP_RANGES - 1  # one filled afterwards
+        assert sub.transitions["uncertain"] == 1  # inside the forgotten span
+        assert sub.transitions["late"] == 1  # inside a recorded gap
+        assert sub.transitions["overlap"] == 1  # outside both
+        assert m.lost == 69 * 30
+        assert m.uncertain_or_forgotten
+
+
+def test_two_sequences_interleaved_by_source_port(tmp_path: Path) -> None:
+    a = [Sent(p, source_port=50001) for p in netflow_sequence([30] * 20)]
+    b = [Sent(p, source_port=50002) for p in netflow_sequence([30] * 20, start=700_000)]
+    (found,) = files(tmp_path, interleave(a, b))
+    (flow,) = found.flows
+    assert fitting(flow) == {("per_record", "by_source_port"), ("per_record", "chains")}
+    by_port = model(flow, "per_record", "by_source_port")
+    assert (len(by_port.order), by_port.lost, by_port.interleaved) == (2, 0, True)
+    assert [sub.datagrams for sub in by_port.order] == [20, 20]
+    assert by_port.partition_group == model(flow, "per_record", "chains").partition_group
+    assert by_port.partition_group != model(flow, "per_record", "none").partition_group
+    assert not model(flow, "per_record", "none").fits
+
+
+def test_exporter_advancing_per_datagram(tmp_path: Path) -> None:
+    flow = one_flow(tmp_path, netflow_sequence([5] * 40, per_datagram=True))
+    assert ("per_datagram", "none") in fitting(flow)
+    assert ("per_record", "none") not in fitting(flow)
+    assert model(flow, "per_record", "none").transitions("overlap") == 32  # 4 in each 5
+    assert model(flow, "per_datagram", "none").lost == 0
+
+
+def test_exporter_advancing_per_datagram_with_a_loss(tmp_path: Path) -> None:
+    payloads = netflow_sequence([5] * 40, per_datagram=True)
+    del payloads[10]
+    per_datagram = model(one_flow(tmp_path, payloads), "per_datagram", "none")
+    assert (per_datagram.lost, per_datagram.coverage_bp) == (1, 9750)  # in datagrams
+    assert per_datagram.fits
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "fits"),
+    [
+        ((1, 100), (2, 100), {"by_sampling_mode"}),
+        ((1, 100), (1, 200), {"by_sampling_interval"}),
+        ((1, 100), (2, 200), {"by_sampling_mode", "by_sampling_interval"}),
+    ],
+)
+def test_separation_by_sampling(
+    tmp_path: Path, first: tuple[int, int], second: tuple[int, int], fits: set[str]
+) -> None:
+    a = netflow_sequence([30] * 20, mode=first[0], interval=first[1])
+    b = netflow_sequence([30] * 20, start=700_000, mode=second[0], interval=second[1])
+    (found,) = files(tmp_path, interleave([Sent(p) for p in a], [Sent(p) for p in b]))
+    (flow,) = found.flows
+    assert fitting(flow) == {("per_record", s) for s in fits} | {("per_record", "chains")}
+    assert all(model(flow, "per_record", s).interleaved for s in fits)
+
+
+def test_more_than_eight_subsequences(tmp_path: Path) -> None:
+    sequences = [
+        [Sent(p, source_port=50000 + n) for p in netflow_sequence([30] * 3, start=n * 100_000)]
+        for n in range(10)
+    ]
+    (found,) = files(tmp_path, interleave(*sequences))
+    (flow,) = found.flows
+    by_port = model(flow, "per_record", "by_source_port")
+    assert (len(by_port.order), by_port.lost, by_port.fits) == (10, 0, True)
+    chains = model(flow, "per_record", "chains")
+    assert len(chains.order) == flow_census.MAX_CHAINS
+    assert not chains.fits
+
+
+def test_subsequences_beyond_the_limit_are_not_modelled(tmp_path: Path) -> None:
+    n = flow_census.MAX_SUBSEQUENCES + 2
+    sequences = [
+        [Sent(p, source_port=40000 + i) for p in netflow_sequence([30] * 3, start=i * 10_000)]
+        for i in range(n)
+    ]
+    (found,) = files(tmp_path, interleave(*sequences))
+    (flow,) = found.flows
+    by_port = model(flow, "per_record", "by_source_port")
+    assert (len(by_port.order), by_port.unmodelled) == (flow_census.MAX_SUBSEQUENCES, 6)
+    assert not by_port.fits
+
+
+def test_chains_separate_two_sequences_with_the_same_key(tmp_path: Path) -> None:
+    a = [Sent(p) for p in netflow_sequence([30] * 20)]
+    b = [Sent(p) for p in netflow_sequence([30] * 20, start=700_000)]
+    (found,) = files(tmp_path, interleave(a, b))
+    (flow,) = found.flows
+    assert fitting(flow) == {("per_record", "chains")}
+    chains = model(flow, "per_record", "chains")
+    assert (len(chains.order), chains.lost, chains.fragments, chains.interleaved) == (2, 0, 0, True)
+
+
+def test_chains_of_a_lossy_single_sequence(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 40)
+    del payloads[20]  # d = 30: within the margin, the same chain
+    chains = model(one_flow(tmp_path, payloads), "per_record", "chains")
+    assert (len(chains.order), chains.lost, chains.coverage_bp) == (1, 30, 9750)
+    assert chains.fits and not chains.interleaved
+
+
+def test_double_loss_splits_chains_without_interleaving(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 40)
+    del payloads[20:22]  # d = 60: beyond the margin, a new chain
+    flow = one_flow(tmp_path, payloads)
+    chains = model(flow, "per_record", "chains")
+    assert (len(chains.order), chains.lost) == (2, 0)
+    assert chains.fits and not chains.interleaved  # one after the other: explains nothing new
+    assert model(flow, "per_record", "none").lost == 60
+
+
+def test_restart_resolved_within_a_subsequence(tmp_path: Path) -> None:
+    before = netflow_sequence([30] * 25, start=500_000)
+    after = netflow_sequence([30] * 5, start=0, uptime_ms=5_000)
+    a = [Sent(p, source_port=50001) for p in before + after]
+    b = [Sent(p, source_port=50002) for p in netflow_sequence([30] * 30, start=2_000_000)]
+    (found,) = files(tmp_path, interleave(a, b))
+    (flow,) = found.flows
+    by_port = model(flow, "per_record", "by_source_port")
+    first, second = by_port.order
+    assert (first.transitions["restart"], first.transitions["ambiguous"]) == (1, 0)
+    assert second.transitions["restart"] == 0
+    assert (by_port.lost, by_port.fits) == (0, True)
+
+
+def test_very_late_datagram_before_the_capture_is_uncertain(tmp_path: Path) -> None:
+    """Behind the first sequence seen, nothing confirms an overlap (D5): the
+    datagram is uncertain_start, neither for nor against the fit."""
+    payloads = netflow_sequence([30] * 1200)
+    stream = [*payloads[1000:1100], payloads[100], *payloads[1100:1104]]
+    plain = model(one_flow(tmp_path, stream), "per_record", "none")
+    assert plain.transitions("uncertain_start") == 1
+    assert (plain.transitions("overlap"), plain.transitions("uncertain")) == (0, 0)
+    assert (plain.transitions("restart"), plain.transitions("ambiguous")) == (0, 0)
+    assert (plain.total("received"), plain.lost) == (104 * 30, 0)
+    assert plain.fits and not plain.uncertain_or_forgotten
+
+
+def test_datagrams_behind_the_start_are_neutral(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 40)
+    stream = [*payloads[5:25], payloads[2], payloads[3], payloads[4], *payloads[25:]]
+    plain = model(one_flow(tmp_path, stream), "per_record", "none")
+    assert plain.transitions("uncertain_start") == 3  # 3 in 37 moves would exceed 1 %
+    assert plain.fits
+
+
+def test_model_state_is_discarded_at_the_end_of_a_file(tmp_path: Path) -> None:
+    """The partition digest is internal: compared at the end of the file, then
+    discarded; only the small index of the group remains (D8)."""
+    a = [Sent(p, source_port=50001) for p in netflow_sequence([30] * 5)]
+    b = [Sent(p, source_port=50002) for p in netflow_sequence([30] * 5, start=700_000)]
+    (found,) = files(tmp_path, interleave(a, b))
+    for m in found.flows[0].models:
+        assert m.subsequences == {} and m._switches == {} and m._partition is None
+        assert 0 <= m.partition_group < len(flow_census.SEPARATIONS) * 2
+        held = {k: v for k, v in vars(m).items() if k not in ("unit", "separation")}
+        assert not [v for v in held.values() if isinstance(v, (bytes, str))]
+        for sub in m.order:
+            assert (sub._last, sub._expected, sub._pending) == (None, None, [])
+
+
+def test_one_late_datagram_inside_another_subsequence_is_not_interleaving(
+    tmp_path: Path,
+) -> None:
+    payloads = netflow_sequence([30] * 20)
+    a = [Sent(p, source_port=50001) for p in payloads[:10]]
+    b = [Sent(p, source_port=50002) for p in payloads[10:]]
+    stream = [*a[:9], *b[:5], a[9], *b[5:]]  # A->B twice, B->A once
+    (found,) = files(tmp_path, stream)
+    by_port = model(found.flows[0], "per_record", "by_source_port")
+    assert len(by_port.order) == 2
+    assert not by_port.interleaved
+
+
+def test_alternations_needed_in_each_direction(tmp_path: Path) -> None:
+    a = [Sent(p, source_port=50001) for p in netflow_sequence([30] * 3)]
+    b = [Sent(p, source_port=50002) for p in netflow_sequence([30] * 3, start=700_000)]
+    for stream, expected in (
+        ([a[0], b[0], a[1], b[1], a[2], b[2]], True),  # A->B 3, B->A 2
+        ([a[0], a[1], b[0], a[2], b[1], b[2]], False),  # A->B 2, B->A 1
+    ):
+        (found,) = files(tmp_path, stream)
+        assert model(found.flows[0], "per_record", "by_source_port").interleaved is expected
+
+
+def test_identical_datagram_from_another_source_port(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 40)
+    stream = [Sent(p, source_port=50001) for p in payloads]
+    stream.insert(11, Sent(payloads[10], source_port=50002))  # same content, other port
+    stream.insert(12, Sent(payloads[10], source_port=50001))  # an exact duplicate
+    (found,) = files(tmp_path, stream)
+    (flow,) = found.flows
+    assert flow.anomalies["cross_port_identical"] == 1
+    assert flow.anomalies["duplicates"] == 1
+    assert flow.anomalies["sequence_reused"] == 0
+    for m in flow.models:
+        expected = 41 if m.separation == "by_source_port" else 40
+        assert m.total("datagrams") + m.unmodelled == expected
+    by_port = model(flow, "per_record", "by_source_port")
+    assert [sub.datagrams for sub in by_port.order] == [40, 1]
+    assert model(flow, "per_record", "none").transitions("overlap") == 0

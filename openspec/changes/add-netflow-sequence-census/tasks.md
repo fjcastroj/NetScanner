@@ -30,13 +30,13 @@
 
 ## 3. Explanation models
 
-- [ ] 3.1 Add the models of design D5:
+- [x] 3.1 Add the models of design D5:
   - per-record and per-datagram units, each with the separations none, source port, sampling mode and sampling interval;
   - duplicates excluded;
   - each datagram classified as one transition, with outstanding loss, received units and `coverage_bp` as defined;
   - losses in the model's own unit only, never records estimated from datagrams;
   - resets, ambiguous transitions, the fit criteria;
-  - per subsequence (up to 8, the rest as `other`) datagrams, records, losses and `loss_bp`.
+  - per subsequence: datagrams, records and losses kept for every subsequence; the grouping into up to 8 plus `other` and `loss_bp` are computed in group 5, when the output is rendered.
 
   Tests:
   - the coverage of each transition class (late fills recorded gaps; a datagram behind that is not inside a gap is an overlap; duplicates, overlaps, uncertain and ambiguous datagrams add nothing);
@@ -45,7 +45,7 @@
   - an exporter advancing per datagram, with and without a withheld datagram;
   - separation by sampling mode and by sampling interval;
   - more than 8 subsequences
-- [ ] 3.2 Add the reconstructed chains of design D6: greedy assignment in capture order, at most 8 chains, chains under 3 datagrams counted as `fragments`. Tests: two interleaved sequences with the same key and source port; a lossy single sequence
+- [x] 3.2 Add the reconstructed chains of design D6: greedy assignment in capture order, at most 8 chains, chains under 3 datagrams counted as `fragments`. Tests: two interleaved sequences with the same key and source port; a lossy single sequence
 
 ## 4. Conclusions and flow selection
 
@@ -89,7 +89,7 @@
   - a forced internal error.
 
   Check the exit codes 2, 2, 2, 2, 0 and 3, and that the token is absent from stdout and stderr
-- [ ] 5.3 Add the confidentiality test of the diagnostic, run with and without `--detail`. It uses synthetic captures with IPv4 and IPv6 documentation source addresses, distinctive source and destination ports, engine ids and sampling intervals, in a directory and file named with a distinctive token. None of those values, the token, the capture timestamps, the payload bytes or any payload digest appears in stdout or stderr
+- [ ] 5.3 Add the confidentiality test of the diagnostic, run with and without `--detail`. It uses synthetic captures with IPv4 and IPv6 documentation source addresses, distinctive source and destination ports, engine ids and sampling intervals, in a directory and file named with a distinctive token. None of those values, the token, the capture timestamps, the payload bytes, any payload digest or any model partition digest appears in stdout or stderr
 
 ## 6. Documentation and full checks
 
