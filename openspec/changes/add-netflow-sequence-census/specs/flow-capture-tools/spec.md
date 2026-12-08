@@ -46,7 +46,7 @@ The repository SHALL include a standalone command, `scripts/flow_census.py`, tha
 ## ADDED Requirements
 
 ### Requirement: RF-23 NetFlow v5 sequence flows per file
-The census SHALL group the well-formed NetFlow v5 datagrams of each file into sequence flows keyed by source address, destination port, `engine_type` and `engine_id`, numbered from 1 in order of their first datagram in that file, and SHALL process each flow's datagrams in capture order. Each file SHALL start with no flows and no expected sequence, so that nothing is carried from one file to the next. Per file, it SHALL print totals over all its flows, including the number of flows not detailed. At most 32 flows per file SHALL be detailed, chosen deterministically with the flows that show anomalies first, and the flows not detailed SHALL NOT be identified in any way. Per detailed flow, it SHALL print the datagrams, the records and the records that appear lost by the receiver's current rule as separate counts.
+The census SHALL group the well-formed NetFlow v5 datagrams of each file into sequence flows keyed by source address, destination port, `engine_type` and `engine_id`, numbered from 1 in order of their first datagram in that file, and SHALL process each flow's datagrams in capture order. Each file SHALL start with no flows and no expected sequence, so that nothing is carried from one file to the next. Per file, it SHALL print totals over all its flows, including the number of flows not detailed. At most 1024 flows per file SHALL be tracked: the datagrams and records of further flows SHALL be included in the file's totals, the output SHALL state that the limit was reached, and the conclusions of the analysed flows SHALL NOT be presented as conclusions about the whole capture. At most 32 flows per file SHALL be detailed, chosen deterministically with the flows that show anomalies first, and the flows not detailed SHALL NOT be identified in any way. Per detailed flow, it SHALL print the datagrams, the records and the records that appear lost by the receiver's current rule as separate counts.
 
 #### Scenario: One sequence without losses
 - **WHEN** a file holds 40 datagrams of one exporter whose sequences follow each other by their record counts
@@ -68,19 +68,25 @@ The census SHALL group the well-formed NetFlow v5 datagrams of each file into se
 - **WHEN** a file holds datagrams from two documentation source addresses to the same port, and from one of them to a second port, all with the same engine values
 - **THEN** the file reports 3 flows, numbered by first appearance, and no address or port appears in the output
 
+#### Scenario: More flows than are tracked
+- **WHEN** a file holds 1026 flows
+- **THEN** 1024 flows are analysed, the file totals include the datagrams and records of the other 2, and the output states that the flow limit was reached
+
 #### Scenario: More flows than are detailed
 - **WHEN** a file holds 40 flows, of which only the last to appear has a withheld datagram
 - **THEN** 32 flows are detailed, the flow with the withheld datagram is one of them, the file totals count all 40 flows and their datagrams and losses, `flows_not_detailed` is 8, and two runs give identical output
 
 ### Requirement: RF-23 Sequence anomalies counted per flow
 Per detailed flow, the census SHALL print the distribution of the difference between the received and the expected sequence, in these ranges: first datagram, zero, ahead 1 to 30, ahead 31 to 1000, ahead 1001 to 1000000, ahead over 1000000, behind 1 to 30, behind 31 to 10000 and behind over 10000. It SHALL also print the counts of:
-- duplicates (same sequence and same content) and reused sequences (same sequence, other content);
+- duplicates (same sequence and same content) and reused sequences (same sequence, other content), detected within a window of the last 1024 datagrams of the flow;
 - late datagrams (arriving after a datagram with a later sequence);
 - `sys_uptime` decreases, and those over 60 seconds;
 - `flow_sequence` wraps and `sys_uptime` wraps, each separately;
 - restarts and ambiguous joint backward jumps.
 
-A joint backward jump of `flow_sequence` and `sys_uptime` SHALL be counted as a restart only when the datagrams that follow it continue from it coherently in sequence and time. It SHALL be counted as a late datagram when they continue the earlier sequence, and as ambiguous otherwise.
+A joint backward jump of `flow_sequence` and `sys_uptime` SHALL be counted as a restart only when the datagrams that follow it continue from it coherently in sequence and time. It SHALL be counted as a late datagram when they continue the earlier sequence, and as ambiguous when both hold, when neither holds or when nothing follows. A following datagram continues when d = its sequence − (previous sequence + previous record count), modulo 2³², is between 0 and 30 (between 0 and 1 for the per-datagram unit, with a step of 1) and `sys_uptime` does not go back.
+
+Payload digests SHALL never be printed, also with `--detail`, and SHALL be discarded with the ordinals at the end of each file.
 
 #### Scenario: Duplicated datagrams
 - **WHEN** two datagrams of a lossless sequence are received twice with the same content
@@ -93,6 +99,14 @@ A joint backward jump of `flow_sequence` and `sys_uptime` SHALL be counted as a 
 #### Scenario: Exporter restart confirmed by the following datagrams
 - **WHEN** after 25 datagrams both `flow_sequence` and `sys_uptime` go back to low values and the next datagrams continue from there in sequence and time
 - **THEN** the flow counts 1 restart, 0 ambiguous jumps, 1 `sys_uptime` decrease over 60 seconds, 0 apparently lost records and no wrap
+
+#### Scenario: Restart followed by a lost datagram
+- **WHEN** a restart is followed by the loss of one datagram of 30 records and the sequence then continues
+- **THEN** the restart is confirmed, because d = 30 is within the margin, and not counted as ambiguous
+
+#### Scenario: Following datagrams compatible with both explanations
+- **WHEN** the datagrams after a joint backward jump continue both from it and from the datagram before it
+- **THEN** the jump is counted as ambiguous
 
 #### Scenario: Very late datagram that looks like a restart
 - **WHEN** a datagram with a sequence and a `sys_uptime` both far below the current ones arrives, and the next datagrams continue the current sequence and time

@@ -82,7 +82,8 @@ The census replaces each value with an ordinal as soon as it reads it, in per-fi
 - **Capture order.** Datagrams are processed in the order of the file's records, never sorted.
 - **Bounds.**
   - The state per flow is bounded: counters, the models' expected values, a lookahead of 3 datagrams (D7) and a window of 1024 digests (D4).
-  - At most 1024 flows per file are tracked. Datagrams of further flows are counted as `untracked` in the file totals.
+  - At most 1024 flows per file are tracked. Datagrams of further flows are not analysed. Their datagrams and records are counted (`untracked_datagrams`, `untracked_records`) and included in the file's general totals.
+  - When that happens, the output says so explicitly (`flow_limit_reached: 1` in the file totals; D9). The conclusions of the analysed flows are about those flows only. They are not extrapolated to the whole capture, and the README says so.
 - Only well-formed datagrams take part, by the census's existing checks (count 1 to 30 and length `24 + 48 × count`). Malformed ones are already counted by the existing lines.
 
 ### D4. Counts per flow — Decision
@@ -102,7 +103,10 @@ The census replaces each value with an ordinal as soon as it reads it, in per-fi
 | `restarts`, `restarts_ambiguous` | joint backward jumps resolved by D7 |
 
 - 30 is the most records one datagram holds. The other ranges reuse the receiver's thresholds, so each range tells which branch of its rule a gap took.
-- Digests are 8-byte BLAKE2b values, kept in memory only and never printed.
+- **Window.** Duplicates and reused sequences are detected only within a window of the last 1024 datagrams of each flow, by sequence and digest. A repeat of a datagram older than that is not recognised: it is processed as a datagram behind the expected sequence. The README states the limit.
+- **Digests.** Digests are 8-byte BLAKE2b values. They are kept in memory only and are never printed, with or without `--detail`. Like the ordinals of D2, they are discarded when each file ends, together with every datagram kept for the resolution and the models. Only counts remain. A test checks it.
+- Duplicates and reused sequences are counted as such and take no further part: no `sys_uptime` or sequence step, no `late`, no D7 resolution. The current rule still sees them, as the receiver does.
+- The gap distribution and the current rule are computed on arrival. `late`, `restarts` and `restarts_ambiguous` are counted after D7 has resolved any pending joint backward jump.
 
 ### D5. Models, transitions and coverage — Decision
 
@@ -181,11 +185,20 @@ Chains with fewer than 3 datagrams are counted as `fragments` and make the model
 A datagram whose sequence goes back by more than 10 000 units **and** whose `sys_uptime` goes back by more than 60 s, wraps excluded, is only a candidate. A very late datagram looks the same.
 
 The census resolves it with the datagrams that follow it in the same subsequence, up to 3, by temporal coherence:
-- **Restart.** The following datagrams continue the candidate's sequence (d = 0 from its next value) with `sys_uptime` not below its own. The candidate starts a new segment, counted as `restarts`.
-- **Late.** The following datagrams continue the sequence expected before the candidate, with `sys_uptime` not below the last value before it. The candidate is classified `late`, and nothing restarts.
-- **Ambiguous.** Neither holds, both hold, or the file ends before any following datagram. It is counted as `restarts_ambiguous` and is an `ambiguous` transition.
+**Continue.** For each following datagram, in turn from an origin, d = received sequence − (previous sequence + previous step), modulo 2³². It is measured against the expected value, never on the raw advance between sequences.
+- The step is the previous datagram's record count for the per-record unit, and 1 for the per-datagram unit.
+- It must hold that 0 ≤ d ≤ 30 for the per-record unit: at most one lost datagram of the NetFlow v5 maximum of 30 records. For the per-datagram unit it must hold that 0 ≤ d ≤ 1.
+- `sys_uptime` must not go back; a wrap is not going back.
+
+**The three outcomes.**
+- **Restart.** The following datagrams continue from the candidate. The candidate starts a new segment, counted as `restarts`.
+- **Late.** The following datagrams continue from the last datagram accepted before the candidate. The candidate is classified `late`, and nothing restarts.
+- **Ambiguous.** Both hold, neither holds, or the file ends before any following datagram. It is counted as `restarts_ambiguous` and is an `ambiguous` transition.
+  - With the candidate thresholds (more than 10 000 units back), a capture cannot satisfy both continuations, because the two expected values are more than 10 000 apart. The rule still states it, and a unit test of the resolution function checks it.
 
 The receiver's rule, copied for `current_rule`, keeps its own behaviour and counts a restart at once.
+
+The flow-level counts (D4) resolve jumps over the whole flow. The models (D5) resolve them within each subsequence, with the same rule.
 
 - *Alternative: trust the joint jump, as the receiver does.* Discarded: the user asked to tell a late datagram apart.
 - *Alternative: a longer lookahead.* The bound of 3 keeps the state small. A larger one may be revisited after real runs.
@@ -232,8 +245,9 @@ When the explanation is the same, the simplest separation names it, in the order
 - one `netflow/5 sequence criterion <name>: <number>` line per D8 constant, and `max_detailed_flows`.
 
 **Per file**, always printed: `netflow/5 sequence file F totals:` with fields over all its flows, detailed or not:
-- `flows`, `flows_detailed`, `flows_not_detailed`, `untracked_datagrams`;
-- `datagrams`, `records`, `apparently_lost_records_current_rule`;
+- `flows`, `flows_detailed`, `flows_not_detailed`;
+- `flow_limit_reached` (0 or 1), `untracked_datagrams`, `untracked_records`;
+- `datagrams` and `records`, including those of untracked flows, and `apparently_lost_records_current_rule`, which covers the tracked flows only;
 - `duplicates`, `late`, `restarts`, `restarts_ambiguous`.
 
 **Per detailed flow, compact (default):**
@@ -311,9 +325,10 @@ Both stay Pending in `docs/vendors/README.md`. No result of a real capture enter
 
 ### D13. Known issue of the receiver, out of scope — Pending analysis
 
-With an exporter that advances per datagram, the receiver's rule (`netflow/sequence.py`, `add-netflow-v5-input` D10) treats the gaps behind as out of order and returns `lost = −count` for each such datagram.
-- The reception adds it as `max(0, lost_flows + lost)` (`netflow/records.py`), and the database requires `lost_flows ≥ 0`. So the stored value is never negative.
-- The negative sum is clamped at 0 per reception, that is per interval. Real losses counted earlier in the same interval can therefore be cancelled, and an exporter that advances per datagram shows 0 lost flows instead of a sign of trouble.
+With an exporter that advances per datagram, the receiver's rule (`netflow/sequence.py`, `add-netflow-v5-input` D10) treats the gaps behind as out of order and gives back `count` flows for each such datagram.
+- **The stored value is never negative.** The reception adds the outcome as `max(0, lost_flows + lost)` (`netflow/records.py`), and the database requires `lost_flows ≥ 0`.
+- **Out-of-order datagrams can cancel real losses.** The sum is clamped at 0 per reception, that is per interval, so out-of-order datagrams can cancel real losses counted in the same interval. An exporter that advances per datagram shows 0 lost flows.
+- **A counter at zero does not prove that there were no losses.**
 - The same give-back happens with any datagram behind the expected sequence that does not fill a gap, for example a duplicate.
 
 This change does not touch the receiver or any production component. The issue is recorded in `docs/vendors/README.md` beside NF3 as pending analysis. Whether and how to correct it depends on what the diagnostic finds on the real captures.
