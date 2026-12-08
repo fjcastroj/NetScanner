@@ -78,7 +78,7 @@ The census SHALL group the well-formed NetFlow v5 datagrams of each file into se
 
 ### Requirement: RF-23 Sequence anomalies counted per flow
 Per detailed flow, the census SHALL print the distribution of the difference between the received and the expected sequence, in these ranges: first datagram, zero, ahead 1 to 30, ahead 31 to 1000, ahead 1001 to 1000000, ahead over 1000000, behind 1 to 30, behind 31 to 10000 and behind over 10000. It SHALL also print the counts of:
-- duplicates (same sequence and same content) and reused sequences (same sequence, other content), detected within a window of the last 1024 datagrams of the flow;
+- duplicates (same sequence, same content and same UDP source port), identical datagrams from another source port (same sequence and content), and reused sequences (same sequence, other content), detected within a window of the last 1024 datagrams of the flow;
 - late datagrams (arriving after a datagram with a later sequence);
 - `sys_uptime` decreases, and those over 60 seconds;
 - `flow_sequence` wraps and `sys_uptime` wraps, each separately;
@@ -86,7 +86,7 @@ Per detailed flow, the census SHALL print the distribution of the difference bet
 
 A joint backward jump of `flow_sequence` and `sys_uptime` SHALL be counted as a restart only when the datagrams that follow it continue from it coherently in sequence and time. It SHALL be counted as a late datagram when they continue the earlier sequence, and as ambiguous when both hold, when neither holds or when nothing follows. A following datagram continues when d = its sequence − (previous sequence + previous record count), modulo 2³², is between 0 and 30 (between 0 and 1 for the per-datagram unit, with a step of 1) and `sys_uptime` does not go back.
 
-Payload digests SHALL never be printed, also with `--detail`, and SHALL be discarded with the ordinals at the end of each file.
+Payload digests, and the digests of how each model partitions the datagrams, SHALL never be printed, also with `--detail`, and SHALL be discarded with the ordinals at the end of each file.
 
 #### Scenario: Duplicated datagrams
 - **WHEN** two datagrams of a lossless sequence are received twice with the same content
@@ -134,13 +134,15 @@ Each line SHALL give:
 - whether the model fits the experimental criteria.
 
 **Coverage and transitions.**
-- Exact duplicates SHALL be excluded from every model.
-- Every other datagram SHALL be classified once as first, in sequence, ahead, late, overlap, uncertain, restart, reset or ambiguous.
-- A datagram behind the expected sequence SHALL be late only when its whole range lies inside gaps recorded earlier, which it then fills. Otherwise it SHALL be an overlap, which counts against the fit.
+- Exact duplicates SHALL be excluded from every model. An identical datagram from another source port SHALL reach only the models separated by source port.
+- Every other datagram SHALL be classified once as first, in sequence, ahead, late, overlap, uncertain, uncertain before the start, restart, reset or ambiguous.
+- A datagram behind the expected sequence SHALL be late only when its whole range lies inside gaps recorded earlier, which it then fills. A datagram behind the first sequence seen in its segment, with nothing to confirm an overlap, SHALL be uncertain before the start, counting neither for nor against the fit. Otherwise it SHALL be an overlap, which counts against the fit.
 - At most 64 gap ranges SHALL be recorded per subsequence. Beyond that, the oldest ranges are forgotten (their units stay lost) and are covered by one forgotten span. A datagram behind that could have filled a forgotten range SHALL be counted apart as uncertain, never as a confirmed overlap.
 - Coverage SHALL be the received units divided by the received units plus the units still lost, with overlap, uncertain and ambiguous datagrams adding nothing to either.
 
 **Chains.** The reconstructed-chains lines SHALL be labelled as heuristic.
+
+**Interleaving.** A separated model SHALL be counted as interleaved only when two of its subsequences, taking only their datagrams in capture order, switch from one to the other a minimum number of times in each direction, an experimental criterion printed with the others. One late datagram inside another subsequence SHALL NOT make them interleaved.
 
 **Never printed.** The census SHALL NOT print the values that separate the subsequences, and SHALL NOT choose or rank a model by its number of losses.
 

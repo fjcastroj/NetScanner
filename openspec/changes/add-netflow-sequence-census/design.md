@@ -93,7 +93,8 @@ The census replaces each value with an ordinal as soon as it reads it, in per-fi
 | `datagrams`, `records` | well-formed datagrams and the sum of their `count` |
 | `apparently_lost_records current_rule` (with `out_of_order` and `restarts` of that rule) | a copy of the receiver's rule, run on this flow only |
 | gap distribution | d against the current rule's expected sequence, before its restart decision, in the ranges: first datagram, zero, ahead 1–30, 31–1000, 1001–1000000, over 1000000, behind 1–30, 31–10000, over 10000 |
-| `duplicates` | same sequence, same count and the same payload digest as a datagram within the last 1024 of the flow |
+| `duplicates` | same sequence, same payload digest and same UDP source port as a datagram within the last 1024 of the flow |
+| `cross_port_identical` | same sequence and same payload digest as a datagram in that window, from another UDP source port. It is not removed before the models: it reaches only the models separated by source port, and takes no part in the steps, `late` or D7 |
 | `sequence_reused` | same sequence as a datagram in that window, with another digest |
 | `late` | not a duplicate, and its sequence is lower than the highest sequence already seen in the flow (modulo 2³², within half the space) |
 | `uptime_back` | `sys_uptime` lower than the previous datagram's, wraps excluded |
@@ -127,7 +128,7 @@ The census replaces each value with an ordinal as soon as it reads it, in per-fi
 
 That makes 10 models per flow.
 
-**Transitions.** Every datagram of a subsequence, in capture order, is classified exactly once. Exact duplicates (D4) are removed first, from every model. They are neither received nor lost and are reported only by `duplicates`. For the others, with d the difference from the subsequence's expected sequence, in the model's unit:
+**Transitions.** Every datagram of a subsequence, in capture order, is classified exactly once. Exact duplicates (D4) are removed first, from every model. A `cross_port_identical` datagram reaches only the `by_source_port` models. They are neither received nor lost and are reported only by `duplicates`. For the others, with d the difference from the subsequence's expected sequence, in the model's unit:
 
 | Class | Condition | Effect |
 |---|---|---|
@@ -139,6 +140,7 @@ That makes 10 models per flow.
 | `restart` | a joint backward jump resolved as a restart by D7 | expected restarts from it; no loss |
 | `reset` | any other jump outside the ranges above | expected restarts from it; no loss; counts as unexplained |
 | `uncertain` | a datagram behind the expected sequence whose range is not wholly inside recorded gaps but touches the forgotten span (below): it may fill a gap that was forgotten, or repeat received units | expected unchanged; no loss and nothing received; counted apart |
+| `uncertain_start` | a datagram behind the expected sequence, not wholly inside recorded gaps nor touching the forgotten span, whose range starts before the first datagram of the current segment (the start of the capture, or of the last restart or reset): nothing seen can confirm an overlap | expected unchanged; no loss and nothing received; neutral: it counts neither for nor against the fit |
 | `ambiguous` | a joint backward jump that D7 cannot resolve | expected unchanged; no loss |
 
 - **Gaps and their limit.** The recorded gaps of a subsequence are kept as at most 64 ranges, so that the state per subsequence stays bounded.
@@ -146,9 +148,10 @@ That makes 10 models per flow.
   - The subsequence keeps one *forgotten span*: from the start of the oldest forgotten range to the end of the newest one. It may also cover units that were received.
   - A datagram behind the expected sequence whose range is inside recorded gaps is `late`, as before.
   - If its range is not wholly inside recorded gaps but intersects the forgotten span, the census cannot tell a late fill from a repeat. It is `uncertain`, never a confirmed `overlap`, and it is counted apart (`uncertain`).
-  - Only a range that intersects neither recorded gaps wholly nor the forgotten span is an `overlap`.
+  - A range that intersects neither and starts before the segment's first datagram is `uncertain_start`.
+- Only a range that intersects neither recorded gaps wholly nor the forgotten span, inside the segment, is an `overlap`.
   - `gaps_forgotten` counts the forgotten ranges of each model (shown with `--detail`).
-- **Received units.** Each datagram adds its step to `received`, except duplicates, `overlap`, `uncertain` and `ambiguous` datagrams, which add nothing.
+- **Received units.** Each datagram adds its step to `received`, except duplicates, `overlap`, `uncertain`, `uncertain_start` and `ambiguous` datagrams, which add nothing.
 - *Why gaps, not a counter.* With a plain counter, an exporter that advances per datagram (d = 1 − count < 0 at every datagram) would look like a run of late datagrams that give back nothing, and the per-record model would fit it with full coverage.
 
 **Coverage.** `coverage_bp = ⌊10 000 × received ÷ (received + outstanding loss)⌋`, summed over the model's subsequences, with outstanding loss as it stands at the end of the file. It is 10 000 when nothing is lost.
@@ -156,8 +159,22 @@ That makes 10 models per flow.
 **Fit.** A model *fits* when all of these hold:
 - `coverage_bp` ≥ 9500;
 - `reset` = 0;
-- `overlap` + `uncertain` + `ambiguous` ≤ 1 % of the model's transitions (datagrams that are not `first`);
+- `overlap` + `uncertain` + `ambiguous` ≤ 1 % of the model's transitions (datagrams that are neither `first` nor `uncertain_start`);
 - every subsequence has at least 3 datagrams.
+
+The thresholds (9500 bp, 1 %, 3 datagrams, and the 2 alternations below) are experimental criteria (D8). They are printed as such and stay experimental until real results exist; they are not tuned on synthetic captures alone.
+
+**Interleaved subsequences.** A model with a separation (attribute or chains) is *interleaved* when two of its subsequences show a minimum of alternation: taking only the datagrams of those two, in capture order, the arrivals switch from the first to the second at least 2 times **and** from the second to the first at least 2 times (`MIN_ALTERNATIONS`, experimental, printed with the other criteria).
+- One late datagram of one subsequence inside another is one switch each way: not interleaved. `A B A B A` is interleaved; `A A B A B B` is not.
+- The switches are counted on arrival, per pair of subsequences, with at most 64 × 63 counters; they are discarded when the file ends.
+- *Alternative: at least 3 datagrams of each within the span where both exist.* Discarded: it needs the arrival positions of every datagram, unbounded state.
+- Subsequences that only follow one another explain nothing that the unseparated model does not. Examples: a single sequence split into two chains by two consecutive lost datagrams (60 records, beyond the margin of 30), or by one change of source port after a restart.
+- Such a model may still fit, and its line says so. In D8 it counts as a distinct explanation only when it is interleaved.
+- *Found in implementation (group 3):* without this rule, one double loss in a clean sequence made the chains model fit with no loss, and the flow fell to `several_explanations_fit`.
+
+**Partition digest.** Each model keeps a digest of which subsequence each datagram went to, only to find models with the same partition (D8). It is internal: never printed, also with `--detail`; at the end of each file the models are grouped by unit and digest, and the digests are discarded. Only the index of the group's first model remains.
+
+**Subsequences per model.** At most 64 subsequences per model are tracked. Datagrams of further ones are not modelled (`unmodelled`), and the model does not fit.
 
 **Uncertain transitions in the conclusion.** An explanation whose model has any `uncertain` transition, or any forgotten gap, is never conclusive. D8 gives it evidence `insufficient` with the conclusion `gap_limit_reached`, because the uncertain datagrams could change its losses and its coverage.
 
@@ -213,7 +230,7 @@ The flow-level counts (D4) resolve jumps over the whole flow. The models (D5) re
 |---|---|---|
 | fewer than 20 datagrams | `too_few_datagrams` | `insufficient` |
 | no model fits | `no_explanation_fits` | `insufficient` |
-| more than one distinct explanation fits, chains included | `several_explanations_fit` | `insufficient` |
+| more than one distinct explanation fits, chains included (a separation counts only if interleaved, with at least 2 alternations in each direction, D5) | `several_explanations_fit` | `insufficient` |
 | only the chains model fits | `compatible_with_interleaving` | `insufficient` |
 | exactly one, but its model has `uncertain` transitions or forgotten gaps (D5) | `gap_limit_reached` | `insufficient` |
 | exactly one, `per_record` with no separation | `single_sequence_per_record` | `conclusive` |
@@ -229,7 +246,7 @@ When the explanation is the same, the simplest separation names it, in the order
 
 **Reported, not concluded.** Duplicates, late datagrams, wraps, restarts and ambiguous jumps are counts (D4, D7) and enter the conclusion only through the fit (D5).
 
-**Experimental criteria.** The constants (coverage 9500 bp, at most 1 % overlaps, uncertain and ambiguous transitions, 3 datagrams per subsequence, 20 per flow, 64 gap ranges per subsequence, 32 detailed flows) are judgement calls. They are module constants, printed at the start of the section as experimental (D9) and documented in the README, to be revised after the author's first real runs.
+**Experimental criteria.** The constants (coverage 9500 bp, at most 1 % overlaps, uncertain and ambiguous transitions, 3 datagrams per subsequence, 2 alternations in each direction for interleaving, 20 per flow, 64 gap ranges per subsequence, 32 detailed flows) are judgement calls. They are not tuned on synthetic captures alone. They are module constants, printed at the start of the section as experimental (D9) and documented in the README, to be revised after the author's first real runs.
 
 - *Alternative: rank models by losses or by a likelihood score.* Discarded: it would pick an explanation where the data do not decide.
 
@@ -253,7 +270,7 @@ When the explanation is the same, the simplest separation names it, in the order
 **Per detailed flow, compact (default):**
 - `... flow K counts: datagrams=… records=… apparently_lost_records_current_rule=…`
 - `... flow K gaps: first=… zero=… ahead_1_30=… ahead_31_1000=… ahead_1001_1000000=… ahead_over_1000000=… behind_1_30=… behind_31_10000=… behind_over_10000=…`
-- `... flow K anomalies: duplicates=… sequence_reused=… late=… uptime_back=… uptime_back_over_60s=… restarts=… restarts_ambiguous=… sequence_wrap=… uptime_wrap=…`
+- `... flow K anomalies: duplicates=… cross_port_identical=… sequence_reused=… late=… uptime_back=… uptime_back_over_60s=… restarts=… restarts_ambiguous=… sequence_wrap=… uptime_wrap=…`
 - one line per model, for example:
   - `... flow K model per_record none: subsequences=1 apparently_lost_records=0 coverage_bp=10000 fits=1`
   - `... flow K model per_datagram none: subsequences=1 apparently_lost_datagrams=0 coverage_bp=10000 fits=1`
@@ -262,7 +279,7 @@ When the explanation is the same, the simplest separation names it, in the order
 
 **With `--detail`**, also, per flow:
 - the current rule's `out_of_order` and `restarts`;
-- per model, `resets`, `overlaps`, `uncertain`, `ambiguous`, `gaps_forgotten` and `fragments` (chains);
+- per model, `resets`, `overlaps`, `uncertain`, `uncertain_start`, `ambiguous`, `gaps_forgotten`, `interleaved` (0 or 1) and `fragments` (chains);
 - per subsequence, up to 8, in order of first appearance, with the rest added up as `other`: `datagrams`, `records`, the losses in the model's unit and `loss_bp`.
 
 Values that separate subsequences are never printed.
@@ -271,7 +288,7 @@ Values that separate subsequences are never printed.
 
 **What never appears:**
 - addresses, ports, engine values, sampling values;
-- digests;
+- digests, of payloads or of model partitions;
 - file names or paths;
 - absolute timestamps, payload bytes.
 
