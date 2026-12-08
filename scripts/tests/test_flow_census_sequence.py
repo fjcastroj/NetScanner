@@ -11,17 +11,22 @@ Every address is a documentation one.
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import re
 import socket
 from pathlib import Path
 
 import pytest
 from flow_helpers import (
+    LINE,
     Sent,
     gen,
+    identifying_tokens,
     netflow_records,
     netflow_sequence,
     nfgen,
+    udp_records,
     write,
 )
 
@@ -35,7 +40,7 @@ MODULUS = 2**32
 def census(capsys: pytest.CaptureFixture[str], *paths: Path) -> dict[str, int]:
     assert flow_census.main([str(p) for p in paths]) == 0
     counts = {}
-    for line in capsys.readouterr().out.splitlines():
+    for line in capsys.readouterr().out.split(flow_census.SECTION, 1)[0].splitlines():
         label, _, value = line.rpartition(": ")
         counts[label] = int(value)
     return counts
@@ -1015,3 +1020,307 @@ def test_uncertain_transitions_are_anomalies(tmp_path: Path) -> None:
     assert flow.conclusion.conclusion == "single_sequence_per_record"
     assert flow.anomalies["late"] == 1
     assert flow_census.anomaly_score(flow) == flow.anomalies.total() + 1  # uncertain_start
+
+
+# --- 5. Output and errors ---------------------------------------------------------------
+
+VALUE = re.compile(r"\d+|[a-z_]+|[a-z0-9_]+=\d+(?: [a-z0-9_]+=\d+)*")
+SECTION_LINE = re.compile(r"netflow/5 sequence [a-z0-9_/ ]+: (?:" + VALUE.pattern + ")")
+DETAIL_ONLY = re.compile(r" (current_rule|detail|reason|subsequence \w+): ")
+
+
+def run_main(capsys: pytest.CaptureFixture[str], *args: object) -> tuple[int, str, str]:
+    code = flow_census.main([str(a) for a in args])
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+def section(out: str) -> list[str]:
+    lines = out.splitlines()
+    first = next(i for i, line in enumerate(lines) if line.startswith(flow_census.SECTION))
+    assert all(LINE.fullmatch(line) for line in lines[:first])  # the existing lines
+    return lines[first:]
+
+
+def check_grammar(lines: list[str]) -> None:
+    for line in lines:
+        assert SECTION_LINE.fullmatch(line), line
+        value = line.rpartition(": ")[2]
+        if re.fullmatch(r"[a-z_]+", value):
+            assert value in flow_census.VOCABULARY, line
+
+
+def mixed_capture(tmp_path: Path) -> Path:
+    """Several situations in one file: two sequences interleaved by source port,
+    a per-datagram exporter, a lossy flow, ten sequences interleaved by source port."""
+    a = [Sent(p, source_port=50001) for p in netflow_sequence([30] * 20)]
+    b = [Sent(p, source_port=50002) for p in netflow_sequence([30] * 20, start=700_000)]
+    per_datagram = netflow_sequence(VARIABLE * 4, per_datagram=True, engine_id=1)
+    lossy = netflow_sequence([30] * 30, engine_id=2)
+    del lossy[7]
+    ports = interleave(
+        *(
+            [
+                Sent(p, source_port=50000 + n)
+                for p in netflow_sequence([30] * 4, start=n * 10**5, engine_id=3)
+            ]
+            for n in range(10)
+        )
+    )
+    stream = [
+        *interleave(a, b),
+        *[Sent(p) for p in per_datagram],
+        *[Sent(p) for p in lossy],
+        *ports,
+    ]
+    return sent_capture(tmp_path / "mixed.pcap", stream)
+
+
+@pytest.mark.parametrize("detail", [False, True])
+def test_section_grammar_and_vocabulary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], detail: bool
+) -> None:
+    args = ["--detail"] if detail else []
+    code, out, err = run_main(capsys, *args, mixed_capture(tmp_path))
+    assert (code, err) == (0, "")
+    lines = section(out)
+    check_grammar(lines)
+    assert lines[0] == "netflow/5 sequence criteria: experimental"
+    criteria = [f"netflow/5 sequence criterion {n}: {v}" for n, v in flow_census.CRITERIA]
+    assert lines[1 : 1 + len(criteria)] == criteria
+    assert "netflow/5 sequence criterion max_detailed_flows: 32" in criteria
+    assert lines[1 + len(criteria)].startswith("netflow/5 sequence file 1 totals: flows=4 ")
+
+
+def test_lines_before_the_section_are_unchanged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = mixed_capture(tmp_path)
+    totals, netflow, _ = flow_census.census([path])
+    before = flow_census.render(totals, netflow) + "\n"
+    for args in ([path], ["--detail", path], [path, "--detail"]):
+        _, out, _ = run_main(capsys, *args)
+        assert out.split(flow_census.SECTION, 1)[0] == before
+
+
+def test_compact_and_detailed_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = mixed_capture(tmp_path)
+    _, compact, _ = run_main(capsys, path)
+    _, detailed, _ = run_main(capsys, "--detail", path)
+    compact_lines, detailed_lines = section(compact), section(detailed)
+    assert [line for line in detailed_lines if not DETAIL_ONLY.search(line)] == compact_lines
+    assert not [line for line in compact_lines if DETAIL_ONLY.search(line)]
+    flow_lines = [line for line in compact_lines if " flow 1 " in line]
+    assert len(flow_lines) == 3 + 10 + 4  # counts, gaps, anomalies, models, conclusion
+    assert "netflow/5 sequence file 1 flow 1 conclusion: interleaved_by_source_port" in flow_lines
+    assert "netflow/5 sequence file 1 flow 1 conclusion unit: per_record" in flow_lines
+    model_lines = [line for line in flow_lines if " model " in line]
+    assert len(model_lines) == 10
+    assert sum(" chains heuristic: " in line for line in model_lines) == 2
+    assert (
+        "netflow/5 sequence file 1 flow 1 model per_record by_source_port: subsequences=2 "
+        "apparently_lost_records=0 coverage_bp=10000 unexplained_bp=0 fits=1" in model_lines
+    )
+    assert (
+        "netflow/5 sequence file 1 flow 2 model per_datagram none: subsequences=1 "
+        "apparently_lost_datagrams=0 coverage_bp=10000 unexplained_bp=0 fits=1" in compact_lines
+    )
+    # The current rule's net loss is negative for a per-datagram exporter (late
+    # datagrams give flows back); like the existing lost_flows line, it prints 0.
+    assert (
+        "netflow/5 sequence file 1 flow 2 counts: datagrams=32 records=176 "
+        "apparently_lost_records_current_rule=0" in compact_lines
+    )
+
+
+def test_detail_subsequences_beyond_eight_are_added_up(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, out, _ = run_main(capsys, "--detail", mixed_capture(tmp_path))
+    prefix = "netflow/5 sequence file 1 flow 4 model per_record by_source_port subsequence"
+    lines = [line for line in section(out) if line.startswith(prefix)]
+    assert [line[len(prefix) :].split(":")[0] for line in lines] == [
+        *(f" {n}" for n in range(1, 9)),
+        " other",
+    ]
+    assert (
+        lines[-1] == f"{prefix} other: datagrams=8 records=240 apparently_lost_records=0 loss_bp=0"
+    )
+    detail = "netflow/5 sequence file 1 flow 3 model per_record none detail: "
+    (line,) = [x for x in section(out) if x.startswith(detail)]
+    assert "gaps_forgotten=0 interleaved=0" in line and "fragments" not in line
+
+
+def test_capture_without_netflow(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    payloads = [e.payload for e in gen.Timeline().interval_emissions(0)[:3]]
+    code, out, _ = run_main(capsys, write(tmp_path / "s.pcap", udp_records(payloads)))
+    lines = section(out)
+    assert code == 0
+    assert len(lines) == 1 + len(flow_census.CRITERIA) + 1
+    assert lines[-1] == (
+        "netflow/5 sequence file 1 totals: flows=0 flows_detailed=0 flows_not_detailed=0 "
+        "flow_limit_reached=0 untracked_datagrams=0 untracked_records=0 datagrams=0 records=0 "
+        "apparently_lost_records_current_rule=0 duplicates=0 late=0 restarts=0 "
+        "restarts_ambiguous=0"
+    )
+
+
+def test_one_totals_line_per_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    payload = netflow_sequence([2])[0]
+    n = flow_census.MAX_TRACKED_FLOWS + 1
+    over = sent_capture(
+        tmp_path / "o.pcap", [Sent(payload, destination_port=1000 + i) for i in range(n)]
+    )
+    _, out, _ = run_main(capsys, mixed_capture(tmp_path), over)
+    totals = [line for line in section(out) if " totals: " in line]
+    assert [line.split(" totals:")[0] for line in totals] == [
+        "netflow/5 sequence file 1",
+        "netflow/5 sequence file 2",
+    ]
+    assert " flows_not_detailed=992 flow_limit_reached=1 untracked_datagrams=1 " in totals[1]
+
+
+TOKEN = "zqxjtoken"
+
+
+def test_unknown_option(capsys: pytest.CaptureFixture[str]) -> None:
+    for args in (["--bogus", f"/data/{TOKEN}.pcap"], [f"-{TOKEN}"], ["--detail"], []):
+        code, out, err = run_main(capsys, *args)
+        assert (code, out, err) == (2, "", flow_census.USAGE + "\n")
+
+
+def test_missing_path(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, err = run_main(capsys, tmp_path / TOKEN / f"{TOKEN}.pcap")
+    assert (code, out, err) == (2, "", "file 1: unreadable file\n")
+
+
+def test_directory_instead_of_a_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = tmp_path / TOKEN
+    folder.mkdir()
+    good = capture(tmp_path, netflow_sequence([30] * 3))
+    code, out, err = run_main(capsys, good, folder)
+    assert (code, out, err) == (2, "", "file 2: unreadable file\n")
+
+
+def test_pcapng_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / f"{TOKEN}.pcapng"
+    path.write_bytes(gen.pcapng_header())
+    code, out, err = run_main(capsys, path)
+    assert (code, out) == (2, "")
+    assert err.startswith("file 1: unsupported file: pcapng is not supported")
+    assert TOKEN not in err
+
+
+def test_truncated_capture(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = tmp_path / TOKEN
+    folder.mkdir()
+    path = folder / f"{TOKEN}.pcap"
+    write(path, netflow_records([Sent(p) for p in netflow_sequence([30] * 5)]), truncate_last=9)
+    code, out, err = run_main(capsys, "--detail", path)
+    assert (code, err) == (0, "")
+    assert TOKEN not in out
+    check_grammar(section(out))
+
+
+def test_internal_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(paths: list[Path]) -> None:
+        raise RuntimeError(f"{TOKEN} {paths}")
+
+    monkeypatch.setattr(flow_census, "census", broken)
+    code, out, err = run_main(capsys, tmp_path / f"{TOKEN}.pcap")
+    assert (code, out, err) == (3, "", "internal error\n")
+
+
+def test_nothing_identifying_in_the_diagnostic(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """RNF-04 with and without --detail: addresses (IPv4 and IPv6), source and
+    destination ports, engine ids, sampling values, the token in the folder and
+    file names, capture timestamps, payload bytes, payload and partition digests."""
+    v4 = [
+        Sent(p, source="192.0.2.147", source_port=47311 + n % 2, destination_port=39417)
+        for n, p in enumerate(
+            netflow_sequence([30] * 40, engine_type=1, engine_id=187, mode=1, interval=9137)
+        )
+    ]
+    v6 = [
+        Sent(p, source="2001:db8::9c3", source_port=58219, destination_port=39418)
+        for p in netflow_sequence(
+            VARIABLE * 5, per_datagram=True, engine_id=229, mode=2, interval=12011
+        )
+    ]
+    folder = tmp_path / f"case-{TOKEN}"
+    folder.mkdir()
+    path = sent_capture(folder / f"{TOKEN}.pcap", [*v4, *v6])
+    payloads = [s.payload for s in (*v4, *v6)]
+    words = ["47311", "47312", "58219", "39417", "39418", "187", "229"]
+    sampling = {"9137", "12011"}  # shown by the existing lines (NF1), never by the section
+    texts = ["192.0.2.147", "2001:db8::9c3", "2001:0db8", TOKEN, "case-", ".pcap"]
+    texts += [flow_helpers_netflow_collectors()]
+    texts += [p[:8].hex() for p in payloads]
+    texts += [hashlib.blake2b(p, digest_size=8).hexdigest() for p in payloads]
+    texts += [t for t in identifying_tokens(payloads) if not t.isdigit() or len(t) > 5]
+    for args in ([path], ["--detail", path]):
+        code, out, err = run_main(capsys, *args)
+        assert (code, err) == (0, "")
+        both = out + err
+        for text in texts:
+            assert text not in both, text
+        numbers = set(re.findall(r"\d+", both))
+        assert not numbers & set(words)
+        assert not set(re.findall(r"\d+", "\n".join(section(out)))) & sampling
+        assert not re.search(r"[0-9a-f]{16}", both)  # no digest of any kind
+        assert not re.search(r"\d{10}", both)  # no absolute timestamp
+        check_grammar(section(out))
+
+
+def flow_helpers_netflow_collectors() -> str:
+    import flow_helpers
+
+    return flow_helpers.NETFLOW_COLLECTOR
+
+
+def test_unexplained_bp_explains_a_model_that_does_not_fit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A per-datagram exporter: the per-record model loses nothing and covers
+    everything, yet does not fit; unexplained_bp shows why, and --detail names it."""
+    path = capture(tmp_path, netflow_sequence(VARIABLE * 4, per_datagram=True))
+    _, out, _ = run_main(capsys, "--detail", path)
+    lines = section(out)
+    check_grammar(lines)
+    prefix = "netflow/5 sequence file 1 flow 1 model per_record none"
+    (compact,) = [line for line in lines if line.startswith(prefix + ":")]
+    flow = one_flow(tmp_path / "again", netflow_sequence(VARIABLE * 4, per_datagram=True))
+    m = model(flow, "per_record", "none")
+    assert compact == (
+        f"{prefix}: subsequences=1 apparently_lost_records=0 coverage_bp=10000 "
+        f"unexplained_bp={m.unexplained_bp} fits=0"
+    )
+    assert m.unexplained_bp > 100  # over 1 %
+    assert f"{prefix} reason: unexplained_above_max" in lines
+    assert "netflow/5 sequence file 1 flow 1 model per_datagram none reason: fits" in lines
+
+
+def test_reasons_follow_the_fit_without_changing_it(tmp_path: Path) -> None:
+    cases = {
+        "resets": netflow_sequence([30] * 10) + netflow_sequence([30] * 10, start=5_000_000),
+        "coverage": netflow_sequence([30] * 60)[::2],
+        "chains": [  # one sequence split by a double loss: two chains, one after the other
+            p for i, p in enumerate(netflow_sequence([30] * 41)) if i not in (20, 21)
+        ],
+    }
+    seen = set()
+    for name, payloads in cases.items():
+        flow = one_flow(tmp_path / name, payloads)
+        for m in flow.models:
+            reasons = m.reasons()
+            assert set(reasons) <= set(flow_census.REASONS)
+            fit_failures = set(reasons) - {"fits", "not_interleaved", "gap_limit"}
+            assert m.fits == (not fit_failures)
+            seen.update(reasons)
+    assert {"resets", "coverage_below_min", "not_interleaved", "fits"} <= seen
+    chains = model(one_flow(tmp_path / "c2", cases["chains"]), "per_record", "chains")
+    assert chains.reasons() == ["not_interleaved"]

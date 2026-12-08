@@ -68,7 +68,7 @@
 
 ## 5. Output and errors
 
-- [ ] 5.1 Render the diagnostic as in design D9:
+- [x] 5.1 Render the diagnostic as in design D9:
   - the experimental criteria first;
   - per file totals, with `flow_limit_reached` and the untracked datagrams and records;
   - the compact block per detailed flow, with the chains lines labelled `heuristic`;
@@ -77,10 +77,10 @@
 
   Tests:
   - every line matches the grammar, and every non-numeric value is in the vocabulary;
-  - the existing NetFlow tests pass unmodified;
+  - the existing NetFlow tests pass with their assertions unmodified; only their output reader stops at the first `netflow/5 sequence` line (decided at the group 5 review: the section is always printed and its values are not all numbers), and a test checks that the lines before the section are identical to the existing render;
   - compact and `--detail` output of the same capture;
   - a capture with no NetFlow prints the criteria and the file totals with 0 flows
-- [ ] 5.2 Add the error handling of design D11. Every error message names files by position only; an internal error prints a fixed message with no traceback and exits with 3. Tests, each with a distinctive token in the names and paths:
+- [x] 5.2 Add the error handling of design D11. Every error message names files by position only; an internal error prints a fixed message with no traceback and exits with 3. Tests, each with a distinctive token in the names and paths:
   - an unknown option followed by an argument holding the token;
   - a missing path;
   - a directory instead of a file;
@@ -89,7 +89,7 @@
   - a forced internal error.
 
   Check the exit codes 2, 2, 2, 2, 0 and 3, and that the token is absent from stdout and stderr
-- [ ] 5.3 Add the confidentiality test of the diagnostic, run with and without `--detail`. It uses synthetic captures with IPv4 and IPv6 documentation source addresses, distinctive source and destination ports, engine ids and sampling intervals, in a directory and file named with a distinctive token. None of those values, the token, the capture timestamps, the payload bytes, any payload digest or any model partition digest appears in stdout or stderr
+- [x] 5.3 Add the confidentiality test of the diagnostic, run with and without `--detail`. It uses synthetic captures with IPv4 and IPv6 documentation source addresses, distinctive source and destination ports, engine ids and sampling intervals, in a directory and file named with a distinctive token. None of those values, the token, the capture timestamps, the payload bytes, any payload digest or any model partition digest appears in stdout or stderr
 
 ## 6. Documentation and full checks
 

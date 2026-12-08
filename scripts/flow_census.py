@@ -14,13 +14,28 @@ follow the receiver's rule per engine type and id; a capture should hold one
 exporter, as the replay procedure says.
 
 It never prints, stores or sends an address, port, agent, exporter, engine,
-interface number, timestamp or payload byte, and opens no socket. Standard
+interface number, sampling value of a subsequence, file name or path,
+timestamp, payload byte or digest, and opens no socket. Standard
 library only; it imports nothing from NetScanner, so ``classify`` is a copy
 of ``netscanner.sflow.classify.classify`` (a test checks that they agree).
 
-Usage: python scripts/flow_census.py FILE [FILE...]
-Exit codes: 0 counted (also with truncated or malformed data); 2 unsupported
-or unreadable file.
+After these lines, the NetFlow v5 sequence diagnostic (add-netflow-sequence-census):
+per file and per sequence flow, the explanation models, a conclusion and its
+evidence, with experimental criteria; compact, or complete with ``--detail``.
+Its values are numbers, codes or ``name=number`` fields; files are named by
+position, flows and subsequences by order of appearance.
+
+To share the NF3 results, share only the ``netflow/5 sequence`` section; the
+lines before it stay as they are and are not shared. ``evidence: conclusive``
+means that one explanation meets the experimental criteria printed at the start
+of the section, not that it demonstrates how the exporter works inside.
+``loss_cause: none`` means that the selected model finds no gaps, not that no
+loss is guaranteed.
+
+Usage: python scripts/flow_census.py [--detail] FILE [FILE...]
+Exit codes: 0 counted (also with truncated or malformed data); 2 usage error,
+or unsupported or unreadable file; 3 internal error. Error messages are fixed
+text and name a file only by its position.
 """
 
 from __future__ import annotations
@@ -264,6 +279,11 @@ class CurrentRule:
         self.lost = 0  # signed: late datagrams take their flows back
         self.out_of_order = 0
         self.restarts = 0
+
+    @property
+    def printed_lost(self) -> int:
+        """The net loss as printed: at least 0, as the existing ``lost_flows`` line."""
+        return max(self.lost, 0)
 
     def observe(self, sequence: int, count: int, uptime: int) -> int | None:
         """Feed one datagram; returns d before the restart decision, None for the first."""
@@ -644,6 +664,55 @@ class Model:
             and self.unmodelled == 0
         )
 
+    @property
+    def unexplained_bp(self) -> int:
+        """Shown only: overlap, uncertain and ambiguous transitions per 10 000 moves.
+        The fit itself compares them with MAX_UNEXPLAINED_PERCENT, unchanged."""
+        moves = self.total("moves")
+        unexplained = sum(self.transitions(name) for name in UNEXPLAINED)
+        return 0 if moves == 0 else 10_000 * unexplained // moves
+
+    def reasons(self) -> list[str]:
+        """Shown with --detail (D9): why the model does not fit, each condition of
+        ``fits`` that fails, in its order; or, for a fitting model, why it is not
+        counted as an explanation (not_interleaved) or not conclusive (gap_limit),
+        else ``fits``. It reads the same conditions as ``fits`` and decides nothing."""
+        moves = self.total("moves")
+        unexplained = sum(self.transitions(name) for name in UNEXPLAINED)
+        failing = [
+            code
+            for code, failed in (
+                ("no_datagrams", not self.order),
+                ("coverage_below_min", self.coverage_bp < MIN_COVERAGE_BP),
+                ("resets", self.transitions("reset") > 0),
+                ("unexplained_above_max", unexplained * 100 > MAX_UNEXPLAINED_PERCENT * moves),
+                ("short_subsequence", self.fragments > 0),
+                ("unmodelled", self.unmodelled > 0),
+            )
+            if failed
+        ]
+        if failing:
+            return failing
+        notes = []
+        if self.separation != "none" and not self.interleaved:
+            notes.append("not_interleaved")
+        if self.uncertain_or_forgotten:
+            notes.append("gap_limit")
+        return notes or ["fits"]
+
+
+REASONS = (
+    "fits",
+    "no_datagrams",
+    "coverage_below_min",
+    "resets",
+    "unexplained_above_max",
+    "short_subsequence",
+    "unmodelled",
+    "not_interleaved",
+    "gap_limit",
+)
+
 
 def new_models() -> list[Model]:
     return [Model(unit, separation) for separation in SEPARATIONS for unit in UNITS]
@@ -987,7 +1056,7 @@ class FileSequences:
             "untracked_records": self.untracked_records,
             "datagrams": sum(f.datagrams for f in self.flows) + self.untracked_datagrams,
             "records": sum(f.records for f in self.flows) + self.untracked_records,
-            "apparently_lost_records_current_rule": sum(f.current.lost for f in self.flows),
+            "apparently_lost_records_current_rule": sum(f.current.printed_lost for f in self.flows),
             **{
                 name: sum(f.anomalies[name] for f in self.flows)
                 for name in ("duplicates", "late", "restarts", "restarts_ambiguous")
@@ -1026,50 +1095,68 @@ def netflow_well_formed(data: bytes) -> bool:
 # --- Census ------------------------------------------------------------------
 
 
+class FileError(Exception):
+    """A file that cannot be counted, named by its position only (D11)."""
+
+    def __init__(self, position: int, reason: str) -> None:
+        super().__init__(f"file {position}: {reason}")
+
+
 def census(paths: list[Path]) -> tuple[Counter[str], NetflowCensus, list[FileSequences]]:
     """Counts over every file, and the sequence diagnostic of each file;
-    raises flow_pcap.UnsupportedFile or OSError."""
+    raises FileError, whose message holds only fixed text and the position."""
     totals: Counter[str] = Counter()
     netflow = NetflowCensus()
     sequences: list[FileSequences] = []
-    for path in paths:
+    for position, path in enumerate(paths, start=1):
         totals["files"] += 1
         current = FileSequences()
         sequences.append(current)
-        for record in flow_pcap.iterate(path, endpoints=True):
-            totals["packets"] += 1
-            if record.kind == "non_udp":
-                totals["non_udp_packets"] += 1
-            elif record.kind == "fragment":
-                totals["ip_fragments"] += 1
-            elif record.kind == "truncated":
-                totals["truncated_records"] += 1
-            else:
-                assert record.payload is not None  # noqa: S101 - kind "udp" carries it
-                totals["udp_datagrams"] += 1
-                label = classify(record.payload)
-                totals[f"protocol {label}"] += 1
-                if label == "sflow/5":
-                    samples = sflow_samples(record.payload)
-                    if samples is None:
-                        totals["sflow/5 malformed_datagrams"] += 1
-                    else:
-                        for name, n in samples.items():
-                            totals[f"sflow/5 {name}"] += n
-                elif label == "netflow/5":
-                    netflow.add(record.payload)
-                    if netflow_well_formed(record.payload):
-                        assert record.source is not None  # noqa: S101 - endpoints were asked
-                        assert record.source_port is not None  # noqa: S101
-                        assert record.destination_port is not None  # noqa: S101
-                        current.add(
-                            record.payload,
-                            record.source,
-                            record.source_port,
-                            record.destination_port,
-                        )
+        try:
+            _count_file(path, totals, netflow, current)
+        except flow_pcap.UnsupportedFile as exc:  # its messages are fixed text
+            raise FileError(position, f"unsupported file: {exc}") from None
+        except OSError:  # its text can hold the path
+            raise FileError(position, "unreadable file") from None
         current.finish()
     return totals, netflow, sequences
+
+
+def _count_file(
+    path: Path, totals: Counter[str], netflow: NetflowCensus, current: FileSequences
+) -> None:
+    for record in flow_pcap.iterate(path, endpoints=True):
+        totals["packets"] += 1
+        if record.kind == "non_udp":
+            totals["non_udp_packets"] += 1
+        elif record.kind == "fragment":
+            totals["ip_fragments"] += 1
+        elif record.kind == "truncated":
+            totals["truncated_records"] += 1
+        else:
+            assert record.payload is not None  # noqa: S101 - kind "udp" carries it
+            totals["udp_datagrams"] += 1
+            label = classify(record.payload)
+            totals[f"protocol {label}"] += 1
+            if label == "sflow/5":
+                samples = sflow_samples(record.payload)
+                if samples is None:
+                    totals["sflow/5 malformed_datagrams"] += 1
+                else:
+                    for name, n in samples.items():
+                        totals[f"sflow/5 {name}"] += n
+            elif label == "netflow/5":
+                netflow.add(record.payload)
+                if netflow_well_formed(record.payload):
+                    assert record.source is not None  # noqa: S101 - endpoints were asked
+                    assert record.source_port is not None  # noqa: S101
+                    assert record.destination_port is not None  # noqa: S101
+                    current.add(
+                        record.payload,
+                        record.source,
+                        record.source_port,
+                        record.destination_port,
+                    )
 
 
 def render(totals: Counter[str], netflow: NetflowCensus | None = None) -> str:
@@ -1083,20 +1170,148 @@ def render(totals: Counter[str], netflow: NetflowCensus | None = None) -> str:
     return "\n".join(lines)
 
 
+# --- Sequence section (D9) -------------------------------------------------------
+
+SECTION = "netflow/5 sequence"
+MAX_SUBSEQUENCE_LINES = 8  # with --detail, the rest added up as "other"
+VOCABULARY = frozenset(("experimental", *CONCLUSIONS, *EVIDENCE, *LOSS_CAUSES, *UNITS, *REASONS))
+TOTAL_FIELDS = (
+    "flows",
+    "flows_detailed",
+    "flows_not_detailed",
+    "flow_limit_reached",
+    "untracked_datagrams",
+    "untracked_records",
+    "datagrams",
+    "records",
+    "apparently_lost_records_current_rule",
+    "duplicates",
+    "late",
+    "restarts",
+    "restarts_ambiguous",
+)
+
+
+def _fields(values: dict[str, int]) -> str:
+    return " ".join(f"{name}={value}" for name, value in values.items())
+
+
+def _loss_bp(received: int, lost: int) -> int:
+    return 0 if received + lost == 0 else 10_000 * lost // (received + lost)
+
+
+def _model_label(model: Model) -> str:
+    label = f"model {model.unit} {model.separation}"
+    return label + " heuristic" if model.separation == "chains" else label
+
+
+def _lost_name(model: Model) -> str:
+    return "apparently_lost_datagrams" if model.per_datagram else "apparently_lost_records"
+
+
+def _subsequence_lines(prefix: str, model: Model) -> list[str]:
+    """Up to 8 subsequences in order of first appearance, then the rest added up.
+    Numbered by appearance: the values that separate them are never printed."""
+    groups = [(str(n), [sub]) for n, sub in enumerate(model.order[:MAX_SUBSEQUENCE_LINES], 1)]
+    if len(model.order) > MAX_SUBSEQUENCE_LINES:
+        groups.append(("other", model.order[MAX_SUBSEQUENCE_LINES:]))
+    out = []
+    for name, subs in groups:
+        received, lost = sum(s.received for s in subs), sum(s.lost for s in subs)
+        values = {
+            "datagrams": sum(s.datagrams for s in subs),
+            "records": sum(s.records for s in subs),
+            _lost_name(model): lost,
+            "loss_bp": _loss_bp(received, lost),
+        }
+        out.append(f"{prefix} {_model_label(model)} subsequence {name}: {_fields(values)}")
+    return out
+
+
+def flow_lines(prefix: str, flow: FlowSequence, *, detail: bool) -> list[str]:
+    p = f"{prefix} flow {flow.number}"
+    counts = {
+        "datagrams": flow.datagrams,
+        "records": flow.records,
+        "apparently_lost_records_current_rule": flow.current.printed_lost,
+    }
+    out = [
+        f"{p} counts: {_fields(counts)}",
+        f"{p} gaps: {_fields({name: flow.gaps[name] for name in ('first', *GAP_RANGES)})}",
+        f"{p} anomalies: {_fields({name: flow.anomalies[name] for name in ANOMALIES})}",
+    ]
+    for model in flow.models:
+        values = {
+            "subsequences": len(model.order),
+            _lost_name(model): model.lost,
+            "coverage_bp": model.coverage_bp,
+            "unexplained_bp": model.unexplained_bp,
+            "fits": int(model.fits),
+        }
+        out.append(f"{p} {_model_label(model)}: {_fields(values)}")
+    c = flow.conclusion
+    out += [f"{p} conclusion: {c.conclusion}", f"{p} evidence: {c.evidence}"]
+    out.append(f"{p} loss_cause: {c.loss_cause}")
+    if c.unit is not None:
+        out.append(f"{p} conclusion unit: {c.unit}")
+    if not detail:
+        return out
+    rule = {"out_of_order": flow.current.out_of_order, "restarts": flow.current.restarts}
+    out.append(f"{p} current_rule: {_fields(rule)}")
+    for model in flow.models:
+        values = {
+            "resets": model.transitions("reset"),
+            "overlaps": model.transitions("overlap"),
+            "uncertain": model.transitions("uncertain"),
+            "uncertain_start": model.transitions("uncertain_start"),
+            "ambiguous": model.transitions("ambiguous"),
+            "cross_port_identical": model.cross_port_identical,
+            "unmodelled": model.unmodelled,
+            "gaps_forgotten": model.total("gaps_forgotten"),
+            "interleaved": int(model.interleaved),
+        }
+        if model.separation == "chains":
+            values["fragments"] = model.fragments
+        out.append(f"{p} {_model_label(model)} detail: {_fields(values)}")
+        out += [f"{p} {_model_label(model)} reason: {code}" for code in model.reasons()]
+        out += _subsequence_lines(p, model)
+    return out
+
+
+def sequence_lines(sequences: list[FileSequences], *, detail: bool = False) -> list[str]:
+    """The diagnostic section, after the existing lines: the experimental criteria,
+    then per file (by position) its totals and its detailed flows (D9)."""
+    out = [f"{SECTION} criteria: experimental"]
+    out += [f"{SECTION} criterion {name}: {value}" for name, value in CRITERIA]
+    for position, found in enumerate(sequences, start=1):
+        prefix = f"{SECTION} file {position}"
+        totals = found.totals()
+        out.append(f"{prefix} totals: {_fields({name: totals[name] for name in TOTAL_FIELDS})}")
+        for flow in found.detailed:
+            out += flow_lines(prefix, flow, detail=detail)
+    return out
+
+
+USAGE = "usage: flow_census.py [--detail] FILE [FILE...]"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if not args or any(a.startswith("-") for a in args):
-        print("usage: flow_census.py FILE [FILE...]", file=sys.stderr)
+    detail = "--detail" in args
+    files = [a for a in args if a != "--detail"]
+    if not files or any(a.startswith("-") for a in files):
+        print(USAGE, file=sys.stderr)  # never echoes an argument
         return 2
     try:
-        totals, netflow, _ = census([Path(a) for a in args])
-    except flow_pcap.UnsupportedFile as exc:
-        print(f"unsupported file: {exc}", file=sys.stderr)
+        totals, netflow, sequences = census([Path(a) for a in files])
+        text = render(totals, netflow) + "\n" + "\n".join(sequence_lines(sequences, detail=detail))
+    except FileError as exc:
+        print(exc, file=sys.stderr)
         return 2
-    except OSError:
-        print("unreadable file", file=sys.stderr)
-        return 2
-    print(render(totals, netflow))
+    except Exception:  # D11: no traceback, it could hold a path
+        print("internal error", file=sys.stderr)
+        return 3
+    print(text)
     return 0
 
 
