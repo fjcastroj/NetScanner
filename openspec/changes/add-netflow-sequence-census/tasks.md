@@ -8,7 +8,7 @@
 
 ## 2. Sequence flows, counts and joint backward jumps
 
-- [ ] 2.1 In `flow_census.py`, add the per-file sequence diagnostic (design D3):
+- [x] 2.1 In `flow_census.py`, add the per-file sequence diagnostic (design D3):
   - well-formed NetFlow v5 datagrams grouped by (source, destination port, engine type, engine id);
   - raw values replaced by per-file ordinals at once;
   - flows numbered by first appearance, capture order kept;
@@ -16,7 +16,7 @@
   - at most 1024 tracked flows, the rest counted as untracked datagrams.
 
   Tests: one sequence without losses, several exporters and ports, two independent files, malformed datagrams excluded
-- [ ] 2.2 Add the per-flow counts of design D4:
+- [x] 2.2 Add the per-flow counts of design D4:
   - datagrams, records;
   - the current rule as a copy of the receiver's, run per flow;
   - the gap ranges;
@@ -26,7 +26,7 @@
   - `flow_sequence` wraps.
 
   Tests: a datagram withheld, duplicates, out-of-order datagrams, variable records per datagram, `flow_sequence` wrap, `sys_uptime` wrap. Also a test that the per-flow current rule agrees with `netscanner.netflow.sequence.SequenceTracker` on the same datagrams (imported only in the test, as today)
-- [ ] 2.3 Add the resolution of joint backward jumps of design D7, with a lookahead of up to 3 datagrams: restart, late or ambiguous. Tests: a restart confirmed by the following datagrams, a very late datagram that looks like a restart, an unresolved jump at the end of a file
+- [x] 2.3 Add the resolution of joint backward jumps of design D7, with a lookahead of up to 3 datagrams: restart, late or ambiguous. Tests: a restart confirmed by the following datagrams, a very late datagram that looks like a restart, an unresolved jump at the end of a file
 
 ## 3. Explanation models
 
@@ -70,7 +70,7 @@
 
 - [ ] 5.1 Render the diagnostic as in design D9:
   - the experimental criteria first;
-  - per file totals;
+  - per file totals, with `flow_limit_reached` and the untracked datagrams and records;
   - the compact block per detailed flow, with the chains lines labelled `heuristic`;
   - with `--detail`, the extra lines;
   - after the existing lines, which stay unchanged.
@@ -94,7 +94,7 @@
 ## 6. Documentation and full checks
 
 - [ ] 6.1 Update the documentation:
-  - README census section: the diagnostic, `--detail`, the models and the coverage, the experimental criteria, the conclusion vocabulary, that chains are heuristic, and that conclusions are about the capture;
+  - README census section: the diagnostic, `--detail`, the models and the coverage, the experimental criteria, the conclusion vocabulary, that chains are heuristic, that conclusions are about the capture and, when the flow limit is reached, only about the analysed flows, and that duplicates are detected within a 1024-datagram window per flow;
   - `docs/architecture.md`: the procedure with a real capture, including noting tcpdump's kernel drops by hand, and the discrepancy between the archived `add-netflow-v5-input` D14 text and the census code (documented, not corrected);
   - `docs/vendors/README.md`: NF3 restated with how the diagnostic verifies it, with the corrected sign of the per-datagram case (gaps behind, not count − 1 lost), and NF6 added, both Pending, with NF6 never confirmed by chains alone;
   - CHANGELOG
