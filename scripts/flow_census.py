@@ -29,7 +29,7 @@ import hashlib
 import struct
 import sys
 from collections import Counter, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -253,6 +253,7 @@ class Datagram:
     mode: int
     interval: int
     digest: bytes  # 8-byte BLAKE2b of the payload, never printed
+    identical: bool = False  # cross_port_identical: its units were already received (D5)
 
 
 class CurrentRule:
@@ -328,6 +329,17 @@ MIN_COVERAGE_BP = 9500
 MAX_UNEXPLAINED_PERCENT = 1
 MIN_SUBSEQUENCE_DATAGRAMS = 3
 MIN_ALTERNATIONS = 2  # switches in each direction for two subsequences to interleave
+MIN_FLOW_DATAGRAMS = 20  # D8
+MAX_DETAILED_FLOWS = 32  # D10
+CRITERIA = (  # printed at the start of the section, as experimental (D9)
+    ("min_coverage_bp", MIN_COVERAGE_BP),
+    ("max_unexplained_percent", MAX_UNEXPLAINED_PERCENT),
+    ("min_subsequence_datagrams", MIN_SUBSEQUENCE_DATAGRAMS),
+    ("min_alternations", MIN_ALTERNATIONS),
+    ("min_flow_datagrams", MIN_FLOW_DATAGRAMS),
+    ("max_gap_ranges", MAX_GAP_RANGES),
+    ("max_detailed_flows", MAX_DETAILED_FLOWS),
+)
 SEGMENT = 2**40  # distance between segments after a reset or restart, in positions
 
 
@@ -340,6 +352,7 @@ class Subsequence:
         self.records = 0
         self.received = 0
         self.transitions: Counter[str] = Counter()
+        self.moves = 0  # transitions that count for the 1 % criterion
         self.gaps: list[tuple[int, int]] = []  # sorted, disjoint [start, end) positions
         self.gaps_forgotten = 0
         self.forgotten_lost = 0
@@ -399,7 +412,7 @@ class Subsequence:
             position = self._expected[1] + _signed(candidate.sequence - self._expected[0])
             self._behind(candidate, position)
         else:
-            self.transitions["ambiguous"] += 1
+            self._count("ambiguous", candidate)
         for dg in following:  # they may hold another candidate
             if self._pending:
                 self._pending.append(dg)
@@ -410,16 +423,16 @@ class Subsequence:
 
     def _classify(self, dg: Datagram) -> None:
         if self._expected is None:
-            self.transitions["first"] += 1
+            self._count("first", dg)
             self._advance(dg, 0)
             return
         expected, position = self._expected
         d = _signed(dg.sequence - expected)
         if d == 0:
-            self.transitions["in_sequence"] += 1
+            self._count("in_sequence", dg)
             self._advance(dg, position)
         elif 0 < d <= MAX_LOSS:
-            self.transitions["ahead"] += 1
+            self._count("ahead", dg)
             self._record_gap(position, position + d)
             self._advance(dg, position + d)
         elif -MAX_LATE <= d < 0:
@@ -427,16 +440,25 @@ class Subsequence:
         else:
             self._new_segment(dg, "reset")
 
+    def _count(self, kind: str, dg: Datagram) -> None:
+        """One transition. Moves, the base of the 1 % criterion, leave out first and
+        neutral transitions and every transition of an identical datagram from
+        another source port, so that the base is the same set in every model (D5)."""
+        self.transitions[kind] += 1
+        if kind != "first" and kind not in NEUTRAL and not dg.identical:
+            self.moves += 1
+
     def _advance(self, dg: Datagram, position: int) -> None:
         step = self.step(dg)
-        self.received += step
+        if not dg.identical:
+            self.received += step
         self._expected = ((dg.sequence + step) % MODULUS, position + step)
         self._top = max(self._top, position + step)
         self._last = dg
 
     def _new_segment(self, dg: Datagram, kind: str) -> None:
         """A reset or a restart: the gaps so far stay lost; positions move on."""
-        self.transitions[kind] += 1
+        self._count(kind, dg)
         self._origin = self._top + SEGMENT
         self._advance(dg, self._origin)
 
@@ -444,17 +466,18 @@ class Subsequence:
         end = start + self.step(dg)
         for i, (low, high) in enumerate(self.gaps):
             if low <= start and end <= high:
-                self.transitions["late"] += 1
-                self.received += end - start
+                self._count("late", dg)
+                if not dg.identical:
+                    self.received += end - start
                 self.gaps[i : i + 1] = [r for r in ((low, start), (end, high)) if r[0] < r[1]]
                 return
         span = self.forgotten
         if span is not None and start < span[1] and end > span[0]:
-            self.transitions["uncertain"] += 1
+            self._count("uncertain", dg)
         elif start < self._origin:  # before the first sequence seen: nothing to compare
-            self.transitions["uncertain_start"] += 1
+            self._count("uncertain_start", dg)
         else:
-            self.transitions["overlap"] += 1
+            self._count("overlap", dg)
 
     def _record_gap(self, start: int, end: int) -> None:
         self.gaps.append((start, end))  # ahead of every recorded gap: stays sorted
@@ -477,6 +500,7 @@ class Model:
     subsequences: dict[object, Subsequence] = field(default_factory=dict)
     order: list[Subsequence] = field(default_factory=list)  # by first appearance
     unmodelled: int = 0  # datagrams beyond MAX_SUBSEQUENCES
+    cross_port_identical: int = 0  # received by every model; classified only by port
     interleaved: bool = False  # D5
     partition_group: int = 0  # index of the first model of the same unit and partition
     arrivals: int = 0
@@ -491,6 +515,10 @@ class Model:
         return self.unit == "per_datagram"
 
     def add(self, dg: Datagram) -> None:
+        if dg.identical:
+            self.cross_port_identical += 1
+            if self.separation != "by_source_port":
+                return  # a neutral duplicate here: its original was already modelled
         self.arrivals += 1
         key = self._key(dg)
         sub = self.subsequences.get(key)
@@ -605,9 +633,7 @@ class Model:
     def fits(self) -> bool:
         """D5: coverage, no reset, few unexplained transitions, no short subsequence,
         every datagram modelled. Neutral transitions count neither way."""
-        moves = sum(sub.datagrams for sub in self.order) - sum(
-            self.transitions(name) for name in ("first", *NEUTRAL)
-        )
+        moves = self.total("moves")
         unexplained = sum(self.transitions(name) for name in UNEXPLAINED)
         return (
             bool(self.order)
@@ -634,6 +660,63 @@ def group_partitions(models: list[Model]) -> None:
         model.discard_partition()
 
 
+# --- Conclusion (D8) -----------------------------------------------------------
+
+CONCLUSIONS = (
+    "too_few_datagrams",
+    "no_explanation_fits",
+    "several_explanations_fit",
+    "compatible_with_interleaving",
+    "gap_limit_reached",
+    "single_sequence_per_record",
+    "single_sequence_per_datagram",
+    "interleaved_by_source_port",
+    "interleaved_by_sampling_mode",
+    "interleaved_by_sampling_interval",
+)
+EVIDENCE = ("conclusive", "insufficient")
+LOSS_CAUSES = ("none", "real_or_capture", "undetermined")
+
+
+@dataclass(frozen=True)
+class Conclusion:
+    conclusion: str
+    evidence: str = "insufficient"
+    loss_cause: str = "undetermined"
+    unit: str | None = None  # only for an interleaving
+
+
+def explanations(models: list[Model]) -> list[Model]:
+    """D8: the distinct explanations among the fitting models, each named by its
+    simplest model (the order of SEPARATIONS, chains last). A separated model
+    counts only when it is interleaved (D5); the unseparated one always counts."""
+    named: dict[int, Model] = {}
+    for model in models:  # in the order separation x unit: the simplest first
+        if model.fits and (model.separation == "none" or model.interleaved):
+            named.setdefault(model.partition_group, model)
+    return list(named.values())
+
+
+def conclude(datagrams: int, models: list[Model]) -> Conclusion:
+    """D8, the rules in order. Losses never choose between models."""
+    if datagrams < MIN_FLOW_DATAGRAMS:
+        return Conclusion("too_few_datagrams")
+    found = explanations(models)
+    if not found:
+        return Conclusion("no_explanation_fits")
+    if len(found) > 1:
+        return Conclusion("several_explanations_fit")
+    (model,) = found
+    if model.separation == "chains":
+        return Conclusion("compatible_with_interleaving")
+    if model.uncertain_or_forgotten:
+        return Conclusion("gap_limit_reached")
+    cause = "real_or_capture" if model.lost else "none"
+    if model.separation == "none":
+        return Conclusion(f"single_sequence_{model.unit}", "conclusive", cause)
+    return Conclusion(f"interleaved_{model.separation}", "conclusive", cause, model.unit)
+
+
 @dataclass
 class FlowSequence:
     """One sequence flow of one file: counts only (D4, D7)."""
@@ -645,6 +728,8 @@ class FlowSequence:
     anomalies: Counter[str] = field(default_factory=Counter)
     current: CurrentRule = field(default_factory=CurrentRule)
     models: list[Model] = field(default_factory=new_models)
+    conclusion: Conclusion = field(default_factory=lambda: Conclusion("too_few_datagrams"))
+    detailed: bool = False  # D10, set when the file ends
     # On arrival.
     _previous: Datagram | None = None
     _recent: deque[tuple[int, bytes, int]] = field(default_factory=deque)
@@ -665,9 +750,10 @@ class FlowSequence:
         if repeat == "duplicates":
             self.anomalies[repeat] += 1
             return  # exact duplicates take part in nothing else, models included
+        if repeat == "cross_port_identical":
+            dg = replace(dg, identical=True)
         for model in self.models:  # reused sequences reach them as overlaps
-            if repeat != "cross_port_identical" or model.separation == "by_source_port":
-                model.add(dg)
+            model.add(dg)
         if repeat is not None:
             self.anomalies[repeat] += 1
             return  # reused sequences take no part in the steps, order or resolution
@@ -682,6 +768,7 @@ class FlowSequence:
         for model in self.models:
             model.finish()
         group_partitions(self.models)
+        self.conclusion = conclude(self.datagrams, self.models)
         self._recent.clear()
         self._seen.clear()
         self._seen_contents.clear()
@@ -871,13 +958,61 @@ class FileSequences:
         return self.untracked_datagrams > 0
 
     def finish(self) -> None:
-        """End of file: flows resolved, digests and ordinals discarded (D2, D4)."""
+        """End of file: flows resolved and concluded, the flows to detail chosen
+        (D10), digests and ordinals discarded (D2, D4)."""
         for flow in self.flows:
             flow.finish()
+        ranked = sorted(self.flows, key=lambda f: (-anomaly_score(f), f.number))
+        for flow in ranked[:MAX_DETAILED_FLOWS]:
+            flow.detailed = True
         self._keys.clear()
         self._sources.clear()
         self._ports.clear()
         self._source_ports.clear()
+
+    @property
+    def detailed(self) -> list[FlowSequence]:
+        """The detailed flows, in flow-number order."""
+        return [flow for flow in self.flows if flow.detailed]
+
+    def totals(self) -> dict[str, int]:
+        """D9: the file totals, over every flow, detailed or not."""
+        detailed = len(self.detailed)
+        return {
+            "flows": len(self.flows),
+            "flows_detailed": detailed,
+            "flows_not_detailed": len(self.flows) - detailed,
+            "flow_limit_reached": int(self.flow_limit_reached),
+            "untracked_datagrams": self.untracked_datagrams,
+            "untracked_records": self.untracked_records,
+            "datagrams": sum(f.datagrams for f in self.flows) + self.untracked_datagrams,
+            "records": sum(f.records for f in self.flows) + self.untracked_records,
+            "apparently_lost_records_current_rule": sum(f.current.lost for f in self.flows),
+            **{
+                name: sum(f.anomalies[name] for f in self.flows)
+                for name in ("duplicates", "late", "restarts", "restarts_ambiguous")
+            },
+        }
+
+
+def anomaly_score(flow: FlowSequence) -> int:
+    """D10: 0 for a flow with nothing to show; otherwise the number of anomalous
+    events: the anomaly counts (D4), plus one for apparent loss by the current rule,
+    plus one for a conclusion other than a lossless single sequence per record
+    (ambiguous conclusions, no explanation, the gap limit), plus one for each limit
+    or uncertainty reached by any model: unmodelled datagrams, uncertain and
+    uncertain_start transitions. The apparent loss is the current rule's only: the
+    losses of models are never read here, because the per-datagram models of a
+    per-record exporter always show them and no model is chosen without a
+    conclusive explanation."""
+    score = sum(flow.anomalies[name] for name in ANOMALIES)
+    score += flow.current.lost > 0
+    score += flow.conclusion != Conclusion("single_sequence_per_record", "conclusive", "none")
+    # Limits and uncertainty of the diagnostic, in any model.
+    score += any(m.unmodelled for m in flow.models)
+    score += any(m.transitions("uncertain") for m in flow.models)
+    score += any(m.transitions("uncertain_start") for m in flow.models)
+    return score
 
 
 def netflow_well_formed(data: bytes) -> bool:

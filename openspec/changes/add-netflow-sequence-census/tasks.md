@@ -49,7 +49,7 @@
 
 ## 4. Conclusions and flow selection
 
-- [ ] 4.1 Add the conclusion rules of design D8, with the thresholds as module constants:
+- [x] 4.1 Add the conclusion rules of design D8, with the thresholds as module constants:
   - distinct explanations grouped by unit and partition;
   - one `conclusion`, `conclusion unit` when it applies, `evidence` and `loss_cause` per flow.
 
@@ -64,7 +64,7 @@
   - gap limit reached (uncertain transitions make the evidence insufficient).
 
   Also a test that the conclusion follows the fitting model when a model that does not fit has fewer losses
-- [ ] 4.2 Add the selection of detailed flows of design D10 and the file totals over all flows. Tests: 40 flows with the anomaly in the last one, totals over all 40, `flows_not_detailed`, identical output over two runs
+- [x] 4.2 Add the selection of detailed flows of design D10 and the file totals over all flows. Tests: 40 flows with the anomaly in the last one, totals over all 40, `flows_not_detailed`, identical output over two runs
 
 ## 5. Output and errors
 

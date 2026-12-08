@@ -186,6 +186,7 @@ def test_replay_reads_no_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 
 def files(tmp_path: Path, *captures: list[Sent]) -> list[flow_census.FileSequences]:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     paths = [write(tmp_path / f"s{n}.pcap", netflow_records(c)) for n, c in enumerate(captures)]
     _, _, sequences = flow_census.census(paths)
     return sequences
@@ -713,9 +714,304 @@ def test_identical_datagram_from_another_source_port(tmp_path: Path) -> None:
     assert flow.anomalies["cross_port_identical"] == 1
     assert flow.anomalies["duplicates"] == 1
     assert flow.anomalies["sequence_reused"] == 0
-    for m in flow.models:
-        expected = 41 if m.separation == "by_source_port" else 40
-        assert m.total("datagrams") + m.unmodelled == expected
+    for m in flow.models:  # every model accounts for the same 41 datagrams
+        assert m.cross_port_identical == 1
+        neutral = 0 if m.separation == "by_source_port" else m.cross_port_identical
+        assert m.total("datagrams") + m.unmodelled + neutral == 41
     by_port = model(flow, "per_record", "by_source_port")
     assert [sub.datagrams for sub in by_port.order] == [40, 1]
     assert model(flow, "per_record", "none").transitions("overlap") == 0
+
+
+# --- 4. Conclusions and flow selection --------------------------------------------------
+
+
+def concluded(flow: flow_census.FlowSequence) -> tuple[str, str, str, str | None]:
+    c = flow.conclusion
+    return (c.conclusion, c.evidence, c.loss_cause, c.unit)
+
+
+INSUFFICIENT = ("insufficient", "undetermined", None)
+
+
+def test_too_few_datagrams(tmp_path: Path) -> None:
+    flow = one_flow(tmp_path, netflow_sequence([30] * 5))
+    assert concluded(flow) == ("too_few_datagrams", *INSUFFICIENT)
+
+
+def test_no_explanation_fits(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 60)[::2]  # every other datagram withheld
+    flow = one_flow(tmp_path, payloads)
+    assert not flow_census.explanations(flow.models)
+    assert concluded(flow) == ("no_explanation_fits", *INSUFFICIENT)
+
+
+def test_single_record_datagrams_cannot_tell_the_unit(tmp_path: Path) -> None:
+    flow = one_flow(tmp_path, netflow_sequence([1] * 30))
+    assert model(flow, "per_record", "none").fits and model(flow, "per_datagram", "none").fits
+    assert [(m.unit, m.separation) for m in flow_census.explanations(flow.models)] == [
+        ("per_record", "none"),
+        ("per_datagram", "none"),
+    ]
+    assert concluded(flow) == ("several_explanations_fit", *INSUFFICIENT)
+
+
+def test_only_the_chains_fit(tmp_path: Path) -> None:
+    a = [Sent(p) for p in netflow_sequence([30] * 20)]
+    b = [Sent(p) for p in netflow_sequence([30] * 20, start=700_000)]
+    (found,) = files(tmp_path, interleave(a, b))
+    assert concluded(found.flows[0]) == ("compatible_with_interleaving", *INSUFFICIENT)
+
+
+def test_single_sequence_per_record(tmp_path: Path) -> None:
+    flow = one_flow(tmp_path, netflow_sequence([30] * 40))
+    assert concluded(flow) == ("single_sequence_per_record", "conclusive", "none", None)
+
+
+def test_single_sequence_per_record_with_loss(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 41)
+    del payloads[20]
+    flow = one_flow(tmp_path, payloads)
+    assert concluded(flow) == ("single_sequence_per_record", "conclusive", "real_or_capture", None)
+
+
+VARIABLE = [5, 7, 3, 6, 4, 9, 2, 8]  # varying counts, as real exporters send
+
+
+def test_single_sequence_per_datagram(tmp_path: Path) -> None:
+    flow = one_flow(tmp_path, netflow_sequence(VARIABLE * 4, per_datagram=True))
+    assert concluded(flow) == ("single_sequence_per_datagram", "conclusive", "none", None)
+
+
+def test_constant_counts_per_datagram_are_also_interleaved_chains(tmp_path: Path) -> None:
+    """With a constant count of 5 and a step of 1 per datagram, five interleaved
+    per-record sequences of step 5 give exactly the same datagrams: the data
+    cannot tell them apart, and the census says so."""
+    flow = one_flow(tmp_path, netflow_sequence([5] * 30, per_datagram=True))
+    chains = model(flow, "per_record", "chains")
+    assert (len(chains.order), chains.fits, chains.interleaved) == (5, True, True)
+    assert concluded(flow) == ("several_explanations_fit", *INSUFFICIENT)
+
+
+def test_conclusion_follows_the_fitting_model_not_the_fewest_losses(tmp_path: Path) -> None:
+    payloads = netflow_sequence(VARIABLE * 5, per_datagram=True)
+    del payloads[12]  # per record it hides among the overlaps
+    flow = one_flow(tmp_path, payloads)
+    per_record, per_datagram = (model(flow, u, "none") for u in flow_census.UNITS)
+    assert per_record.lost < per_datagram.lost and not per_record.fits and per_datagram.fits
+    assert concluded(flow) == (
+        "single_sequence_per_datagram",
+        "conclusive",
+        "real_or_capture",
+        None,
+    )
+
+
+def test_interleaved_by_source_port(tmp_path: Path) -> None:
+    a = [Sent(p, source_port=50001) for p in netflow_sequence([30] * 20)]
+    b = [Sent(p, source_port=50002) for p in netflow_sequence([30] * 20, start=700_000)]
+    (found,) = files(tmp_path, interleave(a, b))
+    assert concluded(found.flows[0]) == (
+        "interleaved_by_source_port",
+        "conclusive",
+        "none",
+        "per_record",
+    )
+
+
+def test_interleaved_by_source_port_per_datagram(tmp_path: Path) -> None:
+    a = [Sent(p, source_port=50001) for p in netflow_sequence([5] * 20, per_datagram=True)]
+    b = netflow_sequence([5] * 20, per_datagram=True, start=700_000)
+    (found,) = files(tmp_path, interleave(a, [Sent(p, source_port=50002) for p in b]))
+    assert concluded(found.flows[0]) == (
+        "interleaved_by_source_port",
+        "conclusive",
+        "none",
+        "per_datagram",
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "conclusion"),
+    [
+        ((1, 100), (2, 100), "interleaved_by_sampling_mode"),
+        ((1, 100), (1, 200), "interleaved_by_sampling_interval"),
+        ((1, 100), (2, 200), "interleaved_by_sampling_mode"),  # the simplest names it
+    ],
+)
+def test_interleaved_by_sampling(
+    tmp_path: Path, first: tuple[int, int], second: tuple[int, int], conclusion: str
+) -> None:
+    a = netflow_sequence([30] * 20, mode=first[0], interval=first[1])
+    b = netflow_sequence([30] * 20, start=700_000, mode=second[0], interval=second[1])
+    (found,) = files(tmp_path, interleave([Sent(p) for p in a], [Sent(p) for p in b]))
+    assert concluded(found.flows[0]) == (conclusion, "conclusive", "none", "per_record")
+
+
+def test_gap_limit_reached(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 1500)
+    lost = range(1301, 1441, 2)  # 70 gaps near the end; the first 6 are forgotten
+    kept = [p for i, p in enumerate(payloads) if i not in lost]
+    flow = one_flow(tmp_path, [*kept, payloads[1301]])  # inside a forgotten gap
+    plain = model(flow, "per_record", "none")
+    assert plain.fits and plain.transitions("uncertain") == 1
+    assert concluded(flow) == ("gap_limit_reached", *INSUFFICIENT)
+
+
+def test_separations_that_do_not_interleave_explain_nothing_new(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 41)
+    del payloads[20:22]  # two chains, one after the other
+    flow = one_flow(tmp_path, payloads)
+    assert model(flow, "per_record", "chains").fits
+    assert concluded(flow) == ("single_sequence_per_record", "conclusive", "real_or_capture", None)
+
+
+def test_every_conclusion_is_in_the_vocabulary(tmp_path: Path) -> None:
+    for n, counts in enumerate(([30] * 5, [30] * 40, [1] * 30)):
+        flow = one_flow(tmp_path / str(n), netflow_sequence(counts))
+        assert flow.conclusion.conclusion in flow_census.CONCLUSIONS
+        assert flow.conclusion.evidence in flow_census.EVIDENCE
+        assert flow.conclusion.loss_cause in flow_census.LOSS_CAUSES
+
+
+def test_criteria_constants() -> None:
+    assert dict(flow_census.CRITERIA) == {
+        "min_coverage_bp": 9500,
+        "max_unexplained_percent": 1,
+        "min_subsequence_datagrams": 3,
+        "min_alternations": 2,
+        "min_flow_datagrams": 20,
+        "max_gap_ranges": 64,
+        "max_detailed_flows": 32,
+    }
+
+
+def forty_flows() -> list[Sent]:
+    stream = []
+    for i in range(40):
+        payloads = netflow_sequence([30] * 21)
+        if i == 39:
+            del payloads[10]  # the only anomaly, in the last flow to appear
+        stream += [Sent(p, destination_port=3000 + i) for p in payloads]
+    return stream
+
+
+def test_detailed_flows_and_file_totals(tmp_path: Path) -> None:
+    (found,) = files(tmp_path, forty_flows())
+    assert len(found.flows) == 40
+    detailed = [f.number for f in found.detailed]
+    assert len(detailed) == flow_census.MAX_DETAILED_FLOWS
+    assert 40 in detailed and detailed == sorted(detailed)
+    assert detailed == [*range(1, 32), 40]  # then by flow number
+    assert found.totals() == {
+        "flows": 40,
+        "flows_detailed": 32,
+        "flows_not_detailed": 8,
+        "flow_limit_reached": 0,
+        "untracked_datagrams": 0,
+        "untracked_records": 0,
+        "datagrams": 40 * 21 - 1,
+        "records": (40 * 21 - 1) * 30,
+        "apparently_lost_records_current_rule": 30,
+        "duplicates": 0,
+        "late": 0,
+        "restarts": 0,
+        "restarts_ambiguous": 0,
+    }
+
+
+def test_detailed_flows_are_the_same_over_two_runs(tmp_path: Path) -> None:
+    runs = []
+    for n in range(2):
+        (found,) = files(tmp_path / str(n), forty_flows())
+        runs.append(([(f.number, f.conclusion) for f in found.detailed], found.totals()))
+    assert runs[0] == runs[1]
+
+
+def test_more_anomalies_first(tmp_path: Path) -> None:
+    stream = []
+    for i in range(40):
+        payloads = netflow_sequence([30] * 21)
+        if i in (5, 38):
+            stream.append(Sent(payloads[3], destination_port=3000 + i))  # one duplicate
+        if i == 38:
+            stream += [Sent(payloads[4], destination_port=3000 + i)] * 3  # three more
+        stream += [Sent(p, destination_port=3000 + i) for p in payloads]
+    (found,) = files(tmp_path, stream)
+    ranked = sorted(found.flows, key=lambda f: (-flow_census.anomaly_score(f), f.number))
+    assert [f.number for f in ranked[:2]] == [39, 6]
+    assert flow_census.anomaly_score(found.flows[0]) == 0  # per-datagram losses are not anomalies
+    assert {39, 6} <= {f.number for f in found.detailed}
+
+
+def test_untracked_flows_in_the_totals(tmp_path: Path) -> None:
+    payload = netflow_sequence([2])[0]
+    n = flow_census.MAX_TRACKED_FLOWS + 3
+    (found,) = files(tmp_path, [Sent(payload, destination_port=1000 + i) for i in range(n)])
+    totals = found.totals()
+    assert (totals["flows"], totals["flows_detailed"]) == (flow_census.MAX_TRACKED_FLOWS, 32)
+    assert (totals["flow_limit_reached"], totals["untracked_datagrams"]) == (1, 3)
+    assert (totals["datagrams"], totals["records"]) == (n, 2 * n)
+
+
+def test_coverage_base_is_the_same_in_every_model(tmp_path: Path) -> None:
+    """Identical datagrams from another source port reach every model: neutral
+    duplicates where the port does not separate, classified without adding
+    received units where it does. Every model accounts for the same datagrams and
+    the same received units of its unit; received plus lost differs only by the
+    losses each model finds, which is what coverage compares."""
+    payloads = netflow_sequence([30] * 40)
+    stream = []
+    for i, p in enumerate(payloads):
+        stream.append(Sent(p, source_port=50001))
+        if 10 <= i < 20:  # a copy of ten of them from another port
+            stream.append(Sent(p, source_port=50002))
+    (found,) = files(tmp_path, stream)
+    (flow,) = found.flows
+    assert flow.anomalies["cross_port_identical"] == 10
+    received: dict[str, set[int]] = {}
+    for m in flow.models:
+        assert m.cross_port_identical == 10
+        neutral = 0 if m.separation == "by_source_port" else m.cross_port_identical
+        assert m.total("datagrams") + m.unmodelled + neutral == 50
+        received.setdefault(m.unit, set()).add(m.total("received"))
+    assert received == {"per_record": {1200}, "per_datagram": {40}}
+    lossless = [m for m in flow.models if m.unit == "per_record"]
+    assert {m.total("received") + m.lost for m in lossless} == {1200}  # the same base
+    by_port = model(flow, "per_record", "by_source_port")
+    assert [sub.received for sub in by_port.order] == [1200, 0]
+    assert by_port.total("moves") == model(flow, "per_record", "none").total("moves") == 39
+
+
+def test_diagnostic_limits_give_priority(tmp_path: Path) -> None:
+    """With no apparent loss by the current rule, a flow still comes first when
+    its conclusion is ambiguous or a model reaches a limit (D10)."""
+    rotating = [  # one sequence, each datagram from another source port
+        Sent(p, source_port=40000 + i, destination_port=3039)
+        for i, p in enumerate(netflow_sequence([30] * 70))
+    ]
+    single_record = [Sent(p, destination_port=3039) for p in netflow_sequence([1] * 30)]
+    for last, check in (
+        (rotating, lambda f: model(f, "per_record", "by_source_port").unmodelled == 6),
+        (single_record, lambda f: f.conclusion.conclusion == "several_explanations_fit"),
+    ):
+        stream = [
+            Sent(p, destination_port=3000 + i)
+            for i in range(39)
+            for p in netflow_sequence([30] * 21)
+        ]
+        (found,) = files(tmp_path, [*stream, *last])
+        flow = found.flows[39]
+        assert check(flow) and flow.current.lost == 0
+        assert flow_census.anomaly_score(flow) > 0
+        assert flow.detailed
+        assert found.totals()["flows_not_detailed"] == 8
+
+
+def test_uncertain_transitions_are_anomalies(tmp_path: Path) -> None:
+    payloads = netflow_sequence([30] * 40)
+    flow = one_flow(tmp_path, [*payloads[5:25], payloads[2], *payloads[25:]])
+    assert model(flow, "per_record", "none").transitions("uncertain_start") == 1
+    assert flow.conclusion.conclusion == "single_sequence_per_record"
+    assert flow.anomalies["late"] == 1
+    assert flow_census.anomaly_score(flow) == flow.anomalies.total() + 1  # uncertain_start
