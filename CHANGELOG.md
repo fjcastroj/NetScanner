@@ -367,6 +367,11 @@ project uses [Semantic Versioning](https://semver.org/).
   - the Juniper model rule and vendor inference behave as before, now on the
     synthetic values;
   - new identity step of the anonymisation, `lab/sanitize_identity.py`;
+  - new device identity rule in `scripts/check_confidentiality.py`: it rejects
+    model numbers of Juniper and Fortinet families, Junos-style releases,
+    build-date fields, vendor copyright years and product object identifiers
+    in every file, allowing only the lab's synthetic values and never printing
+    the value;
   - the vendor note is renamed `docs/vendors/juniper-firewall.md`;
   - the earlier entries of this changelog are rewritten without those values;
   - Git history is not rewritten.

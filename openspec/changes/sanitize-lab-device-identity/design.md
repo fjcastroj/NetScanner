@@ -81,6 +81,8 @@ A new rule in `scripts/check_confidentiality.py` applies to every scanned file: 
 - The check's own source holds only regular expressions, which do not match themselves.
 - Its tests build the forbidden values at run time from fragments, as the existing negative tests do.
 - Refinement found in group 1: the lab label `srx-01` is also written `srx01` in identifiers (`SRX01_SHA256`, test names). Those are labels, kept by option A, and are not models: model numbers never start with zero, so the family pattern requires a first digit from 1 to 9. One-digit models (such as an MX with a single digit) are not caught by the family pattern; this is accepted, because no such device is in the evaluation network.
+- Refinement found in group 5: a family or product name must not follow a letter, a digit, `_`, `+` or `/`. Without this, identifiers (`index12`, `complex123`) and base64 text (such as package integrity hashes) could match. With it, `--all` finds nothing in the repository.
+- Exclusions by path and rule: none were needed. If one is added later, it is listed here with its reason.
 - The rule's patterns are deliberately narrow so that it cannot fire on interface names (`ge-0/0/0`, `ae0`), MIB objects or ordinary version strings. A test checks this on such values.
 
 Alternative rejected: a check limited to `lab/` and fixtures. The author's decision 6 asks for zero hits over the whole repository, and the documentation is where values were copied by hand.

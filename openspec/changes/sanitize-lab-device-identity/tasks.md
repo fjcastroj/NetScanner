@@ -61,14 +61,14 @@
 
 ## 5. Device identity rule in the confidentiality check
 
-- [ ] 5.1 Write the tests first in `scripts/tests/test_check_confidentiality.py`, building forbidden values at run time:
+- [x] 5.1 Write the tests first in `scripts/tests/test_check_device_identity.py` (next to `test_check_confidentiality.py`, whose helpers it reuses), building forbidden values at run time:
   - one case per rule in design D4, with the value never printed;
   - the synthetic values allowed;
   - interface names, MIB object identifiers and ordinary versions not reported;
   - findings reported in a staged file and with `--all`.
-- [ ] 5.2 Implement the rule in `scripts/check_confidentiality.py` (design D4) and update its docstring
-- [ ] 5.3 Describe the rule in `docs/confidentiality.md`
-- [ ] 5.4 Run `check_confidentiality.py --all`: 0 findings
+- [x] 5.2 Implement the rule in `scripts/check_confidentiality.py` (design D4) and update its docstring
+- [x] 5.3 Describe the rule in `docs/confidentiality.md`
+- [x] 5.4 Run `check_confidentiality.py --all`: 0 findings
 
 ## 6. Full checks and closing
 

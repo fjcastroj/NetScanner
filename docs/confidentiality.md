@@ -100,6 +100,28 @@ and anonymised data waiting for review.
 - terms from your local `.confidential-terms` file (ignored by Git; start
   from `.confidential-terms.example`). Matches are reported by file and line
   only.
+- anything that identifies the model or software of a real device, because
+  devices are identified only by their vendor (`sanitize-lab-device-identity`).
+  The rule reports the file, the line and one of these names, never the value:
+  - `device-model-family`: a Juniper family (SRX, vSRX, EX, MX, QFX, ACX, PTX,
+    NFX) or a Fortinet product (FortiGate, FortiSwitch, FortiAP, FGT, FSW,
+    FAP) immediately followed by a model number that does not start with zero;
+  - `device-model-sysdescr`: a model other than `lab00` in the captured Juniper
+    `sysDescr` format (`Juniper Networks, Inc. <model> internet router`);
+  - `device-release`: a Junos-style release (digits, dot, digits, `R`, digits)
+    or `JUNOS` followed by a version, other than the synthetic `0.0R0.0`;
+  - `device-build-date`: an image build-date field;
+  - `device-copyright`: vendor copyright years (Juniper or Fortinet);
+  - `device-product-oid`: an object identifier below the Juniper product
+    branch or a Fortinet model branch.
+
+  The lab's synthetic values (`lab00`, `JUNOS 0.0R0.0`, `lab01`, `lab02` and
+  the generic `...99999.n` object identifiers) are the only exceptions, built
+  into the rule. The allowlist never applies to this rule: a real value is
+  never added to a list. A false positive on a legitimate reference, such as
+  a quotation from a vendor's public documentation, is fixed by narrowing the
+  pattern or by excluding one rule for one path, recorded with its reason in
+  the design of `sanitize-lab-device-identity`.
 
 Run it over the whole repository with:
 
@@ -108,8 +130,9 @@ python scripts/check_confidentiality.py --all
 ```
 
 Never bypass the hooks with `--no-verify`. If a value is a genuine false
-positive, add a narrow entry to `.confidentiality-allowlist.yaml`: one exact
-value, the files where it may appear and a reason. Whole-file exclusions are
+positive of an address or a term, add a narrow entry to
+`.confidentiality-allowlist.yaml`: one exact value, the files where it may
+appear and a reason. Whole-file exclusions are
 not accepted, and entries that no longer match anything are reported.
 
 ## If something leaks
