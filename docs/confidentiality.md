@@ -33,6 +33,14 @@ example, anonymise it outside the repository:
 - Hostnames, sites, domains, contacts, locations and serial numbers →
   fictitious values (e.g. `lab-sw-01`, `example.invalid`).
 - SNMP communities and keys → removed or replaced with obvious placeholders.
+- Device model, software release, image build-date field, vendor copyright
+  years and product `sysObjectID` → the lab's synthetic identity. Devices are
+  identified in the repository only by their vendor. For an SNMP capture, run
+  the identity step on the anonymised file before review:
+  `python -I lab/sanitize_identity.py <anonymised.snmprec> <output.snmprec>`.
+  It writes the synthetic `sysDescr`, `lldpLocSysDesc` and `sysObjectID`, and
+  rejects any enterprise without a synthetic identity (today only Juniper
+  has one).
 
 Keep the mapping between real and fictitious values outside the repository
 as well. Synthetic data is labelled as synthetic.

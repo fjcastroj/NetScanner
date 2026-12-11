@@ -99,7 +99,7 @@ function value(v: unknown, extra: Partial<Value> = {}): Value {
   }
 }
 
-const INFERRED_MODEL = value('srx1500', {
+const INFERRED_MODEL = value('lab00', {
   origin: 'inferred',
   method: 'juniper-sysdescr-pattern',
   evidence: {
@@ -108,8 +108,8 @@ const INFERRED_MODEL = value('srx1500', {
       {
         table: 'devices',
         snapshot: {
-          model_fragment: 'Juniper Networks, Inc. srx1500 internet router',
-          version_fragment: 'kernel JUNOS 19.4R3.11',
+          model_fragment: 'Juniper Networks, Inc. lab00 internet router',
+          version_fragment: 'kernel JUNOS 0.0R0.0',
         },
       },
     ],
@@ -286,8 +286,8 @@ describe('provenance', () => {
     expect(details.open).toBe(false) // on demand
     fireEvent.click(screen.getByText(en.provenance.details))
     expect(within(details).getByText('juniper-sysdescr-pattern')).toBeTruthy()
-    expect(within(details).getByText('Juniper Networks, Inc. srx1500 internet router')).toBeTruthy()
-    expect(within(details).getByText('kernel JUNOS 19.4R3.11')).toBeTruthy()
+    expect(within(details).getByText('Juniper Networks, Inc. lab00 internet router')).toBeTruthy()
+    expect(within(details).getByText('kernel JUNOS 0.0R0.0')).toBeTruthy()
     expect(screen.getByText('2 minutes ago')).toBeTruthy()
   })
 
@@ -318,7 +318,7 @@ describe('provenance', () => {
     })
     await renderAt('/devices/1', 'en')
     const cell = document.querySelector('[data-field="model"]') as HTMLElement
-    expect(cell.textContent).toContain('srx1500')
+    expect(cell.textContent).toContain('lab00')
     expect(within(cell).getByText(en.provenance.inferred)).toBeTruthy()
   })
 })

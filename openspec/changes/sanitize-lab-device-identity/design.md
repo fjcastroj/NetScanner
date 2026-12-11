@@ -101,6 +101,21 @@ OpenSpec deltas do not carry `Purpose`, so it is written directly in `openspec/s
 - **snmp-client:** "Provides read-only SNMP access (v2c and v3) behind a project interface that the store can rely on. It classifies table walks and failures as the provenance rules require (RF-06), bounds the load on each device (RNF-06) and never exposes credentials."
 - **snmp-lab:** "Defines the test lab: an anonymised real capture and synthetic devices generated reproducibly, each with its origin in a manifest, runnable with one command, plus synthetic sFlow and NetFlow v5 generators. Real devices are identified only by their vendor."
 
+### D7. Identity step for the anonymisation — Decision
+
+The anonymiser that turns a raw capture into `srx-01.snmprec` is not in the repository: it is part of the private capture kit, outside the repository and outside what AI tools may read (docs/confidentiality.md). Its behaviour on `sysDescr`, `lldpLocSysDesc` and `sysObjectID` cannot be checked or changed here.
+
+So the repository gets a standard-library step, `lab/sanitize_identity.py`, that the kit runs on its anonymised output before review: `python -I lab/sanitize_identity.py <anonymised.snmprec> <output.snmprec>`.
+
+- It replaces `sysDescr` and `lldpLocSysDesc` with the synthetic description of D1, and `sysObjectID` with the generic object identifier of the same enterprise (D2). The values are written exactly, with tags `4` and `6`, whatever the input tags were.
+- It is defined only for the Juniper enterprise (2636), the only vendor with a real capture. For any other enterprise, a missing or malformed `sysObjectID`, or a missing `sysDescr`, it fails with exit code 2 and a message without any value from the input. It does not guess an identity.
+- Every other line is copied unchanged, so it composes with the kit's other replacements.
+- It is idempotent. Run on the committed `srx-01.snmprec`, it gives the same bytes, which proves that a new run cannot reintroduce the model, release, build-date field or product object identifier in those three objects.
+- Tests use only inputs built in the test, never the original capture or anything in `local/`.
+- Descriptions of LLDP neighbours and other free text stay the responsibility of the kit's free-text scrubbing. The device identity rule of the confidentiality check (D4) rejects any value that slips through when it is committed.
+
+The kit itself must be changed by the author to call this step. Doing so is outside the repository.
+
 ## Risks / Trade-offs
 
 - **The real values stay in Git history.** Accepted by the author; out of scope.

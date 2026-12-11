@@ -72,7 +72,7 @@ def test_lldp_id_passes_non_bytes_through_the_text_rule() -> None:
     ("value", "expected"),
     [
         (b"lab-sw-01", "lab-sw-01"),
-        (b"Juniper Networks, Inc. ex2300-24p\r\nline two\tend", None),  # kept as text
+        (b"Juniper Networks, Inc. lab01\r\nline two\tend", None),  # kept as text
         (b"lab-sw-01\x00\x00", "lab-sw-01"),  # trailing NUL padding
         (b"\x00\x00", ""),
         (b"\xffabc", "ff:61:62:63"),  # invalid UTF-8

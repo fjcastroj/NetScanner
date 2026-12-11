@@ -68,7 +68,7 @@ def test_vendor_registry(number: int, status: registry.VendorStatus, name: str |
 
 @pytest.mark.parametrize(
     ("oid", "number"),
-    [("1.3.6.1.4.1.12356.101.1.1", 12356), ("1.3.6.1.4.1.9", 9), ("1.3.6.1.2.1.1", None)],
+    [("1.3.6.1.4.1.12356.99999.1", 12356), ("1.3.6.1.4.1.9", 9), ("1.3.6.1.2.1.1", None)],
 )
 def test_enterprise_number(oid: str, number: int | None) -> None:
     assert registry.enterprise_number(oid) == number

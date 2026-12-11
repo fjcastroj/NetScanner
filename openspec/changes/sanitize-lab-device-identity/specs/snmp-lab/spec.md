@@ -46,3 +46,7 @@ Lab data SHALL NOT contain the model, family with model number, software release
 #### Scenario: Behaviour kept
 - **WHEN** the lab is discovered
 - **THEN** `srx-01`'s vendor is inferred as Juniper and `lab-sw-02`'s as Fortinet from the enterprise number, and the Juniper rule infers model `lab00` and version `0.0R0.0` for `srx-01` only
+
+#### Scenario: Anonymisation run again
+- **WHEN** the identity step `lab/sanitize_identity.py` runs on an anonymised capture of a Juniper device whose `sysDescr`, `lldpLocSysDesc` and `sysObjectID` hold a model, a release, a build-date field and a product object identifier
+- **THEN** the output holds exactly the synthetic description and `1.3.6.1.4.1.2636.99999.1`, every other line is unchanged, running it on its own output or on the committed `srx-01.snmprec` changes nothing, and a capture of any other enterprise is rejected without printing its values

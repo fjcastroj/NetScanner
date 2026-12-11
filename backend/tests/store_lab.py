@@ -90,7 +90,7 @@ class Lab:
         else:
             device = (await self.store.resolve_device(system)).device_id
         await self.store.store_system(
-            system, device, {"sys_name": name, "sys_object_id": "1.3.6.1.4.1.12356.101.1.1"}
+            system, device, {"sys_name": name, "sys_object_id": "1.3.6.1.4.1.12356.99999.1"}
         )
         return device
 

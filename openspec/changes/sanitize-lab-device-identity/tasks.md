@@ -21,18 +21,25 @@
 
 ## 2. Backend and frontend tests, fixtures and docstrings
 
-- [ ] 2.1 Update the docstring of `backend/src/netscanner/vendors/juniper.py` (synthetic values, link to `docs/vendors/juniper-firewall.md`); the rule's code does not change
-- [ ] 2.2 Update the expected model, version and fragments, and the test names, in:
+- [x] 2.1 Update the docstring of `backend/src/netscanner/vendors/juniper.py` (synthetic values, link to `docs/vendors/juniper-firewall.md`); the rule's code does not change
+- [x] 2.2 Update the expected model, version and fragments, and the test names, in:
   - `backend/tests/test_vendor_juniper.py`;
   - `test_api_routes.py`;
   - `test_discovery_lab.py`;
   - `test_snmp_contract.py`.
-- [ ] 2.3 Move the Juniper and Fortinet product object identifiers in fixtures to the generic ones (design D2):
+- [x] 2.3 Move the Juniper and Fortinet product object identifiers in fixtures to the generic ones (design D2):
   - `backend/tests/test_vendor_juniper.py`, `test_store_observations.py`, `test_store_blocks.py`, `test_store_evaluation.py`, `store_lab.py`;
   - the model in `test_lldp_decoding.py`.
   Add a test that `srx-01`'s vendor is still inferred as Juniper with the `enterprise-registry` method
-- [ ] 2.4 Update `frontend/src/pages.test.tsx` with the synthetic model, version and fragments
-- [ ] 2.5 Run the backend, scripts and frontend suites as uid 1001 with real exit codes
+- [x] 2.4 Update `frontend/src/pages.test.tsx` with the synthetic model, version and fragments
+- [x] 2.6 Add `lab/sanitize_identity.py` (design D7), the identity step of the anonymisation, with tests in `scripts/tests/test_sanitize_identity.py` built only from synthetic inputs:
+  - exact values;
+  - unchanged other lines;
+  - idempotence;
+  - the committed `srx-01.snmprec` unchanged;
+  - rejection of other enterprises and missing objects, without printing values.
+  Document it in `docs/confidentiality.md` and `lab/README.md`
+- [x] 2.5 Run the backend, scripts and frontend suites as uid 1001 with real exit codes
 
 ## 3. Documentation
 

@@ -31,6 +31,11 @@ only by lab data.
   describes that captured Juniper firewall on that date, not Juniper devices in
   general. Its model and firmware are recorded only as the synthetic `lab00`
   and `JUNOS 0.0R0.0` (see [docs/vendors/juniper-firewall.md](../docs/vendors/juniper-firewall.md)).
+  These synthetic values, and the generic `sysObjectID`
+  `1.3.6.1.4.1.2636.99999.1`, are written by the identity step of the
+  anonymisation, `lab/sanitize_identity.py`, so anonymising the capture again
+  cannot bring back the real ones (see
+  [docs/confidentiality.md](../docs/confidentiality.md)).
   It has 259 interfaces with 64-bit counters and `ifHighSpeed`, about 427
   IPv4 IP-MAC entries in both `ipNetToPhysicalTable` and `ipNetToMediaTable`,
   `ipAddressTable` and `ipAddrTable`, LLDP local system data without local
