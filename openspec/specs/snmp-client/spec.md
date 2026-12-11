@@ -1,7 +1,11 @@
 # snmp-client Specification
 
 ## Purpose
-TBD - created by archiving change add-snmp-client-and-lab. Update Purpose after archive.
+
+Provides read-only SNMP access (SNMPv2c and SNMPv3) behind a project
+interface that the store can rely on. It classifies table walks and failures
+as the provenance rules require (RF-06), bounds the load on each device
+(RNF-06) and never exposes credentials.
 ## Requirements
 ### Requirement: RNF-02 Read-only operations
 The SNMP client SHALL offer only GET, GETNEXT and GETBULK operations and SHALL contain no code path that can send a SET request.

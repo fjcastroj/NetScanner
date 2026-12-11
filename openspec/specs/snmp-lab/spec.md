@@ -1,7 +1,11 @@
 # snmp-lab Specification
 
 ## Purpose
-TBD - created by archiving change add-snmp-client-and-lab. Update Purpose after archive.
+
+Defines the test lab: an anonymised real capture and synthetic devices
+generated reproducibly, each with its origin in a manifest, runnable with one
+command, plus synthetic sFlow and NetFlow v5 generators. Real devices are
+identified only by their vendor.
 ## Requirements
 ### Requirement: Origin of every lab device and value
 Every lab device SHALL be listed in a manifest with its origin: real and anonymised, synthetic, or synthetic with values derived from a real device, in which case the manifest names which values (for example MAC addresses or IP addresses) and from which device. Real devices also record model, firmware, capture date and the anonymisation applied, without any real address, name or identifier.

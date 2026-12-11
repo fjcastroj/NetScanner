@@ -55,9 +55,9 @@
 
 ## 4. OpenSpec text
 
-- [ ] 4.1 Write the `Purpose` of `openspec/specs/host-location/spec.md`, `snmp-client/spec.md` and `snmp-lab/spec.md` as in design D6
+- [x] 4.1 Write the `Purpose` of `openspec/specs/host-location/spec.md`, `snmp-client/spec.md` and `snmp-lab/spec.md` as in design D6
 - [x] 4.2 Edit the archived changes in `openspec/changes/archive/` that hold model, release, build-date field, copyright years, product object identifiers or family names for devices of the network. Replace them as in design D5 and update the vendor note's file name and links
-- [ ] 4.3 Run `openspec validate --all --strict`
+- [x] 4.3 Run `openspec validate --all --strict`
 
 ## 5. Device identity rule in the confidentiality check
 
