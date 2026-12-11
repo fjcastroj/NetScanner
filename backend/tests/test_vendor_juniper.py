@@ -23,7 +23,7 @@ from netscanner.vendors.juniper import match_sysdescr
 from .store_lab import Lab
 
 DATA = Path(__file__).resolve().parents[2] / "lab" / "snmpsim" / "data"
-JUNIPER_OID = "1.3.6.1.4.1.2636.1.1.1.2.137"
+JUNIPER_OID = "1.3.6.1.4.1.2636.99999.2"
 METHOD = "juniper-sysdescr-pattern"
 
 
@@ -42,16 +42,16 @@ def lab_system(device: str) -> dict[str, str]:
 SRX = lab_system("srx-01")
 SW1 = lab_system("lab-sw-01")
 # A Juniper sysDescr in another format (invented): the rule must not guess.
-OTHER_JUNIPER = "Juniper Networks, Inc. mx-lab routing platform, JUNOS release LAB-1"
+OTHER_JUNIPER = "Juniper Networks, Inc. lab-router routing platform, JUNOS release LAB-1"
 
 
 def test_srx01_format_gives_model_and_version_fragments() -> None:
     found = match_sysdescr(SRX["sys_descr"])
     assert found is not None
-    assert (found.model, found.version) == ("srx1500", "19.4R3.11")
+    assert (found.model, found.version) == ("lab00", "0.0R0.0")
     assert found.fragments() == {
-        "model_fragment": "Juniper Networks, Inc. srx1500 internet router",
-        "version_fragment": "kernel JUNOS 19.4R3.11",
+        "model_fragment": "Juniper Networks, Inc. lab00 internet router",
+        "version_fragment": "kernel JUNOS 0.0R0.0",
     }
     assert all(len(f) < len(SRX["sys_descr"]) // 2 for f in found.fragments().values())
 
@@ -89,14 +89,14 @@ async def test_srx01_model_inferred_with_its_own_method_and_fragments(lab: Lab) 
     await lab.run()
     changed, model = await _infer(lab, SRX)
     assert changed
-    assert model.values == {"model": "srx1500", "software_version": "19.4R3.11"}
+    assert model.values == {"model": "lab00", "software_version": "0.0R0.0"}
     for name in ("model", "software_version"):
         source = model.field_source(name)
         assert (source.origin, source.method) == ("inferred", METHOD)
         snapshot = source.evidence["inputs"][1]["snapshot"]
         assert snapshot == {
-            "model_fragment": "Juniper Networks, Inc. srx1500 internet router",
-            "version_fragment": "kernel JUNOS 19.4R3.11",
+            "model_fragment": "Juniper Networks, Inc. lab00 internet router",
+            "version_fragment": "kernel JUNOS 0.0R0.0",
         }
         assert SRX["sys_descr"] not in str(source.evidence)  # never the whole sysDescr
 
@@ -107,7 +107,7 @@ async def test_srx01_model_inferred_with_its_own_method_and_fragments(lab: Lab) 
     [
         SW1,  # Juniper enterprise, synthetic sysDescr not in the captured format
         {"sys_descr": OTHER_JUNIPER, "sys_object_id": JUNIPER_OID},
-        {"sys_descr": SRX["sys_descr"], "sys_object_id": "1.3.6.1.4.1.12356.101.1.1"},
+        {"sys_descr": SRX["sys_descr"], "sys_object_id": "1.3.6.1.4.1.12356.99999.1"},
     ],
     ids=["lab-sw-01", "other-juniper-format", "non-juniper-sysobjectid"],
 )
@@ -121,7 +121,7 @@ async def test_no_model_inferred_outside_the_rule(lab: Lab, system: dict[str, st
 @pytest.mark.db
 async def test_generic_pattern_goes_first(lab: Lab) -> None:
     await lab.run()
-    descr = SRX["sys_descr"].replace("internet router,", "internet router, model SRX-LAB,")
+    descr = SRX["sys_descr"].replace("internet router,", "internet router, model LAB-FW,")
     changed, model = await _infer(lab, {"sys_descr": descr, "sys_object_id": JUNIPER_OID})
-    assert changed and model.values["model"] == "SRX-LAB"
+    assert changed and model.values["model"] == "LAB-FW"
     assert model.field_source("model").method == "sysdescr-model-pattern"

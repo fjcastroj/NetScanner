@@ -170,7 +170,7 @@ async def test_end_to_end_lab_run(lab: Lab) -> None:
             (await conn.execute(text(model), {"d": found[SW1]["device_id"]})).mappings().one()
         )
     assert dict(srx_model) == {
-        "model": "srx1500", "software_version": "19.4R3.11", "model_origin": "inferred"
+        "model": "lab00", "software_version": "0.0R0.0", "model_origin": "inferred"
     }  # fmt: skip
     assert sw1_model["model"] is None
     # lab-sw-02: IP-MAC fallback, its entries recording ipNetToMediaTable as their source.
@@ -523,9 +523,7 @@ async def test_neighbour_view_after_the_lab_run(lab: Lab) -> None:
     # Remote system description, stored from lldpRemSysDesc of the same query.
     descriptions = {name: item.record.groups["entry"].values for name, item in n.items()}
     assert descriptions["lab-cam-01"]["remote_sys_desc"] == "lab-cam-01, synthetic lab device"
-    assert descriptions["lab-dev-01"]["remote_sys_desc"].startswith(
-        "Juniper Networks, Inc. srx1500"
-    )
+    assert descriptions["lab-dev-01"]["remote_sys_desc"].startswith("Juniper Networks, Inc. lab00")
     assert descriptions["lab-sw-02"]["remote_port_desc"] == "port1"
 
     # srx-01: no neighbours, and its remote table answered empty.

@@ -8,6 +8,12 @@ Implements the rules of the ``data-confidentiality`` spec (design D11):
 IPv4, IPv6 and MAC addresses outside the allowed ranges, terms from a local
 Git-ignored list, and narrow exceptions from a committed allowlist.
 
+It also rejects anything that identifies the model or software of a real
+device (sanitize-lab-device-identity, design D4): devices are identified only
+by their vendor. The only exceptions are the lab's synthetic values, built
+into the rule; the allowlist never applies to it, and findings never print
+the value.
+
 Usage:
     check_confidentiality.py [--all] [FILE ...]
 
@@ -235,6 +241,58 @@ def scan_line(text: str) -> list[tuple[str, str]]:
     return found
 
 
+# --- Device identity (sanitize-lab-device-identity, design D4) ---------------
+# Not preceded by a letter, digit or base64 character, so identifiers, hex and
+# base64 strings do not match. A model number never starts with zero, so the
+# lab label written ``srx01`` is not a model.
+_NOT_AFTER_WORD = r"(?<![A-Za-z0-9+/_])"
+DEVICE_MODEL_FAMILY_RE = re.compile(
+    _NOT_AFTER_WORD + r"(?:"
+    r"(?:srx|vsrx|ex|mx|qfx|acx|ptx|nfx)[1-9][0-9]{1,4}"
+    r"|(?:fortigate|fortiswitch|fortiap|fgt|fsw|fap)[ _-]?[1-9][0-9]{1,3}"
+    r")",
+    re.IGNORECASE,
+)
+# The captured Juniper sysDescr format, with the model rule's own pattern.
+DEVICE_MODEL_SYSDESCR_RE = re.compile(
+    r"Juniper Networks, Inc\. ([a-z]{2,4}[0-9]{2,5}[a-z0-9-]{0,16}) internet router"
+)
+SYNTHETIC_MODELS = {"lab00"}
+# A Junos-style release as a whole token, and JUNOS followed by any version.
+DEVICE_RELEASE_RE = re.compile(r"(?<![\w.])([0-9]{1,3}\.[0-9]{1,3}R[0-9]+(?:\.[0-9]+)?)(?![\w])")
+DEVICE_JUNOS_RE = re.compile(r"\bJUNOS\s+([0-9][\w.-]*)", re.IGNORECASE)
+SYNTHETIC_RELEASE = "0.0R0.0"
+DEVICE_BUILD_DATE_RE = re.compile(r"\bbuild\s+date\s*:", re.IGNORECASE)
+DEVICE_COPYRIGHT_RE = re.compile(
+    r"copyright\s*(?:\(c\)|\u00a9)?\s*[0-9]{4}(?:\s*-\s*[0-9]{4})?,?\s+(?:juniper|fortinet)",
+    re.IGNORECASE,
+)
+# Object identifiers below the Juniper product branch or a Fortinet model branch.
+DEVICE_PRODUCT_OID_RE = re.compile(
+    r"(?<![0-9.])1\.3\.6\.1\.4\.1\.(?:2636\.1\.1\.1|12356\.10[16]\.1)\.[0-9]"
+)
+
+
+def scan_device_identity(text: str) -> list[str]:
+    """Names of the device identity rules one line breaks (never the values)."""
+    rules = []
+    if DEVICE_MODEL_FAMILY_RE.search(text):
+        rules.append("device-model-family")
+    if any(m.group(1) not in SYNTHETIC_MODELS for m in DEVICE_MODEL_SYSDESCR_RE.finditer(text)):
+        rules.append("device-model-sysdescr")
+    releases = [m.group(1) for m in DEVICE_RELEASE_RE.finditer(text)]
+    releases += [m.group(1).rstrip(".-") for m in DEVICE_JUNOS_RE.finditer(text)]
+    if any(r != SYNTHETIC_RELEASE for r in releases):
+        rules.append("device-release")
+    if DEVICE_BUILD_DATE_RE.search(text):
+        rules.append("device-build-date")
+    if DEVICE_COPYRIGHT_RE.search(text):
+        rules.append("device-copyright")
+    if DEVICE_PRODUCT_OID_RE.search(text):
+        rules.append("device-product-oid")
+    return rules
+
+
 # Netmasks are allowed only in the ipAdEntNetMask column of lab data (design
 # D12 of add-snmp-client-and-lab); there is no global "looks like a mask" rule.
 LAB_DATA_RE = glob_to_regex("lab/**/*.snmprec")
@@ -295,6 +353,8 @@ def scan_file(
                 entry.used = True
                 continue
             findings.append(Finding(rel, lineno, kind, token))
+        for rule in scan_device_identity(line):
+            findings.append(Finding(rel, lineno, f"device identity ({rule})", None))
         if terms:
             folded = line.casefold()
             if any(t in folded for t in terms):

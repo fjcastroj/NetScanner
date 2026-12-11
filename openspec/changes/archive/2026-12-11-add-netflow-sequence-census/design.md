@@ -8,7 +8,7 @@ NetFlow v5 carries `flow_sequence`, the sequence number of the first flow of a d
 | −10 000 ≤ d < 0 | counts the datagram as out of order and takes its flows back from the losses |
 | anything else, or `sys_uptime` more than 60 s lower than before | counts an exporter restart, with no loss |
 
-On the evaluation network the lost-flow counts are anomalous. NF3 says that the SRX counts exported flows per engine and restarts only with the export process. It is Pending, and several other explanations are possible.
+On the evaluation network the lost-flow counts are anomalous. NF3 says that the Juniper firewall counts exported flows per engine and restarts only with the export process. It is Pending, and several other explanations are possible.
 
 Facts that shape this design:
 
@@ -342,7 +342,7 @@ N is the position on the command line. No message holds a path, a name, an `OSEr
 
 ### D12. Procedure and hypotheses — Hypothesis
 
-**NF3, restated.** The SRX's `flow_sequence` counts exported flows per engine. It restarts only with the export process, and one export process writes each (exporter, port, engine) key.
+**NF3, restated.** The Juniper firewall's `flow_sequence` counts exported flows per engine. It restarts only with the export process, and one export process writes each (exporter, port, engine) key.
 - *Verify:* the author runs the diagnostic on a real capture.
   - NF3 is supported when the flows conclude `single_sequence_per_record` with `conclusive` evidence.
   - `single_sequence_per_datagram` refutes the per-flow count.

@@ -58,7 +58,7 @@ Every table of the registry was walked with the PySNMP client and with
 All values are equal. The tables without rows are equal trivially. In
 snmpsim they come out `empty` because the simulator never answers
 `noSuchObject`, so on the real device ENTITY-MIB would be `not_available`
-(see `docs/vendors/juniper-srx1500.md`).
+(see `docs/vendors/juniper-firewall.md`).
 
 ### 2. Outcomes
 
@@ -92,9 +92,9 @@ Median of five whole-table walks:
 | `IF-MIB::ifTable` | 3.43 | 2.78 | 1.24 |
 | `IF-MIB::ifXTable` | 3.05 | 2.41 | 1.26 |
 
-These times come from snmpsim, not from the device. On the real SRX1500, a
+These times come from snmpsim, not from the device. On the real Juniper firewall, a
 GETBULK walk of 5,698 varbinds took 2.5 s with 25 repetitions (H5,
-`docs/vendors/juniper-srx1500.md`).
+`docs/vendors/juniper-firewall.md`).
 
 ### 4. Installation
 

@@ -214,8 +214,8 @@ async def test_lab_run_devices_list_and_srx01_detail(
     srx = by_address[SRX]
     assert srx["name"]["value"] and srx["interface_count"] == 259
     assert srx["vendor"]["value"] == "Juniper" and srx["vendor"]["origin"] == "inferred"
-    assert (srx["model"]["value"], srx["model"]["origin"]) == ("srx1500", "inferred")
-    assert srx["software_version"]["value"] == "19.4R3.11"
+    assert (srx["model"]["value"], srx["model"]["origin"]) == ("lab00", "inferred")
+    assert srx["software_version"]["value"] == "0.0R0.0"
     assert srx["first_seen_at"] and srx["last_seen_at"] and srx["stale"] is False
     assert by_address[SW2]["vendor"]["value"] == "Fortinet"
 
@@ -229,11 +229,17 @@ async def test_lab_run_devices_list_and_srx01_detail(
     body = client.get(f"/api/devices/{srx['id']}").json()
     model = body["groups"]["model"]["fields"]["model"]
     assert (model["value"], model["origin"], model["method"]) == (
-        "srx1500", "inferred", "juniper-sysdescr-pattern"
+        "lab00", "inferred", "juniper-sysdescr-pattern"
     )  # fmt: skip
     snapshots = [i.get("snapshot") for i in model["evidence"]["inputs"]]
-    assert {"model_fragment": "Juniper Networks, Inc. srx1500 internet router",
-            "version_fragment": "kernel JUNOS 19.4R3.11"} in snapshots  # fmt: skip
+    assert {"model_fragment": "Juniper Networks, Inc. lab00 internet router",
+            "version_fragment": "kernel JUNOS 0.0R0.0"} in snapshots  # fmt: skip
+    # Its sysObjectID is outside the Juniper product branch (sanitize-lab-device-identity
+    # D2): the vendor is still inferred from the enterprise number alone.
+    vendor = body["groups"]["vendor"]["fields"]["vendor_name"]
+    assert (vendor["value"], vendor["origin"], vendor["method"]) == (
+        "Juniper", "inferred", "enterprise-registry"
+    )  # fmt: skip
     assert len(body["interfaces"]) == 259
     first = body["interfaces"][0]["groups"]["base"]
     descr = first["fields"]["if_descr"]

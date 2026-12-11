@@ -22,23 +22,28 @@ devices:
     origin: real-anonymised
     data: snmpsim/data/srx-01.snmprec
     management_address: 10.99.0.13  # chosen by generate_synthetic.py among its own addresses
-    model: Juniper SRX1500
-    firmware: JUNOS 19.4R3.11
+    vendor: Juniper
+    device: firewall
+    model: lab00  # synthetic; the real model is not recorded
+    firmware: JUNOS 0.0R0.0  # synthetic; the real release is not recorded
     capture_date: 2026-11-03
     anonymisation:
       - every IPv4 address mapped consistently to 10.99.0.0/24, 192.0.2.0/24 or 198.51.100.0/24
       - every MAC address mapped consistently to locally administered 02:00:00:xx:xx:xx
       - names replaced by lab-dev-NN labels; sysContact and sysLocation dropped
       - free-text and unknown octet-string values scrubbed or not copied
+      - model and release in sysDescr and lldpLocSysDesc replaced by the synthetic lab00 and
+        0.0R0.0 in the same format; the image build-date field and vendor copyright years removed
+      - sysObjectID moved from the Juniper product branch to 1.3.6.1.4.1.2636.99999.1 (same enterprise)
       - reviewed by the author before entering the repository
-    note: fixture of one model and firmware on one capture date, not a description of Juniper devices
+    note: fixture of one captured Juniper firewall on one capture date, not a description of Juniper devices
 
   - label: lab-sw-01
     origin: synthetic
     data: snmpsim/data/lab-sw-01.snmprec
     generator: generate_synthetic.py
     management_address: 10.99.0.2
-    models: Juniper-like access switch (sysObjectID of an EX2300), Q-BRIDGE FDB, LLDP, small IP-MAC table
+    models: Juniper-like access switch (generic Juniper enterprise sysObjectID, model lab01), Q-BRIDGE FDB, LLDP, small IP-MAC table
     derived_values:
       - values: 30 host MAC addresses in dot1qTpFdbTable
         from: srx-01
@@ -112,7 +117,7 @@ devices:
     data: snmpsim/data/lab-sw-02.snmprec
     generator: generate_synthetic.py
     management_address: 10.99.0.3
-    models: Fortinet-like switch (FortiSwitch sysObjectID), no LLDP-MIB, no ifXTable
+    models: Fortinet-like switch (generic Fortinet enterprise sysObjectID, model lab02), no LLDP-MIB, no ifXTable
     derived_values:
       - values: 5 host MAC and IPv4 address pairs in dot1dTpFdbTable and ipNetToMediaTable
         from: srx-01
@@ -137,7 +142,7 @@ devices:
     generator: generate_synthetic.py
     management_address: 10.99.0.4
     models: >-
-      Juniper-like access switch (sysObjectID of an EX2300) with LLDP only, for the topology
+      Juniper-like access switch (generic Juniper enterprise sysObjectID, model lab01) with LLDP only, for the topology
       (add-topology-view): reports lab-sw-01 back with coherent ports (a confirmed link),
       lab-ap-01 with the chassis id lab-sw-01 also sees, and four phones lab-ph-02 to lab-ph-05
       (capabilities bridge and telephone, no management address); no FDB and no IP-MAC table

@@ -1,4 +1,4 @@
-# Juniper SRX1500, firmware JUNOS 19.4R3.11
+# Juniper firewall, anonymised capture of 2026-11-03
 
 - Verified on: capture of 2026-11-03, 1 device (`srx-01` in the lab)
 - Capture: anonymised and reviewed by the author; the anonymised data is
@@ -6,9 +6,12 @@
   repository
 - SNMP version used for the capture: v2c
 
-Everything below describes this model with this firmware on this capture
-date only. It is not a description of Juniper devices in general, nor of
-other SRX models or JUNOS versions.
+Everything below describes this captured device on this capture date only.
+It is not a description of Juniper devices in general, nor of other Juniper
+firewall models or Junos releases. As for every device of the evaluation
+network, the repository names it only by its vendor: its model and Junos
+release stay with the raw capture, outside the repository, and the lab data
+shows them as the synthetic `lab00` and `0.0R0.0`.
 
 ## Query outcomes
 
@@ -39,7 +42,7 @@ exist. The Net-SNMP fallback of the capture kit showed it for
 
 ## Hypotheses
 
-| Id | Result for this model and firmware | Evidence (anonymised) |
+| Id | Result for this device on this date | Evidence (anonymised) |
 |----|------------------------------------|-----------------------|
 | H1 | Not testable with this capture | no `lldpLocPortTable` entries were returned |
 | H2 | Pending | one capture; needs two comparable captures around a reboot |
@@ -54,8 +57,9 @@ exist. The Net-SNMP fallback of the capture kit showed it for
   and one mapped by description cannot be told apart on this device.
 - The volume (259 interfaces, 427 IP-MAC entries) makes `srx-01` the
   realistic load case of the lab.
-- `sysDescr` reads `Juniper Networks, Inc. srx1500 internet router, kernel
-  JUNOS 19.4R3.11, Build date: ...`, with no `model` keyword, so the generic
+- `sysDescr` has the form `Juniper Networks, Inc. <model> internet router,
+  kernel JUNOS <release>, ...` (in the lab: `lab00` and `0.0R0.0`, with no
+  build-date field or copyright years), with no `model` keyword, so the generic
   pattern infers nothing. The rule `juniper-sysdescr-pattern`
   (`netscanner.vendors.juniper`) takes the model from `<model> internet
   router` and the version from the `kernel JUNOS <version>` that follows it.

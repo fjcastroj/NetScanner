@@ -334,7 +334,7 @@ the reason of the latest gap.
 
 | Id | Hypothesis | How it will be verified |
 |----|------------|-------------------------|
-| HP1 | The SRX, EX and FortiGate of the evaluation answer `ifHCInOctets`/`ifHCOutOctets` for physical interfaces and selected logical units (FortiSwitch is not available) | First real cycle: the counter width of each sample and the query outcomes per vendor |
+| HP1 | The Juniper firewall, Juniper switches and Fortinet firewall of the evaluation network answer `ifHCInOctets`/`ifHCOutOctets` for physical interfaces and selected logical units (FortiSwitch is not available) | First real cycle: the counter width of each sample and the query outcomes per vendor |
 | HP2 | `ifIndex` is kept across agent restarts on those models | When an `agent_restart` is seen, the next discovery compares `ifName` and `ifDescr`; no device is restarted for the test |
 | HP3 | 33 varbinds per GET never cause `tooBig` | Query records with `error_status:tooBig` in the first real cycles |
 | HP4 | `ifCounterDiscontinuityTime` is implemented (or answered as missing) | Sample status `partial` and its missing fields per vendor |
@@ -700,8 +700,8 @@ responses and coherence output, is compared on every test run.
 
 | Id | Hypothesis | How it will be verified |
 |----|------------|-------------------------|
-| NF1 | A Juniper SRX header carries the sampling it applies | Census of sampling modes and intervals against the exporter's configuration; a ratio near 1/N in the coherence check refutes it |
-| NF2 | The SRX fills `input` and `output` with its SNMP `ifIndex` | Share of NetFlow interface rows not in the inventory; coherence rows for polled interfaces |
+| NF1 | The Juniper firewall's header carries the sampling it applies | Census of sampling modes and intervals against the exporter's configuration; a ratio near 1/N in the coherence check refutes it |
+| NF2 | The Juniper firewall fills `input` and `output` with its SNMP `ifIndex` | Share of NetFlow interface rows not in the inventory; coherence rows for polled interfaces |
 | NF3 | `flow_sequence` counts exported flows per engine, restarts only with the export process, and one process writes each (exporter, port, engine) key | Lost flows of the census equal those of the receiver after a clean replay; the sequence diagnostic concludes `single_sequence_per_record` with `conclusive` evidence |
 | NF4 | Flows respect the timeouts and agree with `sys_uptime` | `flow_time_invalid` and `flow_span_exceeded` near 0, stable clock offset |
 | NF5 | On the evaluation host the source is rewritten, so port assignment is the usable method | Receiver status after a replay or live export |

@@ -45,13 +45,14 @@ SW2_ADDRESS = "10.99.0.3"
 SW3_ADDRESS = "10.99.0.4"  # add-topology-view D9
 SW1_CHASSIS = "020000aa0100"
 SW3_CHASSIS = "020000aa0600"
-EX2300_OID = "1.3.6.1.4.1.2636.1.1.1.2.132"
+# Juniper enterprise, outside its product branch (sanitize-lab-device-identity D2).
+SWITCH_OID = "1.3.6.1.4.1.2636.99999.2"
 SW1_DESCR = (
-    "Juniper Networks, Inc. ex2300-24p Ethernet Switch, synthetic lab device "
+    "Juniper Networks, Inc. lab01 Ethernet Switch, synthetic lab device "
     "(NetScanner lab), not a real capture"
 )
 SW3_DESCR = (
-    "Juniper Networks, Inc. ex2300-12p Ethernet Switch, synthetic lab device "
+    "Juniper Networks, Inc. lab01 Ethernet Switch, synthetic lab device "
     "(NetScanner lab), not a real capture"
 )
 SW3_PHONES = 4
@@ -420,7 +421,7 @@ def lab_sw_01(
     location_cases: bool = True,
 ) -> Records:
     r = Records()
-    system(r, SW1_DESCR, EX2300_OID, "lab-sw-01", rng.randrange(10_000_000, 900_000_000))
+    system(r, SW1_DESCR, SWITCH_OID, "lab-sw-01", rng.randrange(10_000_000, 900_000_000))
     # Bridge port n is ifIndex 500 + n and LLDP port number n: neither equals
     # the ifIndex, as on real switches (hypothesis H1 stays open).
     ports = [
@@ -567,8 +568,8 @@ def lab_sw_02(hosts: list[Host], rng: random.Random) -> Records:
     r = Records()
     system(
         r,
-        "FortiSwitch-124E synthetic lab device (NetScanner lab), not a real capture",
-        "1.3.6.1.4.1.12356.106.1.124",
+        "lab02 synthetic lab device (NetScanner lab), not a real capture",
+        "1.3.6.1.4.1.12356.99999.1",  # Fortinet enterprise, not a product (D2)
         "lab-sw-02",
         rng.randrange(10_000_000, 900_000_000),
     )
@@ -616,7 +617,7 @@ def lab_sw_03(rng: random.Random) -> Records:
     and no IP-MAC table: it only models what the topology needs.
     """
     r = Records()
-    system(r, SW3_DESCR, EX2300_OID, "lab-sw-03", rng.randrange(10_000_000, 900_000_000))
+    system(r, SW3_DESCR, SWITCH_OID, "lab-sw-03", rng.randrange(10_000_000, 900_000_000))
     ports = [
         Port(700 + n, n, f"ge-0/0/{n - 1}", f"ge-0/0/{n - 1}", f"020000aa06{n:02x}", True, 10**9)
         for n in range(1, 13)

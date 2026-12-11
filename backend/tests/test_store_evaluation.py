@@ -53,7 +53,7 @@ async def _reach(
     return device
 
 
-FORTINET = "1.3.6.1.4.1.12356.101.1.1"
+FORTINET = "1.3.6.1.4.1.12356.99999.1"
 NET_SNMP = "1.3.6.1.4.1.8072.3.2.10"
 
 

@@ -29,8 +29,9 @@ OUTPUTS = ("lab-sw-01.snmprec", "lab-sw-02.snmprec", "lab-sw-03.snmprec")
 MANIFEST = REPO / "lab" / "manifest.yaml"
 UPTIME = "1.3.6.1.2.1.1.3.0"
 DISCONTINUITY = "1.3.6.1.2.1.31.1.1.1.19"
-# SHA-256 of the anonymised srx-01 capture as reviewed; it is never regenerated.
-SRX01_SHA256 = "8032f9ab82c4a8db12b88ea81c8315c7a5203ef20b76483fcd13f398b385ad03"
+# SHA-256 of the anonymised srx-01 capture as reviewed, with its synthetic identity
+# (sanitize-lab-device-identity); it is never regenerated.
+SRX01_SHA256 = "fe968c2293d262d7c6a2eae740a7bae129190b2a3f86dbc8dbdbfd5407ce4b2d"
 
 
 @pytest.fixture
@@ -272,6 +273,38 @@ def test_srx01_data_unchanged(lab_copy: Path) -> None:
     assert ":numeric|" not in (DATA / "srx-01.snmprec").read_text(encoding="utf-8")
 
 
+SYS_DESCR, SYS_OBJECT_ID, LLDP_LOC_SYS_DESC = (
+    "1.3.6.1.2.1.1.1.0",
+    "1.3.6.1.2.1.1.2.0",
+    "1.0.8802.1.1.2.1.3.4.0",
+)
+LLDP_REM_SYS_DESC = "1.0.8802.1.1.2.1.4.1.1.10."
+SRX_DESCR = (
+    "Juniper Networks, Inc. lab00 internet router, kernel JUNOS 0.0R0.0, "
+    "anonymised lab capture (NetScanner lab)"
+)
+
+
+def test_lab_device_identity_is_synthetic() -> None:
+    """Devices are identified only by vendor (sanitize-lab-device-identity D1-D3)."""
+    srx = records(DATA / "srx-01.snmprec")
+    assert srx[SYS_DESCR] == srx[LLDP_LOC_SYS_DESC] == ("4", SRX_DESCR)
+    assert srx[SYS_OBJECT_ID] == ("6", "1.3.6.1.4.1.2636.99999.1")
+
+    sw1, sw2, sw3 = (records(DATA / name) for name in OUTPUTS)
+    switch = "Juniper Networks, Inc. lab01 Ethernet Switch, synthetic lab device"
+    for sw in (sw1, sw3):
+        assert sw[SYS_DESCR][1].startswith(switch)
+        assert sw[SYS_OBJECT_ID] == ("6", "1.3.6.1.4.1.2636.99999.2")
+    assert sw2[SYS_DESCR][1].startswith("lab02 synthetic lab device")
+    assert sw2[SYS_OBJECT_ID] == ("6", "1.3.6.1.4.1.12356.99999.1")
+
+    # lab-sw-01 advertises srx-01 with the description read from the capture.
+    remote = {v for o, (_, v) in sw1.items() if o.startswith(LLDP_REM_SYS_DESC)}
+    assert SRX_DESCR in remote
+    assert all(v == SRX_DESCR or v.startswith(switch) or "synthetic" in v for v in remote)
+
+
 def numeric_entries(path: Path) -> dict[str, dict[str, str]]:
     """OID -> options of every entry that uses snmpsim's numeric variation module."""
     found = {}
@@ -279,6 +312,20 @@ def numeric_entries(path: Path) -> dict[str, dict[str, str]]:
         if tag.endswith(":numeric"):
             found[oid] = dict(option.split("=", 1) for option in value.split(","))
     return found
+
+
+def test_manifest_records_the_real_device_by_vendor_only() -> None:
+    """snmp-lab, scenario "Real device in the lab" (sanitize-lab-device-identity)."""
+    manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
+    srx = next(d for d in manifest["devices"] if d["label"] == "srx-01")
+    assert srx["origin"] == "real-anonymised"
+    assert (srx["vendor"], srx["device"]) == ("Juniper", "firewall")
+    assert (srx["model"], srx["firmware"]) == ("lab00", "JUNOS 0.0R0.0")
+    assert str(srx["capture_date"]) == "2026-11-03"
+    note = " ".join(srx["anonymisation"])
+    for replaced in ("model and release", "build-date field", "copyright years", "product branch"):
+        assert replaced in note
+    assert "1.3.6.1.4.1.2636.99999.1" in note
 
 
 def test_manifest_lists_every_variation_as_synthetic() -> None:

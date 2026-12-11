@@ -57,7 +57,7 @@ async def test_identifiers_stored_as_observed(lab: Lab) -> None:
     lldp = await lab.one(snmp_queries, id=row["chassis_last_query_id"])
     assert (lldp["mib_object"], lldp["device_id"]) == ("LLDP-MIB::lldpLocalSystemData", device)
     assert (row["sys_object_id"], row["enterprise_number"], row["system_origin"]) == (
-        "1.3.6.1.4.1.12356.101.1.1",
+        "1.3.6.1.4.1.12356.99999.1",
         12356,
         "observed",
     )
@@ -167,7 +167,7 @@ async def test_same_chassis_with_incompatible_data_is_a_conflict(lab: Lab) -> No
     first = await lab.device("10.99.0.11", chassis=CHASSIS_A)
     lldp = await lab.query("LLDP-MIB::lldpLocalSystemData", address="10.99.0.12")
     resolution = await lab.store.resolve_device(
-        lldp, chassis=CHASSIS_A, sys_object_id="1.3.6.1.4.1.2636.1.1.1.2.1"
+        lldp, chassis=CHASSIS_A, sys_object_id="1.3.6.1.4.1.2636.99999.2"
     )
     assert resolution.created and resolution.device_id != first
     conflict = await lab.one(identity_conflicts)
@@ -185,7 +185,7 @@ async def test_same_chassis_with_incompatible_data_is_a_conflict(lab: Lab) -> No
 @pytest.mark.parametrize(
     ("oid", "vendor", "status"),
     [
-        ("1.3.6.1.4.1.12356.101.1.1", "Fortinet", "known"),
+        ("1.3.6.1.4.1.12356.99999.1", "Fortinet", "known"),
         ("1.3.6.1.4.1.8072.3.2.10", None, "generic_agent"),
         ("1.3.6.1.4.1.99999.1", None, "not_in_registry"),
     ],

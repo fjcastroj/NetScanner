@@ -59,6 +59,10 @@ The system SHALL store the vendor name derived from the enterprise number as inf
 - **WHEN** the enterprise number is in the vendor registry
 - **THEN** the vendor name is stored as inferred with the method `enterprise-registry` and the enterprise number as evidence
 
+#### Scenario: Object identifier outside the product branch
+- **WHEN** a device's `sysObjectID` is in a known enterprise but outside its product branch, such as `srx-01`'s `1.3.6.1.4.1.2636.99999.1`
+- **THEN** the vendor name (Juniper) is stored as inferred with the method `enterprise-registry`, exactly as for a product object identifier, because only the enterprise number is read
+
 #### Scenario: Generic agent
 - **WHEN** the enterprise number belongs to a generic SNMP agent such as Net-SNMP
 - **THEN** no hardware vendor is inferred and the vendor is stored as unknown together with the enterprise number
@@ -186,7 +190,7 @@ The system SHALL infer a Juniper device's model and software version from `sysDe
 
 #### Scenario: srx-01
 - **WHEN** `srx-01`, whose `sysDescr` has no `model` keyword and which has no ENTITY-MIB, is discovered
-- **THEN** its model `srx1500` and version `19.4R3.11` are stored as inferred with the method `juniper-sysdescr-pattern`, and the evidence holds the two matched fragments only
+- **THEN** its synthetic model `lab00` and version `0.0R0.0` are stored as inferred with the method `juniper-sysdescr-pattern`, and the evidence holds the two matched fragments only
 
 #### Scenario: Juniper sysDescr in another format
 - **WHEN** a device in the Juniper enterprise has a `sysDescr` in another format, such as `lab-sw-01`'s synthetic one

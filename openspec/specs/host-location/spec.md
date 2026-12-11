@@ -1,7 +1,12 @@
 # host-location Specification
 
 ## Purpose
-TBD - created by archiving change add-host-location. Update Purpose after archive.
+
+Builds the inventory of end hosts from forwarding and IP-MAC tables,
+decides the role of each port and locates every host on its access port with
+the evidence behind it. It also covers search by IP or MAC address, history,
+staleness and retention of host data, and keeps host identifiers out of logs
+and URLs.
 ## Requirements
 ### Requirement: RF-14 End-host inventory
 The system SHALL compute, when reading and without storing a record per host, an inventory of end hosts identified by MAC address. A host is a unicast MAC address that appears in a stored learned forwarding entry or in an IP-MAC entry of type `dynamic`, `static` or `other`, and that is not a known MAC address of a managed device (an interface physical address or a chassis identifier of subtype MAC address). Each host SHALL have its IP addresses, its VLANs, and its first and last observation, each IP address and VLAN with the provenance of the entry it comes from.
