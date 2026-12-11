@@ -23,6 +23,7 @@ def lab_payloads(n: int = 3) -> list[bytes]:
 def run(capsys: pytest.CaptureFixture[str], *paths: Path) -> tuple[int, dict[str, int], str]:
     code = flow_census.main([str(p) for p in paths])
     out, err = capsys.readouterr()
+    out = out.split("netflow/5 sequence", 1)[0]  # the lines before the sequence diagnostic
     counts = {}
     for line in out.splitlines():
         label, _, value = line.rpartition(": ")
