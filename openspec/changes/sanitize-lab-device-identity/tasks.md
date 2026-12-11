@@ -72,7 +72,7 @@
 
 ## 6. Full checks and closing
 
-- [ ] 6.1 Run every CI step as uid 1001:
+- [x] 6.1 Run every CI step as uid 1001:
   - ruff check and format;
   - backend tests;
   - scripts tests;
@@ -82,5 +82,5 @@
   - gitleaks;
   - `openspec validate --all --strict`.
   Record the number of tests of each suite
-- [ ] 6.2 Repeat the B0 searches over all tracked files: 0 hits of real model, release, build-date field and copyright years, and no product object identifier
-- [ ] 6.3 Check `lab-dev-01`, `srx-01` and `SRX` are unchanged as labels and the hardware traits are kept
+- [x] 6.2 Repeat the B0 searches over all tracked files: 0 hits of real model, release, build-date field and copyright years, and no product object identifier
+- [x] 6.3 Check `lab-dev-01`, `srx-01` and `SRX` are unchanged as labels and the hardware traits are kept

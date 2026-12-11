@@ -314,6 +314,20 @@ def numeric_entries(path: Path) -> dict[str, dict[str, str]]:
     return found
 
 
+def test_manifest_records_the_real_device_by_vendor_only() -> None:
+    """snmp-lab, scenario "Real device in the lab" (sanitize-lab-device-identity)."""
+    manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
+    srx = next(d for d in manifest["devices"] if d["label"] == "srx-01")
+    assert srx["origin"] == "real-anonymised"
+    assert (srx["vendor"], srx["device"]) == ("Juniper", "firewall")
+    assert (srx["model"], srx["firmware"]) == ("lab00", "JUNOS 0.0R0.0")
+    assert str(srx["capture_date"]) == "2026-11-03"
+    note = " ".join(srx["anonymisation"])
+    for replaced in ("model and release", "build-date field", "copyright years", "product branch"):
+        assert replaced in note
+    assert "1.3.6.1.4.1.2636.99999.1" in note
+
+
 def test_manifest_lists_every_variation_as_synthetic() -> None:
     manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
     for device in manifest["devices"]:
