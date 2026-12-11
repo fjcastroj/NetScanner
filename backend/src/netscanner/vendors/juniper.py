@@ -5,7 +5,7 @@
 """Juniper model and version from ``sysDescr`` (RF-11, RNF-08).
 
 Deliberately narrow. The patterns follow only the format observed in the
-``srx-01`` capture (SRX1500, JUNOS 19.4R3.11, docs/vendors/juniper-srx1500.md):
+``srx-01`` capture (SRX1500, JUNOS 19.4R3.11, docs/vendors/juniper-firewall.md):
 
     Juniper Networks, Inc. <model> internet router, kernel JUNOS <version>, ...
 

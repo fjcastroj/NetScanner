@@ -68,7 +68,7 @@ A new rule in `scripts/check_confidentiality.py` applies to every scanned file: 
 
 | Rule | Rejects | Allowed |
 |---|---|---|
-| `device-model-family` | A Juniper family (SRX, vSRX, EX, MX, QFX, ACX, PTX, NFX) or a Fortinet product (FortiGate, FortiSwitch, FortiAP, FGT, FSW, FAP), case-insensitive, immediately followed by a model number (two to five digits; for Fortinet an optional space, hyphen or underscore before it) | nothing |
+| `device-model-family` | A Juniper family (SRX, vSRX, EX, MX, QFX, ACX, PTX, NFX) or a Fortinet product (FortiGate, FortiSwitch, FortiAP, FGT, FSW, FAP), case-insensitive, immediately followed by a model number (two to five digits, the first not zero; for Fortinet an optional space, hyphen or underscore before it) | nothing |
 | `device-model-sysdescr` | The model in the captured Juniper `sysDescr` format, by the rule's own model pattern | only `lab00` |
 | `device-release` | A Junos-style release (digits, dot, digits, `R`, digits, optional dot and digits) as a whole token, and `JUNOS` followed by a version | only `0.0R0.0` |
 | `device-build-date` | An image build-date field (the words "build" and "date" followed by a colon) | nothing |
@@ -80,6 +80,7 @@ A new rule in `scripts/check_confidentiality.py` applies to every scanned file: 
 - A false positive on a legitimate reference, such as a quotation from a vendor's public documentation, is resolved by narrowing the pattern or by an exclusion of one rule for one path. Every such exclusion is recorded in this design with its reason, and it is reported to the author when it appears.
 - The check's own source holds only regular expressions, which do not match themselves.
 - Its tests build the forbidden values at run time from fragments, as the existing negative tests do.
+- Refinement found in group 1: the lab label `srx-01` is also written `srx01` in identifiers (`SRX01_SHA256`, test names). Those are labels, kept by option A, and are not models: model numbers never start with zero, so the family pattern requires a first digit from 1 to 9. One-digit models (such as an MX with a single digit) are not caught by the family pattern; this is accepted, because no such device is in the evaluation network.
 - The rule's patterns are deliberately narrow so that it cannot fire on interface names (`ge-0/0/0`, `ae0`), MIB objects or ordinary version strings. A test checks this on such values.
 
 Alternative rejected: a check limited to `lab/` and fixtures. The author's decision 6 asks for zero hits over the whole repository, and the documentation is where values were copied by hand.

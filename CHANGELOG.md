@@ -288,7 +288,7 @@ project uses [Semantic Versioning](https://semver.org/).
   - a pytest fixture, and a scripted SNMP agent for what snmpsim cannot
     reproduce.
 - Library decision `docs/decisions/snmp-library.md`, measured against
-  Net-SNMP. Vendor note `docs/vendors/juniper-srx1500.md`, with the status of
+  Net-SNMP. Vendor note `docs/vendors/juniper-firewall.md`, with the status of
   hypotheses H1 to H6.
 - Confidentiality check: contiguous netmasks allowed only in the
   `ipAdEntNetMask` column of lab data files.

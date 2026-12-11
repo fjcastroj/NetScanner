@@ -1,21 +1,23 @@
 ## 1. Lab data and generator
 
-- [ ] 1.1 Check that no test or rule depends on a product object identifier or a real model value (design D2). Confirm that vendor inference reads only the enterprise number and that the Juniper rule needs only its format. List every test that reads `srx-01`'s `sysDescr` or `sysObjectID`, or a switch's description or object identifier
-- [ ] 1.2 In `lab/snmpsim/data/srx-01.snmprec`, replace `sysDescr` and `lldpLocSysDesc` with the synthetic description, and `sysObjectID` with `1.3.6.1.4.1.2636.99999.1` (design D1, D2). Check that no other line changes
-- [ ] 1.3 In `lab/generate_synthetic.py`:
+- [x] 1.1 Check that no test or rule depends on a product object identifier or a real model value (design D2). Confirm that vendor inference reads only the enterprise number and that the Juniper rule needs only its format. List every test that reads `srx-01`'s `sysDescr` or `sysObjectID`, or a switch's description or object identifier
+- [x] 1.2 In `lab/snmpsim/data/srx-01.snmprec`, replace `sysDescr` and `lldpLocSysDesc` with the synthetic description, and `sysObjectID` with `1.3.6.1.4.1.2636.99999.1` (design D1, D2). Check that no other line changes
+- [x] 1.3 In `lab/generate_synthetic.py`:
   - set `lab01` and `1.3.6.1.4.1.2636.99999.2` for `lab-sw-01` and `lab-sw-03`;
   - set `lab02` and `1.3.6.1.4.1.12356.99999.1` for `lab-sw-02`;
   - rename the constants named after real models;
   - update the docstrings and comments (design D3).
   Regenerate the lab data and check that two runs are byte-identical
-- [ ] 1.4 Update `lab/manifest.yaml`:
+- [x] 1.4 Update `lab/manifest.yaml`:
   - `srx-01` as a real, anonymised Juniper firewall with the synthetic model and firmware;
   - an anonymisation note on what was replaced;
   - switch descriptions without real models.
-- [ ] 1.5 Update `scripts/tests/test_lab_generator.py`:
-  - the SHA-256 constant of `srx-01.snmprec`, renamed without the model;
-  - test names without the model;
+- [x] 1.5 Update `scripts/tests/test_lab_generator.py`:
+  - the SHA-256 constant of `srx-01.snmprec` (its name `SRX01_SHA256` is the label, kept);
+  - test names that hold the model (none: `srx01` in names is the label, kept);
   - new assertions for the synthetic descriptions and object identifiers of all four devices, and for `lab-sw-01`'s LLDP description of `srx-01`.
+
+- [x] 1.6 Done ahead of group 3 so that `lab/` has no real value: `lab/README.md` without the model, release or real object identifiers; the vendor note renamed to `docs/vendors/juniper-firewall.md` with `git mv`, and its links updated in `lab/README.md`, `docs/vendors/README.md`, `docs/decisions/snmp-library.md`, `CHANGELOG.md` and the Juniper rule docstring (the archived changes follow in 4.2)
 
 ## 2. Backend and frontend tests, fixtures and docstrings
 

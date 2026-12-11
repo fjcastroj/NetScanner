@@ -12,7 +12,7 @@ Network `netscanner-lab`, 10.99.0.0/24, gateway 10.99.0.1.
 
 | Address | Device | Origin | What it is |
 |---------|--------|--------|------------|
-| 10.99.0.13 | `srx-01` | real, anonymised | Juniper SRX1500, JUNOS 19.4R3.11, captured 2026-11-03 |
+| 10.99.0.13 | `srx-01` | real, anonymised | Juniper firewall (synthetic model `lab00`, firmware `JUNOS 0.0R0.0`), captured 2026-11-03 |
 | 10.99.0.2 | `lab-sw-01` | synthetic | Juniper-like access switch with LLDP and Q-BRIDGE |
 | 10.99.0.3 | `lab-sw-02` | synthetic | Fortinet-like switch without LLDP-MIB or `ifXTable` |
 | 10.99.0.4 | `lab-sw-03` | synthetic | Juniper-like access switch with LLDP only, for the topology |
@@ -28,8 +28,9 @@ only by lab data.
 ## What each device models
 
 - **`srx-01`** is a lab fixture made from one capture of one device. Its data
-  describes that model and firmware on that date, not Juniper devices in
-  general (see [docs/vendors/juniper-srx1500.md](../docs/vendors/juniper-srx1500.md)).
+  describes that captured Juniper firewall on that date, not Juniper devices in
+  general. Its model and firmware are recorded only as the synthetic `lab00`
+  and `JUNOS 0.0R0.0` (see [docs/vendors/juniper-firewall.md](../docs/vendors/juniper-firewall.md)).
   It has 259 interfaces with 64-bit counters and `ifHighSpeed`, about 427
   IPv4 IP-MAC entries in both `ipNetToPhysicalTable` and `ipNetToMediaTable`,
   `ipAddressTable` and `ipAddrTable`, LLDP local system data without local
@@ -92,8 +93,11 @@ only by lab data.
     addresses are already candidates of the run, so the run report keeps one
     `no_response` and one `out_of_scope`.
 
-Synthetic devices carry real vendor `sysObjectID` values. Their `sysDescr`
-says "synthetic lab device", and the manifest marks them as synthetic.
+Synthetic devices carry generic `sysObjectID` values in their vendor's
+enterprise (Juniper or Fortinet), outside its product branch, so the vendor is
+still inferred and no real model is named. Their `sysDescr` says "synthetic lab
+device" with the generic models `lab01` and `lab02`, and the manifest marks them
+as synthetic.
 
 ## Host location cases
 
@@ -292,5 +296,5 @@ community, which is the data file name.
 | HL8 | On Junos, LLDP neighbours of an aggregated link are reported on the members, not on `ae0` | `ae0` and its stack rows are synthetic; the lab tests the rule, not the vendor |
 
 H4 (`noSuchObject` versus `noSuchInstance` on a column probe) and H5
-(GETBULK with 25 repetitions) were confirmed for `srx-01`'s model and
-firmware only. See [docs/vendors/README.md](../docs/vendors/README.md).
+(GETBULK with 25 repetitions) were confirmed for `srx-01`, the captured Juniper
+firewall, on its capture date only. See [docs/vendors/README.md](../docs/vendors/README.md).

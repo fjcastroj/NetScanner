@@ -71,10 +71,10 @@ listed; every other model stays pending until it is captured.
 | HL8 | On Junos, LLDP neighbours of an aggregated link are reported on the member interfaces, not on `ae0`, and `dot1dBasePortIfIndex` points to `ae0.0` over `ae0` (`ieee8023adLag`) | On a switch with an aggregated uplink, compare `lldpRemTable` local ports with the `ifStackTable` members, and check that the uplink's role is `infrastructure` by a member signal; to check on the real switch | Pending (`add-host-location`) |
 | HL9 | Agents answer `noSuchObject` to a GET of a table they do not implement; some may answer `noSuchInstance`, as snmpsim does, so `not_available` is taken for `empty` | GET a column of an unimplemented table and record the exception value | Pending (`add-host-location`) |
 
-Verified models: [Juniper SRX1500, JUNOS 19.4R3.11](juniper-srx1500.md).
+Verified models: [Juniper SRX1500, JUNOS 19.4R3.11](juniper-firewall.md).
 
 Vendor rules (`netscanner.vendors`) exist only for captured formats: Juniper
-has the `sysDescr` model rule described in [juniper-srx1500.md](juniper-srx1500.md).
+has the `sysDescr` model rule described in [juniper-firewall.md](juniper-firewall.md).
 Fortinet has no capture and therefore no rule.
 
 Until a hypothesis is verified for a model, NetScanner keeps treating the
