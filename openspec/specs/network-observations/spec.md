@@ -186,7 +186,7 @@ The system SHALL infer a Juniper device's model and software version from `sysDe
 
 #### Scenario: srx-01
 - **WHEN** `srx-01`, whose `sysDescr` has no `model` keyword and which has no ENTITY-MIB, is discovered
-- **THEN** its model `srx1500` and version `19.4R3.11` are stored as inferred with the method `juniper-sysdescr-pattern`, and the evidence holds the two matched fragments only
+- **THEN** its synthetic model `lab00` and version `0.0R0.0` are stored as inferred with the method `juniper-sysdescr-pattern`, and the evidence holds the two matched fragments only
 
 #### Scenario: Juniper sysDescr in another format
 - **WHEN** a device in the Juniper enterprise has a `sysDescr` in another format, such as `lab-sw-01`'s synthetic one

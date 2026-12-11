@@ -23,7 +23,7 @@ OE5 and the OE6 evaluation need traffic analysis from the devices of the evaluat
 - **Sampling** comes from the header's `sampling_interval`: 2 bits of mode and 14 bits of interval.
   - Without sampling, bytes and packets are the device's own counts. The part of a flow that lies inside one interval is **observed**, with method `netflow-exporter-count`.
   - With sampling, the values are scaled by the interval and are **inferred**, with method `netflow-sample-scaling` and their 95 % error.
-  - What a Juniper SRX really puts in that field is a hypothesis, with a way to check it.
+  - What a Juniper firewall really puts in that field is a hypothesis, with a way to check it.
 - **Flow time.** A flow lasts from `first` to `last`, which are converted to wall time with `sys_uptime` and the receive time. `unix_secs` and `unix_nsecs` measure the exporter's clock offset. A flow that crosses interval boundaries is spread over those intervals in proportion to time. That spread is inferred, with method `netflow-uniform-apportioning`. Recent intervals that can still receive parts of active flows are marked provisional.
 - **Interfaces.** The 16-bit `ifIndex` values are matched with the interfaces of the attributed device. A value of 0 is not attributed to any interface. Unknown values are kept by number, marked as not in the inventory, as with sFlow.
 - **Losses.** `flow_sequence` reveals lost flows per exporter and engine. They are counted on the reception record, and the affected aggregates are flagged `flows_lost`.

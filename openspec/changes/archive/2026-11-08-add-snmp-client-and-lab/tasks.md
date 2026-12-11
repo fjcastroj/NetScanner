@@ -33,6 +33,6 @@ use the lab or the scripted agent.
 ## 4. Decision and documentation
 
 - [x] 4.1 Minimal Net-SNMP-based implementation for the comparison only (not used by the application), run against the contract suite; measurement script and `docs/decisions/snmp-library.md` per design D2 (values equal to `snmpbulkwalk` on every `srx-01` table, outcome cases, walk times of `ifTable` and `ifXTable`, installation on Windows and in the container, decision and status)
-- [x] 4.2 `docs/vendors/juniper-srx1500.md` per design D13, scoped to the model, firmware and capture date, distinguishing "not implemented" (`noSuchObject`) from "supported but empty in this capture" (`noSuchInstance`), and update `docs/vendors/README.md` with the status of H1–H6
+- [x] 4.2 `docs/vendors/juniper-firewall.md` per design D13 (then named after the model), scoped to the captured device and capture date, distinguishing "not implemented" (`noSuchObject`) from "supported but empty in this capture" (`noSuchInstance`), and update `docs/vendors/README.md` with the status of H1–H6
 - [x] 4.3 `CHANGELOG.md` entry
 - [x] 4.4 Run the full suite on Linux against PostgreSQL and the lab, the hooks, the stack test and `openspec validate --strict`; all green

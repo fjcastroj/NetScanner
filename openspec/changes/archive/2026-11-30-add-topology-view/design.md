@@ -17,7 +17,7 @@ Facts from the code and the lab that shape this design:
 | `read_device_neighbors` works on one device and does its lookups per call | The topology needs the same match for all devices in one snapshot, with batched lookups, not one call per device (D1) |
 | Each LLDP entry stores the local port id and subtype that the device advertises for that port (`local_map.local_port_id`), and the remote port id and subtype it received | Two reports can be checked against each other port by port, without new data (D3) |
 | `lab-sw-02` has no LLDP-MIB by design, `srx-01` reports no neighbours, and the real capture is never modified | No pair of lab devices reports each other today, so a confirmed link needs a third synthetic switch (D9) |
-| `srx-01` is an SRX chassis cluster (lab README, H3) | Two devices may share a chassis id. The neighbour view then returns a conflict, and the topology must not hide it (D2) |
+| `srx-01` is a Juniper firewall chassis cluster (lab README, H3) | Two devices may share a chassis id. The neighbour view then returns a conflict, and the topology must not hide it (D2) |
 | The frontend has no graph library, and `openspec/config.yaml` left the choice open | This change takes the decision (D7) |
 | Staleness is computed when reading, against `NETSCANNER_STALE_AFTER`, and the lab data is static | A stale case in the lab needs a second run that no longer reads some device, plus a short staleness period in the test (D4, D9) |
 
@@ -273,7 +273,7 @@ it out).
 
 ### D9. Lab — Decision
 A new synthetic switch `lab-sw-03` at 10.99.0.4, generated like the others
-from the fixed seed. It is Juniper-like, with the sysObjectID of an EX2300,
+from the fixed seed. It is Juniper-like, with a generic Juniper enterprise sysObjectID,
 12 ports `ge-0/0/0` to `ge-0/0/11`, a bridge and LLDP chassis MAC of
 `02:00:00:aa:06:00`, an `ifTable`/`ifXTable`, its address, and LLDP local
 data, local ports, remote table and management addresses.

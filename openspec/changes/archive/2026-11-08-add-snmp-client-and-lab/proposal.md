@@ -10,7 +10,7 @@ lab, because access to the company network is limited: development and
 tests must run without it, and the real network is used only for the final
 evaluation.
 
-The capture of one real device (a Juniper SRX1500 firewall, anonymised) on
+The capture of one real device (a Juniper firewall, anonymised) on
 2026-11-03 gave evidence that shapes this change:
 - the device distinguishes `noSuchObject` from `noSuchInstance` when a
   column OID without index is queried (H4 confirmed for this model);

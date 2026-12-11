@@ -54,7 +54,7 @@ no active selection no polling run is created, so the collector sends
 nothing.
 
 Alternatives: every interface of every discovered device (discarded: on an
-SRX with 259 interfaces most of them are logical units or internal, and the
+Juniper firewall with 259 interfaces most of them are logical units or internal, and the
 load would grow with discovery, not with a decision of the administrator);
 every interface that is operationally up (discarded: the selection would
 change by itself and the load could not be predicted).
@@ -519,7 +519,7 @@ not the staleness of RF-30, which still never deletes inventory data.
 
 | Id | Hypothesis | How to verify |
 |----|------------|---------------|
-| HP1 | The SRX, EX and FortiGate of the evaluation answer `ifHCInOctets`/`ifHCOutOctets` for physical interfaces and for the logical units that are selected. FortiSwitch is not available in the evaluation network and stays as future validation | First real cycle: the counter width of each sample and the queries with outcome per vendor |
+| HP1 | The Juniper firewall, Juniper switches and Fortinet firewall of the evaluation network answer `ifHCInOctets`/`ifHCOutOctets` for physical interfaces and for the logical units that are selected. FortiSwitch is not available in the evaluation network and stays as future validation | First real cycle: the counter width of each sample and the queries with outcome per vendor |
 | HP2 | `ifIndex` is kept across agent restarts on those models | When an `agent_restart` is seen, compare `ifName` and `ifDescr` from the next discovery with the previous ones. No device is restarted for the test |
 | HP3 | 33 varbinds per GET never cause `tooBig` | Query records with category `error_status:tooBig` in the first real cycles |
 | HP4 | `ifCounterDiscontinuityTime` is implemented (or answered as `noSuchObject`) | Sample status `partial` and its missing fields per vendor |

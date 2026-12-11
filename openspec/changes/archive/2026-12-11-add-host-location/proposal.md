@@ -61,7 +61,7 @@ OE3 asks where each end host of the network is connected. Discovery already read
 - **RF-20 [E]:** links between devices inferred from forwarding tables. That belongs to a later topology change. This change only uses the MAC addresses of managed devices to say that a port is not an access port; it creates no link.
 - **Later work:** periodic forwarding-table collection outside discovery runs. In this change, locations are as of the latest discovery run.
 - A threshold that marks ports with many MAC addresses and no neighbour (an unmanaged switch). The device detail shows the number of hosts per port, and the docs list the case as a known limitation.
-- Static forwarding tables (`dot1qStaticUnicastTable`) and vendor MIBs (FortiGate FortiLink switch tables).
+- Static forwarding tables (`dot1qStaticUnicastTable`) and vendor MIBs (Fortinet FortiLink switch tables).
 - Search by partial address, prefix or range, by name or by vendor: search is exact only.
 - Deleting or exporting a single host on request.
 

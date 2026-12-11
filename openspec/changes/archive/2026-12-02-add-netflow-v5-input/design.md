@@ -20,7 +20,7 @@ Facts from the code and the earlier change that shape this design:
 | The aggregates check `origin = 'inferred'` and `method = 'sflow-sample-scaling'` in the database | Unsampled NetFlow counts are another kind of value. The checks become a list of allowed (basis, origin, method) triples (D7) |
 | NetFlow v5 flows last up to the exporter's active timeout (1800 s by default on common platforms) and are exported after they end | A flow's bytes can belong to intervals that are already closed (D8) |
 | Polling stores observed SNMP octet counters per monitored interface, with wrap and restart rules | They are an independent reference for NetFlow bytes (D12) |
-| The lab has `lab-srx-01` at 10.99.0.13, an anonymised SRX whose `ifIndex` values all fit 16 bits (1 to 773) | The generator can export as that device, and the 16-bit `ifIndex` values match real interfaces (D13) |
+| The lab has `lab-srx-01` at 10.99.0.13, an anonymised Juniper firewall whose `ifIndex` values all fit 16 bits (1 to 773) | The generator can export as that device, and the 16-bit `ifIndex` values match real interfaces (D13) |
 
 ## Goals / Non-Goals
 
@@ -184,7 +184,7 @@ This is provenance of a separate group of fields: the device attribution. It doe
 - **Variance with sampled flows.** NetFlow gives the sum of the sampled packets of a flow, not their lengths. `N(N−1)·dOctets²/dPkts` is the variance term with every packet at the flow's mean length. It underestimates V when packet sizes vary within a flow. Under deterministic 1-in-N sampling, the random model is itself an approximation. Both points are stated in the method's assumptions.
 - **No configured rate.** The header is the only source, as with sFlow.
 
-**Hypothesis NF1, about the Juniper SRX.** When the SRX exports NetFlow v5 with sampling configured (`forwarding-options sampling` with `rate N`), its header carries mode 1 or 2 and interval N. When it exports every flow of its flow table without packet sampling, the header carries 0. The risk is a header with 0 while the device samples. Every value would then be N times too small and wrongly marked observed. How to check it:
+**Hypothesis NF1, about the Juniper firewall.** When the Juniper firewall exports NetFlow v5 with sampling configured (`forwarding-options sampling` with `rate N`), its header carries mode 1 or 2 and interval N. When it exports every flow of its flow table without packet sampling, the header carries 0. The risk is a header with 0 while the device samples. Every value would then be N times too small and wrongly marked observed. How to check it:
 1. The census (D14) prints the distribution of mode and interval values of the real capture, counts only. The author compares it with the exporter's configuration, which the author reads; no tool reads it.
 2. The NetFlow-against-SNMP coherence (D12) on inbound rows: a median ratio Ê/Ĉ near 1 with a header of 0 confirms counting. A ratio stable near 1/N for some integer N > 1 refutes it.
 3. If NF1 is refuted, a follow-up change adds a per-assignment configured rate. It is marked inferred, with method `configured-sampling-rate`, and the header's 0 is kept as evidence. This change does not add it, so that no assumed rate enters without evidence that it is needed.
@@ -265,7 +265,7 @@ NetFlow v5 `input` and `output` are 16-bit `ifIndex` values. They are matched wi
 - a value with no stored interface is kept by number and marked as not in the inventory;
 - an interface whose `ifIndex` is above 65535 can never match. That limitation is documented, and its traffic shows up as numbers not in the inventory.
 
-**Hypothesis NF2.** The SRX fills `input` and `output` with the SNMP `ifIndex` of its interfaces (lab: 1 to 773 for `srx-01`), and both are non-zero for transit flows.
+**Hypothesis NF2.** The Juniper firewall fills `input` and `output` with the SNMP `ifIndex` of its interfaces (lab: 1 to 773 for `srx-01`), and both are non-zero for transit flows.
 - *Verify:* after a real replay, the share of the NetFlow interface rows marked "not in the inventory" is near 0, and the coherence check finds rows for the interfaces whose counters polling reads.
 - A high share means another numbering, for example indexes of logical units. It is recorded per vendor, model and firmware in `docs/vendors/README.md`.
 
@@ -283,11 +283,11 @@ NetFlow v5 `input` and `output` are 16-bit `ifIndex` values. They are matched wi
 - The aggregates of a reception with `lost_flows > 0` carry the flag `flows_lost`. What was lost cannot be estimated, because the size of the lost flows is unknown.
 - The receiver status shows lost flows per exporter and interval.
 
-**Hypothesis NF3.** The SRX's `flow_sequence` counts exported flows, not datagrams, per engine, and it restarts only with the exporting process.
+**Hypothesis NF3.** The Juniper firewall's `flow_sequence` counts exported flows, not datagrams, per engine, and it restarts only with the exporting process.
 - *Verify:* the census (D14) computes lost flows from the capture independently. A clean loopback replay must give the same count in the receiver.
 - A loss of about `(count − 1)` per datagram on a capture without gaps means datagram counting, which is then documented and handled.
 
-**Hypothesis NF4.** The SRX's flows respect its configured active and inactive timeouts, and `first` and `last` are consistent with `sys_uptime`.
+**Hypothesis NF4.** The Juniper firewall's flows respect its configured active and inactive timeouts, and `first` and `last` are consistent with `sys_uptime`.
 - *Verify:* after a real replay, `flow_time_invalid` and `flow_span_exceeded` are 0 or negligible, and `clock_offset_ms` is stable.
 
 ### D11. API, deviations and web — Decision

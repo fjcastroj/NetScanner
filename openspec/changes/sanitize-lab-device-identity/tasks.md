@@ -43,20 +43,20 @@
 
 ## 3. Documentation
 
-- [ ] 3.1 Rename the vendor note to `docs/vendors/juniper-firewall.md` with `git mv`. Rewrite its title, scope and `sysDescr` description without real values (design D5). Update every link
-- [ ] 3.2 Update, naming devices of the network as "Juniper firewall", "Juniper switches" and "Fortinet firewall" and keeping "Junos" and the hardware traits:
+- [x] 3.1 Rename the vendor note to `docs/vendors/juniper-firewall.md` with `git mv`. Rewrite its title, scope and `sysDescr` description without real values (design D5). Update every link
+- [x] 3.2 Update, naming devices of the network as "Juniper firewall", "Juniper switches" and "Fortinet firewall" and keeping "Junos" and the hardware traits:
   - `docs/vendors/README.md`;
   - `lab/README.md`;
   - `docs/decisions/snmp-library.md`;
   - `docs/architecture.md`.
-- [ ] 3.3 In `CHANGELOG.md`:
+- [x] 3.3 In `CHANGELOG.md`:
   - rewrite the earlier entries without the values;
   - add an `[Unreleased]` `### Changed` entry for this change, with no values.
 
 ## 4. OpenSpec text
 
 - [ ] 4.1 Write the `Purpose` of `openspec/specs/host-location/spec.md`, `snmp-client/spec.md` and `snmp-lab/spec.md` as in design D6
-- [ ] 4.2 Edit the archived changes in `openspec/changes/archive/` that hold model, release, build-date field, copyright years, product object identifiers or family names for devices of the network. Replace them as in design D5 and update the vendor note's file name and links
+- [x] 4.2 Edit the archived changes in `openspec/changes/archive/` that hold model, release, build-date field, copyright years, product object identifiers or family names for devices of the network. Replace them as in design D5 and update the vendor note's file name and links
 - [ ] 4.3 Run `openspec validate --all --strict`
 
 ## 5. Device identity rule in the confidentiality check

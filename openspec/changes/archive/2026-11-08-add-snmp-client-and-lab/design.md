@@ -8,8 +8,8 @@ retrieved, `None` = absent only in a complete query, explicit
 and the lab to test it. Access to the real network is limited, so the lab
 must carry development until the application runs end to end.
 
-Evidence from the real capture of `srx-01` (Juniper SRX1500, JUNOS
-19.4R3.11, captured 2026-11-03, anonymised and reviewed). Every finding
+Evidence from the real capture of `srx-01` (a Juniper firewall,
+captured 2026-11-03, anonymised and reviewed). Every finding
 applies to that model, firmware and capture only; the capture is a lab
 fixture, not a description of Juniper devices in general:
 
@@ -18,10 +18,10 @@ fixture, not a description of Juniper devices in general:
 | GET on a column without index: `noSuchObject` for unimplemented objects, `noSuchInstance` for implemented ones (H4 confirmed for this model) | Classification by column probe (D4) |
 | GET on a table node answers `noSuchObject` even when the table exists but is empty (the Net-SNMP fallback showed it for `lldpRemTable` and `dot1qTpFdbTable`, whose column probes answered `noSuchInstance`) | Never classify with the table node |
 | GETBULK on 5,698 varbinds: 4.2 s with 10 repetitions, 2.5 s with 25, 2.1 s with 50; GETNEXT 7.9 s; no errors up to 50 (H5) | Default 25, maximum 50 (D5) |
-| ENTITY-MIB not implemented on this SRX1500 with JUNOS 19.4R3.11 | Model from `sysDescr` (inferred) or a Juniper module later (RNF-08); not generalised to other Juniper devices |
+| ENTITY-MIB not implemented on this captured Juniper firewall | Model from `sysDescr` (inferred) or a Juniper module later (RNF-08); not generalised to other Juniper devices |
 | Both `ipNetToPhysicalTable` and `ipNetToMediaTable` implemented, 427 IPv4 entries | Discovery uses the current table and keeps the fallback |
 | LLDP-MIB local data present; the remote table is supported (column probe `noSuchInstance`) but was empty in this capture, and no local port entries were returned | H1 and H3 cannot be tested with this capture; nothing is concluded about LLDP support beyond that |
-| 259 interfaces, many logical units and `reth` interfaces of an SRX chassis cluster; `ifName` equals `ifDescr`; 64-bit counters and `ifHighSpeed` on all | HA cluster note for H3; realistic volume for tests |
+| 259 interfaces, many logical units and `reth` interfaces of a Juniper firewall chassis cluster; `ifName` equals `ifDescr`; 64-bit counters and `ifHighSpeed` on all | HA cluster note for H3; realistic volume for tests |
 | snmpsim answers `noSuchInstance` for everything that does not exist | Scripted test agent (D11) |
 
 ## Goals / Non-Goals
@@ -185,7 +185,7 @@ In files matching `lab/**/*.snmprec`, a line whose OID starts with
 is not reported. Nothing else changes; no global "looks like a mask" rule.
 
 ### D13. Vendor notes — Decision
-`docs/vendors/juniper-srx1500.md` records the findings in the Context table
+`docs/vendors/juniper-firewall.md` records the findings in the Context table
 with model, firmware and capture date, scoped to that device, and the status
 of H1–H6 for it (H4 and H5 confirmed for this model and firmware; H1 and H3
 not testable with this capture; H2 pending; H6 not applicable).

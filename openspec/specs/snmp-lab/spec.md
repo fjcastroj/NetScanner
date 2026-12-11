@@ -8,7 +8,7 @@ Every lab device SHALL be listed in a manifest with its origin: real and anonymi
 
 #### Scenario: Real device in the lab
 - **WHEN** the manifest is read
-- **THEN** `srx-01` appears as real and anonymised, Juniper SRX1500 with JUNOS 19.4R3.11, captured on 2026-11-03
+- **THEN** `srx-01` appears as real and anonymised, a Juniper firewall, captured on 2026-11-03
 
 #### Scenario: Synthetic device in the lab
 - **WHEN** a synthetic switch is listed
@@ -95,7 +95,7 @@ Behaviour observed in real lab data SHALL be recorded as an observation of that 
 
 #### Scenario: Unimplemented MIB
 - **WHEN** `srx-01` answers `noSuchObject` for ENTITY-MIB
-- **THEN** the vendor note says that ENTITY-MIB was not implemented on that SRX1500 with JUNOS 19.4R3.11, not that Juniper devices lack it
+- **THEN** the vendor note says that ENTITY-MIB was not implemented on that captured Juniper firewall on that date, not that Juniper devices lack it
 
 #### Scenario: Supported table without data
 - **WHEN** `srx-01` has no LLDP neighbours and the probe of `lldpRemTable` answers `noSuchInstance`

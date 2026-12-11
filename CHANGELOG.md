@@ -105,7 +105,7 @@ project uses [Semantic Versioning](https://semver.org/).
     compares NetFlow bytes with SNMP-polled counters;
   - lab: a synthetic NetFlow v5 generator from `lab-srx-01`; the census
     counts NetFlow v5 records, sampling modes and lost flows;
-  - hypotheses NF1 to NF5 on Juniper SRX exporters, and the set-up with real
+  - hypotheses NF1 to NF5 on the Juniper firewall as exporter, and the set-up with real
     devices in the README.
 
 - Traffic analysis with sFlow v5 (`add-sflow-analysis`, OE5, RF-23 to
@@ -279,7 +279,7 @@ project uses [Semantic Versioning](https://semver.org/).
   through `NETSCANNER_SNMP_*` settings. Credentials are held in memory only,
   masked in logs while in use, and proven absent by canary tests.
 - SNMP lab (`lab/`):
-  - the real, anonymised `srx-01` (Juniper SRX1500, JUNOS 19.4R3.11) and two
+  - the real, anonymised `srx-01` (a Juniper firewall) and two
     synthetic switches generated reproducibly from it;
   - a manifest of origins and a README of limitations and pending
     hypotheses;
@@ -355,6 +355,21 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Devices of the evaluation network are identified only by their vendor
+  (`sanitize-lab-device-identity`):
+  - the anonymised `srx-01` capture gets a synthetic `sysDescr` and
+    `lldpLocSysDesc` (model `lab00`, release `JUNOS 0.0R0.0`, no build-date field
+    or copyright years) and a `sysObjectID` outside the Juniper product branch;
+  - the synthetic switches use the generic models `lab01` and `lab02` and generic
+    enterprise object identifiers;
+  - test fixtures, the docs, the manifest and the archived OpenSpec changes no
+    longer hold a real model, release or product object identifier;
+  - the Juniper model rule and vendor inference behave as before, now on the
+    synthetic values;
+  - new identity step of the anonymisation, `lab/sanitize_identity.py`;
+  - the vendor note is renamed `docs/vendors/juniper-firewall.md`;
+  - the earlier entries of this changelog are rewritten without those values;
+  - Git history is not rewritten.
 - **Breaking for direct database queries:** migration 0009 renames
   `sflow_receptions` to `flow_receptions` (`agent_address` becomes
   `exporter_address`) and `sflow_drops` to `flow_drops`; the aggregates gain
