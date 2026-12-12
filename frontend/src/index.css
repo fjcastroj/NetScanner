@@ -745,64 +745,85 @@ table.neighbors tr.stale td {
   overflow-y: auto;
 }
 
+/* Legend (D8): text with decorative swatches that copy the map's cards,
+   borders and line styles. */
+.topology-legend h4 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--text-s);
+  color: var(--muted);
+}
+
 .topology-legend ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
+  gap: var(--space-2) var(--space-5);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.topology-legend li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 .legend-node,
 .legend-line {
-  display: inline-block;
-  vertical-align: middle;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
 }
 
 .legend-node {
-  width: 14px;
-  height: 14px;
+  width: 1.75rem;
+  height: 1.25rem;
   border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.legend-node .icon {
+  width: 0.9rem;
+  height: 0.9rem;
 }
 
 .legend-managed {
-  background: var(--accent);
-  border-radius: 3px;
-}
-
-.legend-unmanaged {
-  background: var(--nodata);
-  border-radius: 50%;
+  border: 2px solid var(--accent);
 }
 
 .legend-ambiguous {
-  background: var(--warn);
-  transform: rotate(45deg);
+  border: 4px double var(--warn);
 }
 
 .legend-group {
-  background: var(--netflow);
-  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+  border: 2px solid var(--netflow);
+}
+
+.legend-container {
+  border: 1.5px dashed var(--netflow);
+  background: var(--surface-2);
 }
 
 .legend-isolated {
-  background: var(--accent);
   border: 2px dashed var(--error);
 }
 
 .legend-stale {
-  background: var(--accent);
+  border-color: var(--accent);
   opacity: 0.45;
 }
 
 .legend-line {
-  width: 28px;
+  position: relative;
+  width: 2.25rem;
   border-top: 2px solid var(--muted);
 }
 
 .legend-confirmed {
-  border-top: 3px solid var(--ok);
+  border-top: 3.5px solid var(--ok);
 }
 
 .legend-one_sided {
@@ -811,6 +832,28 @@ table.neighbors tr.stale td {
 
 .legend-disagree {
   border-top: 2px dotted var(--warn);
+}
+
+/* The inferred-identity end mark: a hollow circle at the end of a plain line. */
+.legend-inferred-end::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: -0.3rem;
+  top: -0.4rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+@media (forced-colors: active) {
+  .legend-node,
+  .legend-line,
+  .legend-inferred-end::after {
+    forced-color-adjust: auto;
+    border-color: CanvasText;
+  }
 }
 
 /* Traffic analysis (add-sflow-analysis D10). Estimated values carry the

@@ -61,6 +61,21 @@ const DRAWINGS = {
     { kind: 'path', d: 'M12 7.5v4M5 16.5v-5h14v5' },
   ],
   traffic: [{ kind: 'path', d: 'M7 20V4M4 7l3-3 3 3M17 4v16M14 17l3 3 3-3' }],
+
+  // Topology node types (D8); managed devices use `devices`.
+  neighbor: [
+    { kind: 'circle', cx: 12, cy: 12, r: 8 },
+    { kind: 'path', d: 'M12 12h.01' },
+  ],
+  ambiguous: [
+    { kind: 'circle', cx: 12, cy: 12, r: 9 },
+    { kind: 'path', d: 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01' },
+  ],
+  group: [
+    { kind: 'circle', cx: 8, cy: 9, r: 3 },
+    { kind: 'circle', cx: 16, cy: 9, r: 3 },
+    { kind: 'path', d: 'M3 19c.8-2.5 2.8-4 5-4s4.2 1.5 5 4M11 19c.8-2.5 2.8-4 5-4s4.2 1.5 5 4' },
+  ],
 } as const satisfies Record<string, readonly Shape[]>
 
 export type IconName = keyof typeof DRAWINGS

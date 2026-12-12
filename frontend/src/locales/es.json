@@ -561,6 +561,7 @@
     "zoom_in": "Acercar",
     "zoom_out": "Alejar",
     "fit": "Ajustar a la pantalla",
+    "rearrange": "Recolocar mapa",
     "map_label": "Mapa de topología: {{nodes}} nodos, {{links}} enlaces y {{groups}} grupos. Las tablas de debajo muestran los mismos elementos.",
     "legend": "Leyenda",
     "legend_node": {
@@ -568,14 +569,18 @@
       "unmanaged": "vecino que no está en el inventario",
       "ambiguous": "identidad ambigua",
       "group": "grupo plegado",
-      "isolated": "dispositivo gestionado sin adyacencias conocidas (borde discontinuo)"
+      "isolated": "dispositivo gestionado sin adyacencias conocidas (borde discontinuo)",
+      "container": "grupo desplegado: sus miembros dentro de un contenedor (contorno discontinuo)"
     },
     "legend_link": {
-      "confirmed": "confirmado: los dos extremos se anuncian mutuamente (línea gruesa continua)",
-      "one_sided": "visto desde un lado (línea discontinua)",
+      "confirmed": "confirmado desde los dos extremos (línea gruesa continua)",
+      "one_sided": "visto desde un solo extremo (línea discontinua)",
       "disagree": "anuncio mutuo con puertos distintos (línea punteada)"
     },
     "legend_stale": "atenuado: obsoleto",
+    "legend_nodes": "Nodos",
+    "legend_links": "Enlaces",
+    "legend_inferred_end": "círculo hueco en un extremo: identidad de ese extremo inferida (no es un estilo de línea)",
     "isolated": "sin adyacencias conocidas",
     "isolated_explanation": "Ningún equipo ha anunciado una adyacencia con él por LLDP o CDP. No significa que esté desconectado: puede que no emita LLDP (un cortafuegos, por ejemplo), que sus vecinos no estén en el inventario o que sus tablas de vecinos no hayan respondido. No se muestran enlaces deducidos de tablas MAC o ARP.",
     "ambiguous_label": "{{name}} (ambiguo)",

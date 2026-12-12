@@ -561,6 +561,7 @@
     "zoom_in": "Zoom in",
     "zoom_out": "Zoom out",
     "fit": "Fit to screen",
+    "rearrange": "Rearrange map",
     "map_label": "Topology map: {{nodes}} nodes, {{links}} links and {{groups}} groups. The tables below list the same elements.",
     "legend": "Legend",
     "legend_node": {
@@ -568,14 +569,18 @@
       "unmanaged": "neighbour not in the inventory",
       "ambiguous": "ambiguous identity",
       "group": "collapsed group",
-      "isolated": "managed device with no known adjacencies (dashed border)"
+      "isolated": "managed device with no known adjacencies (dashed border)",
+      "container": "expanded group: its members inside a container (dashed outline)"
     },
     "legend_link": {
-      "confirmed": "confirmed: both ends report each other (thick solid line)",
-      "one_sided": "seen from one side (dashed line)",
+      "confirmed": "confirmed from both ends (thick solid line)",
+      "one_sided": "seen from one side only (dashed line)",
       "disagree": "mutual report with different ports (dotted line)"
     },
     "legend_stale": "faded: stale",
+    "legend_nodes": "Nodes",
+    "legend_links": "Links",
+    "legend_inferred_end": "hollow circle at a link end: the identity of that end is inferred (not a line style)",
     "isolated": "no known adjacencies",
     "isolated_explanation": "No device has reported an adjacency with it over LLDP or CDP. This does not mean it is disconnected: it may not send LLDP (a firewall, for example), its neighbours may not be in the inventory, or its neighbour tables may not have answered. Links inferred from MAC or ARP tables are not shown.",
     "ambiguous_label": "{{name}} (ambiguous)",

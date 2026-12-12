@@ -5,9 +5,10 @@
  * Computer Engineering, Universidad Internacional de La Rioja (UNIR).
  */
 
-// Component tests of add-topology-view task 5.5 (web-ui delta, RF-21). The API
-// is a fetch stub with lab values only, and `cytoscape` is mocked: jsdom has
-// no canvas, so the tests check the elements and styles the page gives it.
+// Component tests of add-topology-view task 5.5 and refresh-ui-style group 3
+// (web-ui delta, RF-21). The API is a fetch stub with lab values only, and
+// `cytoscape` is mocked: jsdom has no canvas, so the tests check the elements,
+// layout options and styles the page gives it.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
 import { MemoryRouter } from 'react-router'
@@ -18,21 +19,40 @@ import { AppRoutes } from './App'
 import { createI18n } from './i18n'
 import en from './locales/en.json'
 import es from './locales/es.json'
-import { toElements, type MapEdge, type MapNode } from './topology/elements'
+import { containerId, groupLabel, layoutOptions, toElements, type MapEdge, type MapNode } from './topology/elements'
+import { mapStyle, THEME_TOKENS, type Theme } from './topology/style'
 
 type Element = MapNode | MapEdge
 type Handler = (e: { target: { data: (k: string) => string } }) => void
 
 const cy = vi.hoisted(() => {
   const state = {
-    instances: [] as { elements: unknown[]; handlers: Record<string, unknown>; selected: string[]; zoom: number; fits: number }[],
+    instances: [] as {
+      elements: unknown[]
+      layout: Record<string, unknown>
+      style: unknown
+      handlers: Record<string, unknown>
+      selected: string[]
+      zoom: number
+      fits: number
+      layoutRuns: Record<string, unknown>[]
+    }[],
   }
   return state
 })
 
 vi.mock('cytoscape', () => ({
-  default: vi.fn((options: { elements: unknown[] }) => {
-    const instance = { elements: options.elements, handlers: {} as Record<string, unknown>, selected: [] as string[], zoom: 1, fits: 0 }
+  default: vi.fn((options: { elements: unknown[]; layout: Record<string, unknown>; style: unknown }) => {
+    const instance = {
+      elements: options.elements,
+      layout: options.layout,
+      style: options.style,
+      handlers: {} as Record<string, unknown>,
+      selected: [] as string[],
+      zoom: 1,
+      fits: 0,
+      layoutRuns: [] as Record<string, unknown>[],
+    }
     cy.instances.push(instance)
     return {
       destroy: () => undefined,
@@ -43,6 +63,9 @@ vi.mock('cytoscape', () => ({
       getElementById: (id: string) => ({ select: () => instance.selected.push(id) }),
       fit: () => (instance.fits += 1),
       zoom: (level?: number) => (level === undefined ? instance.zoom : (instance.zoom = level)),
+      layout: (layout: Record<string, unknown>) => ({ run: () => instance.layoutRuns.push(layout) }),
+      style: (style: unknown) => (instance.style = style),
+      edges: () => [],
     }
   }),
 }))
@@ -53,12 +76,23 @@ const DEFAULTS: Record<string, { status?: number; body: unknown }> = {
   'GET /api/status': { body: { authentication: true, admin_exists: true } },
 }
 
-function stubApi(reply: { status?: number; body: unknown }) {
+type Reply = { status?: number; body: unknown }
+
+let deviceCalls: string[] = []
+
+// `devices` answers the device list: one reply, or one per offset (pages).
+function stubApi(reply: Reply, devices?: Reply | ((offset: number) => Reply)) {
+  deviceCalls = []
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string) => {
       const key = `GET ${url.split('?')[0]}`
-      const route = key === 'GET /api/topology' ? reply : DEFAULTS[key]
+      let route: Reply | undefined = key === 'GET /api/topology' ? reply : DEFAULTS[key]
+      if (key === 'GET /api/devices' && url.includes('limit=500')) {
+        deviceCalls.push(url)
+        const offset = Number(new URLSearchParams(url.split('?')[1]).get('offset'))
+        route = typeof devices === 'function' ? devices(offset) : devices
+      }
       if (route === undefined) return Promise.resolve(new Response('{}', { status: 404 }))
       return Promise.resolve(new Response(JSON.stringify(route.body), { status: route.status ?? 200 }))
     }),
@@ -196,9 +230,15 @@ describe('topology page', () => {
     stubApi({ body: LAB })
     await renderTopology('en')
     const byId = new Map(elements().map((e) => [e.data.id, e]))
-    expect(byId.get('link:7+31')?.classes).toBe('confirmed')
-    expect(byId.get('link:3')?.classes).toBe('one-sided')
-    expect(byId.get('link:9')?.classes).toBe('one-sided stale')
+    // The classes that carry the claim: a confirmed link is not one-sided, and
+    // the reverse; the stale link keeps its class and is marked stale.
+    const classes = (id: string) => (byId.get(id)?.classes ?? '').split(' ')
+    expect(classes('link:7+31')).toContain('confirmed')
+    expect(classes('link:7+31')).not.toContain('one-sided')
+    expect(classes('link:3')).toContain('one-sided')
+    expect(classes('link:3')).not.toContain('confirmed')
+    expect(classes('link:9')).toEqual(expect.arrayContaining(['one-sided', 'stale']))
+    expect(classes('link:9')).not.toContain('confirmed')
     const legend = screen.getByTestId('legend')
     expect(legend.textContent).toContain(en.topology.legend_link.confirmed)
     expect(legend.textContent).toContain(en.topology.legend_link.one_sided)
@@ -289,7 +329,7 @@ describe('topology page', () => {
     const controls = within(screen.getByRole('group', { name: en.topology.controls }))
     const order = [
       controls.getByRole('checkbox', { name: en.topology.hide_stale }),
-      ...[en.topology.expand_all, en.topology.collapse_all, en.topology.zoom_in, en.topology.zoom_out, en.topology.fit].map((name) =>
+      ...[en.topology.expand_all, en.topology.collapse_all, en.topology.zoom_in, en.topology.zoom_out, en.topology.fit, en.topology.rearrange].map((name) =>
         controls.getByRole('button', { name }),
       ),
     ]
@@ -302,8 +342,10 @@ describe('topology page', () => {
     expect(document.activeElement).toBe(rowButton)
     fireEvent.click(rowButton)
     expect(rowButton.getAttribute('aria-pressed')).toBe('true')
+    // The map is fitted once when it is drawn; the button fits it again.
+    const fits = last().fits
     fireEvent.click(controls.getByRole('button', { name: en.topology.fit }))
-    expect(last().fits).toBe(1)
+    expect(last().fits).toBe(fits + 1)
   })
 
   it('shows the count and the ceiling when the topology is too large', async () => {
@@ -325,4 +367,204 @@ describe('topology page', () => {
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(en.topology.title)
     expect(screen.getByTestId('legend').textContent).toContain(en.topology.legend_node.isolated)
   })
+})
+
+// --- refresh-ui-style group 3 (design D8, D9) -----------------------------------------
+
+function vendor(value: string | null, origin: 'observed' | 'inferred' | undefined, state: 'value' | 'absent' | 'unknown' = 'value') {
+  return { value, state, origin }
+}
+
+function device(id: number, name: string, vendorValue: ReturnType<typeof vendor>) {
+  const empty = { value: null, state: 'unknown' as const }
+  return {
+    id, management_address: null, interface_count: 0, first_seen_at: T, last_seen_at: T, stale: false,
+    name: { value: name, state: 'value', origin: 'observed' }, vendor: vendorValue, model: empty, software_version: empty,
+  }
+}
+
+const DEVICES = [
+  device(1, 'lab-dev-01', vendor('Juniper', 'inferred')),
+  device(2, 'lab-sw-01', vendor('Juniper', 'observed')),
+  device(3, 'lab-sw-02', vendor(null, undefined, 'unknown')),
+]
+
+function nodeById(id: string): MapNode {
+  return elements().find((e) => e.data.id === id) as MapNode
+}
+
+describe('map elements of refresh-ui-style', () => {
+  const t = createI18n().t
+
+  it('marks the ends whose identity is inferred, and only those, with no line style of their own', () => {
+    const els = toElements(LAB, { hideStale: false, expanded: new Set() }, t)
+    const classes = (id: string) => (els.find((e) => e.data.id === id)?.classes ?? '').split(' ')
+    expect(classes('link:7+31')).toEqual(expect.arrayContaining(['confirmed', 'inferred-source', 'inferred-target']))
+    expect(classes('link:3')).toContain('inferred-target')
+    expect(classes('link:3')).not.toContain('inferred-source')
+    const expanded = toElements(LAB, { hideStale: false, expanded: new Set(['group:4:telephone']) }, t)
+    const phoneLink = expanded.find((e) => e.data.id === 'link:40') as MapEdge
+    expect(phoneLink.classes.split(' ')).not.toContain('inferred-target') // not in the inventory: nothing inferred
+    expect(phoneLink.classes.split(' ')).not.toContain('inferred-source')
+  })
+
+  it('draws an expanded group as a container holding its members, and a collapsed one as one node', () => {
+    const expanded = toElements(LAB, { hideStale: false, expanded: new Set(['group:4:telephone']) }, t)
+    const container = expanded.find((e) => e.data.id === containerId('group:4:telephone')) as MapNode
+    expect(container.classes).toBe('group-container')
+    expect(container.data.label).toBe(groupLabel(LAB.groups[0], t))
+    expect(container.data.ref).toBe('group:4:telephone') // tapping it opens the group panel
+    const members = expanded.filter((e) => e.group === 'nodes' && (e as MapNode).data.parent === container.data.id)
+    expect(members.map((m) => m.data.id).sort()).toEqual(PHONES.map((p) => p.id).sort())
+    const collapsed = toElements(LAB, { hideStale: false, expanded: new Set() }, t)
+    expect(collapsed.some((e) => e.data.id === containerId('group:4:telephone'))).toBe(false)
+    expect(collapsed.filter((e) => e.group === 'nodes' && (e as MapNode).data.parent)).toHaveLength(0)
+  })
+
+  it('gives the same elements in the same order whatever the order of the API lists', () => {
+    const shuffled: Topology = { ...LAB, nodes: [...LAB.nodes].reverse(), links: [...LAB.links].reverse() }
+    for (const expanded of [new Set<string>(), new Set(['group:4:telephone'])]) {
+      const a = toElements(LAB, { hideStale: false, expanded }, t)
+      const b = toElements(shuffled, { hideStale: false, expanded }, t)
+      expect(b).toEqual(a)
+      const [la, lb] = [layoutOptions(a), layoutOptions(b)]
+      expect({ ...lb, depthSort: null }).toEqual({ ...la, depthSort: null })
+    }
+  })
+
+  it('keeps the members of a group together at their depth', () => {
+    const els = toElements(LAB, { hideStale: false, expanded: new Set(['group:4:telephone']) }, t)
+    const { depthSort } = layoutOptions(els)
+    const nodes = els.filter((e): e is MapNode => e.group === 'nodes' && e.data.kind !== 'container')
+    const wrap = (n: MapNode) => ({ data: (key: string) => (n.data as Record<string, string>)[key] })
+    const order = [...nodes].sort((a, b) => depthSort(wrap(a), wrap(b))).map((n) => n.data.id)
+    const positions = PHONES.map((p) => order.indexOf(p.id)).sort((x, y) => x - y)
+    expect(positions[3] - positions[0]).toBe(3) // four consecutive places
+  })
+})
+
+describe('map style of refresh-ui-style', () => {
+  const theme = Object.fromEntries(THEME_TOKENS.map((token, i) => [token, `#${String(i).padStart(2, '0')}2030`])) as Theme
+  const style = mapStyle(theme)
+  const rule = (selector: string) => style.find((r) => r.selector === selector)?.style as Record<string, unknown>
+
+  it('draws right-angle links told apart by line style, and hollow circles for inferred ends', () => {
+    expect(rule('edge')['curve-style']).toBe('taxi')
+    expect(rule('edge.confirmed')['line-style']).toBe('solid')
+    expect(rule('edge.one-sided')['line-style']).toBe('dashed')
+    expect(rule('edge.disagree')['line-style']).toBe('dotted')
+    for (const [selector, end] of [
+      ['edge.inferred-source', 'source'],
+      ['edge.inferred-target', 'target'],
+    ]) {
+      expect(rule(selector)[`${end}-arrow-shape`]).toBe('circle')
+      expect(rule(selector)[`${end}-arrow-fill`]).toBe('hollow')
+      expect(rule(selector)['line-style']).toBeUndefined()
+    }
+  })
+
+  it('draws cards with an icon per node type and the colours of the theme tokens', () => {
+    expect(rule('node').shape).toBe('round-rectangle')
+    expect(rule('node')['background-color']).toBe(theme.surface)
+    expect(rule('node').color).toBe(theme.text)
+    const icons = ['node.managed', 'node.unmanaged', 'node.ambiguous', 'node.group'].map((s) => rule(s)['background-image'])
+    expect(new Set(icons).size).toBe(4)
+    for (const icon of icons) expect(String(icon).startsWith('data:image/svg+xml,')).toBe(true)
+    expect(rule('node.isolated')['border-style']).toBe('dashed')
+    expect(rule('node.ambiguous')['border-style']).toBe('double')
+    expect(rule('node.group-container')['border-style']).toBe('dashed')
+    expect(rule('node.group-container')['text-valign']).toBe('top')
+  })
+})
+
+describe('topology page of refresh-ui-style', () => {
+  for (const [language, texts] of [
+    ['es', es],
+    ['en', en],
+  ] as const) {
+    it(`shows the vendor with its mark on managed cards only (${language})`, async () => {
+      stubApi({ body: LAB }, { body: { total: 3, limit: 500, offset: 0, items: DEVICES } })
+      await renderTopology(language)
+      expect(nodeById('device:1').data.label).toBe(`lab-dev-01\nJuniper · ${texts.provenance.inferred}`)
+      expect(nodeById('device:2').data.label).toBe(`lab-sw-01\nJuniper · ${texts.provenance.observed}`)
+      expect(nodeById('device:3').data.label).toBe('lab-sw-02') // unknown vendor: none shown
+      expect(nodeById('lldp:4:02:00:00:aa:03:00').data.label).toBe('lab-ap-01')
+    })
+  }
+
+  it('reads the device list page by page until its total', async () => {
+    stubApi({ body: LAB }, (offset) => ({ body: { total: 3, limit: 500, offset, items: DEVICES.slice(offset, offset + 1) } }))
+    await renderTopology('en')
+    await act(async () => {})
+    expect(deviceCalls).toEqual([
+      '/api/devices?limit=500&offset=0',
+      '/api/devices?limit=500&offset=1',
+      '/api/devices?limit=500&offset=2',
+    ])
+    expect(nodeById('device:2').data.label).toBe(`lab-sw-01\nJuniper · ${en.provenance.observed}`)
+  })
+
+  it('shows the map, the panel and the table without vendors when the device list fails', async () => {
+    stubApi({ body: LAB }, { status: 500, body: { detail: 'internal error' } })
+    await renderTopology('en')
+    expect(screen.getByTestId('topology-map')).toBeTruthy()
+    expect(screen.getByTestId('topology-panel')).toBeTruthy()
+    expect(screen.getByTestId('row-device:1')).toBeTruthy()
+    expect(nodeById('device:1').data.label).toBe('lab-dev-01')
+  })
+
+  it('lays the map out with breadthfirst, managed roots and fixed options, the same on two loads', async () => {
+    stubApi({ body: LAB })
+    await renderTopology('en')
+    const first = last()
+    expect(first.layout).toMatchObject({
+      name: 'breadthfirst',
+      roots: ['device:1', 'device:2', 'device:3', 'device:4'],
+      animate: false,
+      fit: false,
+    })
+    expect(first.layout.boundingBox).toBeTruthy()
+    expect(typeof first.layout.depthSort).toBe('function')
+    expect(first.fits).toBe(1) // fitted once the layout has run
+    const snapshot = (i: (typeof cy.instances)[number]) => ({ elements: i.elements, layout: { ...i.layout, depthSort: null } })
+    cleanup()
+    stubApi({ body: { ...LAB, nodes: [...LAB.nodes].reverse() } })
+    await renderTopology('en')
+    expect(snapshot(last())).toEqual(snapshot(first))
+  })
+
+  it('rearranges the map from a keyboard-reachable button, with the same layout, and fits it', async () => {
+    stubApi({ body: LAB })
+    await renderTopology('en')
+    const button = within(screen.getByRole('group', { name: en.topology.controls })).getByRole('button', { name: en.topology.rearrange })
+    expect(button.getAttribute('tabindex')).toBeNull()
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    const fits = last().fits
+    fireEvent.click(button)
+    expect(last().layoutRuns).toHaveLength(1)
+    expect(last().layoutRuns[0]).toBe(last().layout)
+    expect(last().fits).toBe(fits + 1)
+  })
+
+  for (const [language, texts] of [
+    ['es', es],
+    ['en', en],
+  ] as const) {
+    it(`explains the three link classes, their line styles and the inferred-identity end mark in the legend (${language})`, async () => {
+      stubApi({ body: LAB })
+      await renderTopology(language)
+      const links = screen.getByTestId('legend-links')
+      for (const text of [texts.topology.legend_link.confirmed, texts.topology.legend_link.one_sided, texts.topology.legend_link.disagree]) {
+        expect(links.textContent).toContain(text)
+      }
+      expect(within(links).getAllByRole('listitem')).toHaveLength(4)
+      expect(screen.getByTestId('legend-inferred-end').textContent).toContain(texts.topology.legend_inferred_end)
+      expect(screen.getByTestId('legend-nodes').textContent).toContain(texts.topology.legend_node.container)
+      // The swatches are decorative: the legend is read as text.
+      for (const swatch of screen.getByTestId('legend').querySelectorAll('.legend-node, .legend-line')) {
+        expect(swatch.getAttribute('aria-hidden')).toBe('true')
+      }
+    })
+  }
 })

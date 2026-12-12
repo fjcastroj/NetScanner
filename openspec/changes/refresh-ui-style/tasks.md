@@ -47,7 +47,7 @@
 
 ## 3. Topology map (design D8, D9)
 
-- [ ] 3.1 Update `topology.test.tsx` where class strings are compared, so each test checks the classes that carry its claim (design D9). Add tests first for:
+- [x] 3.1 Update `topology.test.tsx` where class strings are compared, so each test checks the classes that carry its claim (design D9). Add tests first for:
   - the inferred-identity end classes;
   - the group container and the members' `parent`;
   - vendor text with its mark on managed nodes only;
@@ -56,8 +56,8 @@
   - layout options (`breadthfirst`, sorted managed roots, `animate: false`, `fit: false`, fixed bounding box) and the same element order on two loads;
   - the rearrange button reachable by keyboard, running the layout and fitting;
   - the legend's three link classes, the end mark and its line styles in words, in both languages.
-- [ ] 3.2 Extend `topology/elements.ts`: sorted elements, the container node, `parent`, the end classes and vendor labels. Keep it pure
-- [ ] 3.3 Rework `TopologyPage.tsx`:
+- [x] 3.2 Extend `topology/elements.ts`: sorted elements, the container node, `parent`, the end classes and vendor labels. Keep it pure
+- [x] 3.3 Rework `TopologyPage.tsx`:
   - load the device list;
   - a style built from tokens, rebuilt on a colour-scheme change;
   - cards with icons;
@@ -66,8 +66,10 @@
   - the rearrange button;
   - the new legend;
   - new texts in `es.json` and `en.json`.
-- [ ] 3.4 Update the topology map line in `openspec/config.yaml` from `cose` to `breadthfirst`, with the reason of design D8
+- [x] 3.4 Update the topology map line in `openspec/config.yaml` from `cose` to `breadthfirst`, with the reason of design D8
 - [ ] 3.5 Run frontend lint, test and build as uid 1001 and record the exit codes. Check keyboard access to the controls, legend and table, the focus, and the accessible names of the legend and the map label
+  - Done: lint 0, test 0 (202 tests), build 0. `topology.test.tsx` checks the keyboard order of the controls (including "Rearrange map"), the accessible names of the legend and the map label, and the legend in both languages. `layout.test.ts` measures the layout with the real Cytoscape: stable positions, no overlaps, neighbours under their switch, and arcs for links within a row.
+  - **Deferred to the final group (task 5.5):** the keyboard walk-through and visible focus on the lab, and the visual check of the arcs and containers. This task stays open until then.
 
 ## 4. Cards, lists and tables on every page
 
