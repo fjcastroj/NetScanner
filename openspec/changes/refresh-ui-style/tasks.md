@@ -1,24 +1,24 @@
 ## 1. Visual base (design D1, D2, D3, D4)
 
-- [ ] 1.1 Write the tests first:
+- [x] 1.1 Write the tests first:
   - `frontend/src/theme.test.ts`: the contrast contract of design D3, failing with the pair's name;
   - a build-target test that reads `vite.config.ts` and expects `chrome111`, `edge111`, `firefox114` and `safari16.4`.
-- [ ] 1.2 Set `build.target` in `frontend/vite.config.ts`, and add `<meta name="color-scheme" content="light dark">` to `frontend/index.html`
-- [ ] 1.3 Reorganise `frontend/src/index.css` into sections and add the tokens of design D1:
+- [x] 1.2 Set `build.target` in `frontend/vite.config.ts`, and add `<meta name="color-scheme" content="light dark">` to `frontend/index.html`
+- [x] 1.3 Reorganise `frontend/src/index.css` into sections and add the tokens of design D1:
   - raw light and dark values, semantic tokens, and one dark media block;
   - `color-scheme` on `:root`;
   - `--ok` and `--bad` (now `--error`) with dark values;
   - NetFlow and provisional marks on tokens;
   - provisional darkened until it passes on surface-2;
   - no fixed colours left outside the token section.
-- [ ] 1.4 Add the common `:focus-visible` ring, its `forced-colors` adaptation, and the `prefers-reduced-motion: reduce` rule that removes transitions
-- [ ] 1.5 Write `frontend/src/icons.tsx` with the licence header:
+- [x] 1.4 Add the common `:focus-visible` ring, its `forced-colors` adaptation, and the `prefers-reduced-motion: reduce` rule that removes transitions
+- [x] 1.5 Write `frontend/src/icons.tsx` with the licence header:
   - path data drawn for the project;
   - React icons with `aria-hidden` and `focusable="false"`;
   - the data-URI function.
 
   Write `StatusMark` (icon + word + colour) with its tests in both languages
-- [ ] 1.6 Use `StatusMark` in the service status indicator, keeping its role and label; update the affected `App.test.tsx` expectations only where markup changes
+- [x] 1.6 Use `StatusMark` in the service status indicator, keeping its role and label; update the affected `App.test.tsx` expectations only where markup changes
 - [ ] 1.7 Run frontend lint, test and build as uid 1001 and record the exit codes. Check contrast (the test), and keyboard focus on the login page and the shell
 
 ## 2. Side navigation and summary bar (design D6, D7)

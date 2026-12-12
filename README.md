@@ -599,6 +599,43 @@ and Ruff on every commit. Never bypass them with `--no-verify`. CI runs the
 same checks plus all test suites, the stack test and
 `openspec validate --all --strict`.
 
+### Commits from a Linux container
+
+On a Windows workstation where a local Python cannot run, commit from an
+ephemeral `python:3.12-slim` container. The repository is mounted at `/repo`,
+and the pre-commit cache is a folder outside the repository, so the hook
+environments are built only once (gitleaks is compiled the first time). Do not
+create named Docker volumes. Network access is needed only to install git,
+pre-commit and the hook environments (PowerShell; adapt the two host paths):
+
+```powershell
+New-Item -ItemType Directory -Force C:\path\to\.precommit-cache | Out-Null
+docker run --rm `
+  -v "C:\path\to\NetScanner:/repo" `
+  -v "C:\path\to\.precommit-cache:/root/.cache/pre-commit" `
+  -w /repo python:3.12-slim sh -c '
+    apt-get update -qq && apt-get install -y -qq git &&
+    pip install -q pre-commit &&
+    git config --global --add safe.directory /repo &&
+    git add <paths> && git commit -m "<message>"'
+```
+
+- The identity is the repository's own (`git config --local`); do not pass
+  another one with `-c` or environment variables.
+- The installed hook (`.git/hooks/pre-commit`) falls back to the `pre-commit`
+  on the `PATH` when it cannot find the Windows Python it was installed with,
+  so the hooks run inside the container. Check that the confidentiality check,
+  the licence header check, gitleaks and Ruff appear in the output and pass.
+  Ruff reports `(no files to check) Skipped` when no Python file is staged.
+- Change no repository setting (`core.filemode`, `core.autocrlf`,
+  `core.worktree`, `core.hooksPath`), and compare `git config --local --list`
+  before and after.
+- The hook must have LF line endings and start with `#!/usr/bin/env bash`.
+  After `pre-commit install` from Windows, `cannot exec
+  '.git/hooks/pre-commit'` or `Syntax error: "(" unexpected` means it has CR
+  characters or an extra `#!/bin/sh` first line: remove both
+  (`sed -i 's/\r$//; 1{/^#!\/bin\/sh$/d}' .git/hooks/pre-commit`).
+
 ## Licence
 
 Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).

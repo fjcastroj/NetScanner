@@ -5,35 +5,150 @@
  * Computer Engineering, Universidad Internacional de La Rioja (UNIR).
  */
 
+/* ==========================================================================
+   Tokens (refresh-ui-style D1). Raw light and dark values, then semantic
+   tokens that point at the light values; the dark media block repoints them.
+   theme.test.ts checks the contrast of every pair the interface draws, so a
+   colour is only ever added here, as a token. No light-dark() and no nesting:
+   both are outside the declared browser target (D2).
+   ========================================================================== */
 :root {
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --text: #1c2430;
-  --muted: #5b6676;
-  --border: #dde2e8;
-  --ok: #1f8a4c;
-  --bad: #c0392b;
-  --pending: #9aa4b1;
-  --warn-bg: #fff4d6;
-  --warn-text: #6b4e00;
-  --observed: #1f6f8b;
-  --inferred: #8a5a00;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --c-bg-light: #f5f7fa;
+  --c-bg-dark: #12161c;
+  --c-surface-light: #ffffff;
+  --c-surface-dark: #1b2129;
+  --c-surface-2-light: #eef1f5;
+  --c-surface-2-dark: #232a34;
+  --c-text-light: #1a2230;
+  --c-text-dark: #e6eaf0;
+  --c-muted-light: #556070;
+  --c-muted-dark: #9aa4b1;
+  --c-border-light: #dde2e8;
+  --c-border-dark: #2c3440;
+  --c-border-strong-light: #7b8594;
+  --c-border-strong-dark: #6b7686;
+  --c-accent-light: #1d5fd6;
+  --c-accent-dark: #8ab4ff;
+  --c-accent-text-light: #ffffff;
+  --c-accent-text-dark: #12161c;
+  --c-focus-light: #1d5fd6;
+  --c-focus-dark: #8ab4ff;
+  --c-ok-light: #18794e;
+  --c-ok-dark: #4cc38a;
+  --c-warn-light: #b54708;
+  --c-warn-dark: #f0a35e;
+  --c-error-light: #b42318;
+  --c-error-dark: #ff8a80;
+  --c-nodata-light: #556070;
+  --c-nodata-dark: #9aa4b1;
+  --c-warn-bg-light: #fff4d6;
+  --c-warn-bg-dark: #3a3014;
+  --c-warn-text-light: #6b4e00;
+  --c-warn-text-dark: #f3d98b;
+  --c-observed-light: #1f6f8b;
+  --c-observed-dark: #7cc4de;
+  --c-inferred-light: #8a5a00;
+  --c-inferred-dark: #e8b860;
+  --c-netflow-light: #6d28d9;
+  --c-netflow-dark: #b79cff;
+  --c-provisional-light: #975a03;
+  --c-provisional-dark: #e0b53a;
+
+  --bg: var(--c-bg-light);
+  --surface: var(--c-surface-light);
+  --surface-2: var(--c-surface-2-light);
+  --text: var(--c-text-light);
+  --muted: var(--c-muted-light);
+  --border: var(--c-border-light);
+  --border-strong: var(--c-border-strong-light);
+  --accent: var(--c-accent-light);
+  --accent-text: var(--c-accent-text-light);
+  --focus: var(--c-focus-light);
+  --ok: var(--c-ok-light);
+  --warn: var(--c-warn-light);
+  --error: var(--c-error-light);
+  --nodata: var(--c-nodata-light);
+  --warn-bg: var(--c-warn-bg-light);
+  --warn-text: var(--c-warn-text-light);
+  --observed: var(--c-observed-light);
+  --inferred: var(--c-inferred-light);
+  --netflow: var(--c-netflow-light);
+  --provisional: var(--c-provisional-light);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --radius-s: 4px;
+  --radius-m: 8px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 10%);
+  --shadow-2: 0 4px 8px rgb(16 24 40 / 8%), 0 2px 4px rgb(16 24 40 / 6%);
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --text-xs: 0.8rem;
+  --text-s: 0.9rem;
+  --text-m: 1rem;
+  --text-l: 1.25rem;
+  --text-xl: 1.5rem;
+
+  color-scheme: light dark;
+  font-family: var(--font-sans);
   color: var(--text);
   background: var(--bg);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #12161c;
-    --surface: #1b2129;
-    --text: #e6eaf0;
-    --muted: #9aa4b1;
-    --border: #2c3440;
-    --warn-bg: #3a3014;
-    --warn-text: #f3d98b;
-    --observed: #7cc4de;
-    --inferred: #e8b860;
+    --bg: var(--c-bg-dark);
+    --surface: var(--c-surface-dark);
+    --surface-2: var(--c-surface-2-dark);
+    --text: var(--c-text-dark);
+    --muted: var(--c-muted-dark);
+    --border: var(--c-border-dark);
+    --border-strong: var(--c-border-strong-dark);
+    --accent: var(--c-accent-dark);
+    --accent-text: var(--c-accent-text-dark);
+    --focus: var(--c-focus-dark);
+    --ok: var(--c-ok-dark);
+    --warn: var(--c-warn-dark);
+    --error: var(--c-error-dark);
+    --nodata: var(--c-nodata-dark);
+    --warn-bg: var(--c-warn-bg-dark);
+    --warn-text: var(--c-warn-text-dark);
+    --observed: var(--c-observed-dark);
+    --inferred: var(--c-inferred-dark);
+    --netflow: var(--c-netflow-dark);
+    --provisional: var(--c-provisional-dark);
+    /* Shadows read poorly on dark surfaces: cards keep only their border. */
+    --shadow-1: none;
+    --shadow-2: none;
+  }
+}
+
+/* End of tokens */
+
+/* ==========================================================================
+   Base: focus, forced colours, motion
+   ========================================================================== */
+
+/* One focus ring for every focusable element (WCAG 2.4.7, 2.4.11). */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* accent-color is not widely available in the declared target (D2). */
+@supports (accent-color: red) {
+  :root {
+    accent-color: var(--accent);
   }
 }
 
@@ -97,19 +212,34 @@ body {
   font-size: 0.9rem;
 }
 
-.status-dot {
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  background: var(--pending);
+/* Status marks (D4): icon + word + colour. The word keeps the text colour;
+   the icon carries the state colour, which meets 4.5:1 on every surface. */
+.status-mark {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
 }
 
-.status-available .status-dot {
-  background: var(--ok);
+.icon {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
 }
 
-.status-unavailable .status-dot {
-  background: var(--bad);
+.status-mark-ok .icon {
+  color: var(--ok);
+}
+
+.status-mark-warning .icon {
+  color: var(--warn);
+}
+
+.status-mark-error .icon {
+  color: var(--error);
+}
+
+.status-mark-nodata .icon {
+  color: var(--nodata);
 }
 
 .nav {
@@ -215,14 +345,14 @@ input:not([type='checkbox']),
 select,
 textarea {
   padding: 0.35rem 0.5rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   background: var(--surface);
   color: var(--text);
 }
 
 [aria-invalid='true'] {
-  border-color: var(--bad);
+  border-color: var(--error);
 }
 
 button {
@@ -242,12 +372,12 @@ button:disabled {
 .field-error {
   margin: 0;
   padding-left: 1rem;
-  color: var(--bad);
+  color: var(--error);
   font-size: 0.85rem;
 }
 
 .warning {
-  color: var(--bad);
+  color: var(--error);
 }
 
 table {
@@ -300,7 +430,7 @@ td {
 }
 
 .badge-stale {
-  color: var(--bad);
+  color: var(--error);
 }
 
 .provenance-details summary {
@@ -347,7 +477,7 @@ td {
 
 .badge-status-not_current,
 .badge-status-no_sample {
-  color: var(--bad);
+  color: var(--error);
 }
 
 .rate {
@@ -375,10 +505,9 @@ td {
   height: 1.2rem;
   margin: 0;
   border-radius: 999px;
-  background: var(--pending);
+  background: var(--nodata);
   position: relative;
   cursor: pointer;
-  transition: background 0.15s;
 }
 
 .switch input::after {
@@ -390,7 +519,18 @@ td {
   height: 0.9rem;
   border-radius: 50%;
   background: var(--surface);
-  transition: left 0.15s;
+}
+
+/* Motion only for users without a reduced-motion preference (D1; Modern Web
+   Guidance, motion: default to the static state and opt in). */
+@media (prefers-reduced-motion: no-preference) {
+  .switch input {
+    transition: background-color 0.15s;
+  }
+
+  .switch input::after {
+    transition: left 0.15s;
+  }
 }
 
 .switch input:checked {
@@ -406,9 +546,20 @@ td {
   cursor: not-allowed;
 }
 
-.switch input:focus-visible {
-  outline: 2px solid var(--observed);
-  outline-offset: 2px;
+/* Forced colours drop author backgrounds: draw the track and thumb with
+   system colours so the state stays visible. */
+@media (forced-colors: active) {
+  .switch input {
+    border: 1px solid ButtonText;
+  }
+
+  .switch input::after {
+    background: ButtonText;
+  }
+
+  .switch input:checked {
+    background: Highlight;
+  }
 }
 
 .switch-text {
@@ -513,46 +664,46 @@ table.neighbors tr.stale td {
 .legend-node {
   width: 14px;
   height: 14px;
-  border: 1px solid #374151;
+  border: 1px solid var(--border-strong);
 }
 
 .legend-managed {
-  background: #2563eb;
+  background: var(--accent);
   border-radius: 3px;
 }
 
 .legend-unmanaged {
-  background: #9ca3af;
+  background: var(--nodata);
   border-radius: 50%;
 }
 
 .legend-ambiguous {
-  background: #f59e0b;
+  background: var(--warn);
   transform: rotate(45deg);
 }
 
 .legend-group {
-  background: #a78bfa;
+  background: var(--netflow);
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
 
 .legend-isolated {
-  background: #2563eb;
-  border: 2px dashed #dc2626;
+  background: var(--accent);
+  border: 2px dashed var(--error);
 }
 
 .legend-stale {
-  background: #2563eb;
+  background: var(--accent);
   opacity: 0.45;
 }
 
 .legend-line {
   width: 28px;
-  border-top: 2px solid #4b5563;
+  border-top: 2px solid var(--muted);
 }
 
 .legend-confirmed {
-  border-top: 3px solid #15803d;
+  border-top: 3px solid var(--ok);
 }
 
 .legend-one_sided {
@@ -560,7 +711,7 @@ table.neighbors tr.stale td {
 }
 
 .legend-disagree {
-  border-top: 2px dotted #b45309;
+  border-top: 2px dotted var(--warn);
 }
 
 /* Traffic analysis (add-sflow-analysis D10). Estimated values carry the
@@ -576,13 +727,13 @@ table.neighbors tr.stale td {
 }
 
 .badge-netflow {
-  border-color: #7c3aed;
-  color: #6d28d9;
+  border-color: var(--netflow);
+  color: var(--netflow);
 }
 
 .badge-provisional {
-  border-color: #ca8a04;
-  color: #a16207;
+  border-color: var(--provisional);
+  color: var(--provisional);
   border-style: dotted;
 }
 

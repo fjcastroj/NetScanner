@@ -24,6 +24,7 @@ import { MonitoringPage } from './pages/MonitoringPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TopologyPage } from './pages/TopologyPage'
 import { TrafficPage } from './pages/TrafficPage'
+import { StatusMark } from './StatusMark'
 import { useApiStatus } from './useApiStatus'
 
 function LanguageSelector() {
@@ -44,14 +45,15 @@ function LanguageSelector() {
   )
 }
 
+const STATUS_STATE = { checking: 'nodata', available: 'ok', unavailable: 'error' } as const
+
 function StatusIndicator() {
   const { t } = useTranslation()
   const status = useApiStatus()
 
   return (
     <p className={`status status-${status}`} role="status" aria-label={t('status.label')}>
-      <span className="status-dot" aria-hidden="true" />
-      {t(`status.${status}`)}
+      <StatusMark state={STATUS_STATE[status]}>{t(`status.${status}`)}</StatusMark>
     </p>
   )
 }

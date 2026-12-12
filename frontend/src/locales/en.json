@@ -24,6 +24,12 @@
     "available": "Service available",
     "unavailable": "Service unavailable"
   },
+  "state": {
+    "ok": "OK",
+    "warning": "Warning",
+    "error": "Error",
+    "nodata": "No data"
+  },
   "common": {
     "loading": "Loading…"
   },

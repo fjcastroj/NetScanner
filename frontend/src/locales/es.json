@@ -24,6 +24,12 @@
     "available": "Servicio disponible",
     "unavailable": "Servicio no disponible"
   },
+  "state": {
+    "ok": "Correcto",
+    "warning": "Aviso",
+    "error": "Error",
+    "nodata": "Sin datos"
+  },
   "common": {
     "loading": "Cargando…"
   },
