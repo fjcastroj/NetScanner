@@ -35,7 +35,7 @@ The web interface SHALL support Chrome and Edge 111 and later, Firefox 114 and l
 - **THEN** the feature is inside an `@supports` block and the rule outside it gives a usable result in that browser
 
 ### Requirement: RF-11 RF-14 Summary bar
-When a session is open, the web interface SHALL show a summary bar above the page content with the device count, the end-host count, and the latest discovery run with its time and status. It SHALL use only existing endpoints: the device list total, the host search total with no query, and the latest run. The device count and the latest run SHALL be refreshed on load, on every page change and every 60 seconds. The end-host count SHALL be refreshed on load and on page change only. No refresh SHALL happen while the page is hidden; when it becomes visible again, the bar SHALL refresh once. A count that cannot be loaded SHALL be shown as "no data" with its icon, not as zero, and SHALL NOT hide the other counts. The run status SHALL be shown in words with its icon. The bar SHALL be a labelled region that screen readers can reach, its values SHALL NOT be announced on every refresh, no address or identifier of an end host SHALL appear in a URL, and all its text SHALL come from the Spanish and English translation files.
+When a session is open, the web interface SHALL show a summary bar above the page content with the device count, the end-host count, and the latest discovery run with its time and status. It SHALL use only existing endpoints: the device list total, the host search total with no query, and the latest run. The device count and the latest run SHALL be refreshed on load, on every page change and every 60 seconds. The end-host count SHALL be refreshed on load and on page change, and not periodically. No refresh SHALL happen while the page is hidden; when it becomes visible again, the bar SHALL refresh the three values once. A count that cannot be loaded SHALL be shown as "no data" with its icon, not as zero, and SHALL NOT hide the other counts. The run status SHALL be shown in words with its icon. The bar SHALL be a labelled region that screen readers can reach, its values SHALL NOT be announced on every refresh, no address or identifier of an end host SHALL appear in a URL, and all its text SHALL come from the Spanish and English translation files.
 
 #### Scenario: Lab counts
 - **WHEN** the administrator opens any page after the end-to-end lab run
@@ -51,7 +51,7 @@ When a session is open, the web interface SHALL show a summary bar above the pag
 
 #### Scenario: Hidden tab
 - **WHEN** the browser tab is hidden for several minutes and then shown again
-- **THEN** no request is sent while it is hidden, and the device count and the latest run are requested once when it is shown
+- **THEN** no request is sent while it is hidden, and the device count, the end-host count and the latest run are each requested once when it is shown
 
 #### Scenario: Count not available
 - **WHEN** the host search fails with an error other than 401

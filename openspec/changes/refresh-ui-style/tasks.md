@@ -35,7 +35,7 @@
   - lab counts and the latest run status in words;
   - devices and runs refreshed at 60 s, hosts not;
   - all three refreshed on page change;
-  - nothing while hidden, one refresh of devices and runs on `visibilitychange` to visible;
+  - nothing while hidden, one refresh of the three values on `visibilitychange` to visible;
   - "no data" on a failed count, with the others still shown;
   - no run yet;
   - the host count sent as POST with no query, and the URL unchanged;

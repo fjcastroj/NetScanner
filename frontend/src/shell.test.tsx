@@ -236,7 +236,7 @@ describe('summary bar', () => {
     expect([deviceRequests().length, runRequests().length, hostRequests().length]).toEqual([2, 2, 2])
   })
 
-  it('sends nothing while the tab is hidden, and refreshes devices and the run once when shown', async () => {
+  it('sends nothing while the tab is hidden, and refreshes the three values once when shown', async () => {
     vi.useFakeTimers()
     stubApi()
     await renderAt('/settings')
@@ -248,7 +248,13 @@ describe('summary bar', () => {
     expect([deviceRequests().length, runRequests().length, hostRequests().length]).toEqual([1, 1, 1])
     await act(async () => setVisibility('visible'))
     await settle()
-    expect([deviceRequests().length, runRequests().length, hostRequests().length]).toEqual([2, 2, 1])
+    expect([deviceRequests().length, runRequests().length, hostRequests().length]).toEqual([2, 2, 2])
+    // Once only: the next tick refreshes devices and the run, not the hosts.
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+    })
+    await settle()
+    expect([deviceRequests().length, runRequests().length, hostRequests().length]).toEqual([3, 3, 2])
   })
 
   it('shows "no data" for a count that fails, and still shows the others', async () => {

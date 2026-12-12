@@ -167,14 +167,14 @@ A `SummaryBar` component rendered by `Layout` when a session is open. Its markup
 | Value | Request | Refresh |
 |---|---|---|
 | Devices | `GET /api/devices?limit=1` → `total` | load, page change, every 60 s |
-| End hosts | `POST /api/hosts/search` with `{"limit": 1}` → `total` | load, page change |
+| End hosts | `POST /api/hosts/search` with `{"limit": 1}` → `total` | load, page change, shown again |
 | Latest run | `GET /api/runs?limit=1` → first item, its status and time | load, page change, every 60 s |
 
 How it refreshes:
 
 - Page change is `useLocation().pathname`.
 - A 60 s interval does nothing while `document.visibilityState === 'hidden'`.
-- On `visibilitychange` back to visible, it fetches devices and the latest run once.
+- On `visibilitychange` back to visible, it fetches the three values once, so a page change made while hidden is caught up.
 - Each value fails on its own and shows "no data" with its icon, never zero.
 - A 401 follows the existing session-expiry path.
 - The host count goes through the existing POST search with no query, so nothing about end hosts reaches a URL.

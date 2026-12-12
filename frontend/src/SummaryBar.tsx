@@ -12,9 +12,9 @@
 //   about end hosts reaches a URL;
 // - the latest discovery run: GET /api/runs?limit=1.
 // Devices and the run refresh on load, on page change and every 60 s; end
-// hosts only on load and page change, because the server recomputes every
-// host on each call. Nothing is requested while the page is hidden; when it
-// is shown again, devices and the run refresh once. Each value fails on its
+// hosts only on load and page change, never periodically, because the server
+// recomputes every host on each call. Nothing is requested while the page is
+// hidden; when it is shown again, the three values refresh once. Each value fails on its
 // own and shows "no data", never zero. The region has no aria-live, so a
 // refresh is not announced.
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -114,14 +114,16 @@ export function SummaryBar() {
       if (!hidden()) refreshFrequent()
     }, SUMMARY_REFRESH_MS)
     const onVisibility = () => {
-      if (!hidden()) refreshFrequent()
+      if (hidden()) return
+      refreshFrequent()
+      refreshHosts()
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [refreshFrequent])
+  }, [refreshFrequent, refreshHosts])
 
   return (
     <section className="summary-bar" aria-label={t('summary.label')}>
