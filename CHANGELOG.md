@@ -6,6 +6,32 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Visual refresh of the web interface (`refresh-ui-style`, RF-11, RF-14,
+  RF-21), with no change of behaviour:
+  - colour, spacing and type tokens for light and dark mode, following the
+    system preference. A test checks WCAG 2.2 AA contrast for every pair the
+    interface draws (88 pairs). There is one common focus ring, and
+    forced-colours and reduced-motion rules;
+  - a declared browser target (Chrome and Edge 111+, Firefox 114+, Safari
+    16.4+), set as the build target. The stylesheet uses only CSS that is
+    widely available on it;
+  - project-owned inline SVG icons, and status marks (icon, word and colour)
+    for the service status, run statuses and monitoring statuses;
+  - an icon side navigation that collapses behind a "Menu" button on narrow
+    screens. A summary bar shows the device count, the end-host count and
+    the latest run. It refreshes on page change and every 60 s, not while the
+    tab is hidden, and once when the tab is shown again;
+  - topology map: cards with an icon and, for managed devices, the vendor
+    with its origin. Links are taxi lines with the three line styles, and an
+    inferred identity is marked with a hollow circle at the link's end. The
+    map uses a stable `breadthfirst` layout (replacing `cose`) with
+    expanded groups as containers, and has a "Rearrange map" button and a
+    legend in words;
+  - cards, forms, buttons and tables restyled on the tokens. Wide tables
+    scroll in a named region that the keyboard can reach.
+
 ### Fixed
 
 - Binary LLDP identifiers and text values (`fix-lldp-binary-identifiers`,

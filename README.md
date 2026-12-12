@@ -74,6 +74,25 @@ default (see [Traffic analysis](#traffic-analysis-sflow-and-netflow-v5)). The se
 is missing or still `change-me`. Data is kept in the `db-data` volume across
 restarts; `docker compose down -v` deletes it.
 
+## Web interface
+
+The interface is in Spanish and English and follows the system's light or
+dark mode. A side navigation, which collapses behind a "Menu" button on
+narrow screens, leads to every section. A summary bar shows the device
+count, the end-host count and the latest discovery run.
+
+- **Browsers.** The supported browsers are Chrome and Edge 111+, Firefox
+  114+ and Safari 16.4+. The build targets exactly these versions
+  (`build.target` in `frontend/vite.config.ts`), and the stylesheet uses only
+  CSS that all of them support.
+- **Accessibility.** Every page can be used with the keyboard, with a
+  visible focus ring. Colours meet WCAG 2.2 AA contrast in both modes,
+  checked by a test. A status is never told by colour alone: it always has
+  its word, and an icon or a line style. Wide tables scroll inside a named
+  region that the keyboard can reach. Motion is turned off for users who
+  ask for reduced motion, and forced-colours mode keeps marks and focus
+  visible.
+
 ## Interface monitoring
 
 Monitoring is switched on per interface in the device detail, and the

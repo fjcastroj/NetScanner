@@ -90,7 +90,7 @@
 
 ## 5. Full checks, docs and closing
 
-- [ ] 5.1 Run every CI step as uid 1001 and record each suite's number of tests:
+- [x] 5.1 Run every CI step as uid 1001 and record each suite's number of tests:
   - ruff check and format;
   - backend tests;
   - scripts tests;
@@ -99,7 +99,18 @@
   - confidentiality `--all`;
   - gitleaks;
   - `openspec validate --all --strict`.
-- [ ] 5.2 Update the README's browser note with the declared target, and add a `CHANGELOG.md` entry
+  - Done on commit `9266e33`, in ephemeral containers with no network (network only to install the tools beforehand), as uid 1001:
+    - ruff check 0 and ruff format 0 (410 files);
+    - backend 1619 passed, exit 0, with PostgreSQL 17 and the SNMP lab required;
+    - scripts 396 passed, exit 0;
+    - frontend lint 0, test 0 (209 tests in 15 files), build 0;
+    - headers `--all` 0 and confidentiality `--all` 0;
+    - gitleaks: 117 commits, no leaks, exit 0;
+    - `openspec validate --all --strict`: 24 passed, exit 0.
+  - The PostgreSQL container shares its network namespace with the test container. Its initdb must use `--auth-host=scram-sha-256`. With the image default, a connection from 127.0.0.1 is trusted, and the two wrong-password tests fail (200 instead of 503); in CI the connection comes through the published port.
+  - The stack test (`scripts/stack_test.py`) was not run: it builds and starts its own stack, which needs the author's authorisation.
+- [x] 5.2 Update the README's browser note with the declared target, and add a `CHANGELOG.md` entry
+  - Done: README section "Web interface" (browsers, accessibility) and a "Changed" entry under Unreleased in the changelog.
 - [ ] 5.3 If any group was left unfinished at the deadline (design D10), move its tasks to a follow-up change and reduce the delta spec to what was built
 - [ ] 5.4 Propose, without running it, a reproducible way to take screenshots for the report from the lab only (snmpsim and synthetic data), saving them outside the repository
 - [ ] 5.5 Only with the author's authorisation to start the lab: run the keyboard checks of every group with Playwright on the lab stack (snmpsim and synthetic data):
