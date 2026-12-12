@@ -27,6 +27,7 @@ import {
   type Value,
 } from '../api'
 import { displayValue, Provenance } from '../Provenance'
+import { TableScroll } from '../TableScroll'
 import { HostsSection } from './HostsSection'
 import { NeighborsSection } from './NeighborsSection'
 
@@ -74,21 +75,23 @@ function GroupTable({ name, group }: { name: string; group: Group | null }) {
       {group === null ? (
         <p>{t('device.not_collected')}</p>
       ) : (
-        <table>
-          <tbody>
-            {Object.entries(group.fields).map(([field, value]) => {
-              const { text, raw } = shown(field, value, t)
-              return (
-                <tr key={field}>
-                  <th scope="row">{t(`fields.${field}`, { defaultValue: field })}</th>
-                  <td data-field={field}>
-                    {text} <Provenance value={value} raw={raw} />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <TableScroll label={t(`device.groups.${name}`)}>
+          <table>
+            <tbody>
+              {Object.entries(group.fields).map(([field, value]) => {
+                const { text, raw } = shown(field, value, t)
+                return (
+                  <tr key={field}>
+                    <th scope="row">{t(`fields.${field}`, { defaultValue: field })}</th>
+                    <td data-field={field}>
+                      {text} <Provenance value={value} raw={raw} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </div>
   )
@@ -195,24 +198,26 @@ export function DevicePage() {
       </div>
       <div className="card">
         <h3>{t('device.addresses', { count: device.addresses.length })}</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>{t('device.address')}</th>
-              <th>{t('device.address_source')}</th>
-              <th>{t('fields.if_index')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {device.addresses.map((a) => (
-              <tr key={a.id}>
-                <td>{String(a.address)}</td>
-                <td>{t(`device.source.${String(a.source)}`, { defaultValue: String(a.source) })}</td>
-                {cell(a, 'address', 'if_index')}
+        <TableScroll label={t('device.addresses', { count: device.addresses.length })}>
+          <table>
+            <thead>
+              <tr>
+                <th>{t('device.address')}</th>
+                <th>{t('device.address_source')}</th>
+                <th>{t('fields.if_index')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {device.addresses.map((a) => (
+                <tr key={a.id}>
+                  <td>{String(a.address)}</td>
+                  <td>{t(`device.source.${String(a.source)}`, { defaultValue: String(a.source) })}</td>
+                  {cell(a, 'address', 'if_index')}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       </div>
       <NeighborsSection key={device.id} deviceId={String(device.id)} />
       <HostsSection key={`hosts-${device.id}`} deviceId={String(device.id)} />
@@ -223,38 +228,40 @@ export function DevicePage() {
             {monitoringError}
           </p>
         )}
-        <table className="interfaces">
-          <thead>
-            <tr>
-              <th>{t('fields.if_index')}</th>
-              {INTERFACE_COLUMNS.map(([, field]) => (
-                <th key={field}>{t(`fields.${field}`, { defaultValue: field })}</th>
-              ))}
-              <th>{t('device.monitoring')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {device.interfaces.map((i) => {
-              const ifName = i.groups.ext?.fields.if_name
-              const ifDescr = i.groups.base?.fields.if_descr
-              const label = [ifName, ifDescr].find((v) => v && v.state === 'value')
-              return (
-                <tr key={i.id}>
-                  <td>{String(i.if_index)}</td>
-                  {INTERFACE_COLUMNS.map(([group, field]) => cell(i, group, field))}
-                  <td>
-                    <MonitoringSwitch
-                      interfaceId={i.id}
-                      label={label ? displayValue(label) : `ifIndex ${String(i.if_index)}`}
-                      state={monitoring}
-                      onChange={setMonitored}
-                    />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <TableScroll label={t('device.interfaces', { count: device.interfaces.length })}>
+          <table className="interfaces">
+            <thead>
+              <tr>
+                <th>{t('fields.if_index')}</th>
+                {INTERFACE_COLUMNS.map(([, field]) => (
+                  <th key={field}>{t(`fields.${field}`, { defaultValue: field })}</th>
+                ))}
+                <th>{t('device.monitoring')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {device.interfaces.map((i) => {
+                const ifName = i.groups.ext?.fields.if_name
+                const ifDescr = i.groups.base?.fields.if_descr
+                const label = [ifName, ifDescr].find((v) => v && v.state === 'value')
+                return (
+                  <tr key={i.id}>
+                    <td>{String(i.if_index)}</td>
+                    {INTERFACE_COLUMNS.map(([group, field]) => cell(i, group, field))}
+                    <td>
+                      <MonitoringSwitch
+                        interfaceId={i.id}
+                        label={label ? displayValue(label) : `ifIndex ${String(i.if_index)}`}
+                        state={monitoring}
+                        onChange={setMonitored}
+                      />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </TableScroll>
       </div>
     </section>
   )

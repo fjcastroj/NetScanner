@@ -85,6 +85,8 @@
 - [ ] 4.4 Run frontend lint, test and build as uid 1001 and record the exit codes. Check keyboard and focus on every page
   - Done: lint 0, test 0 (206 tests), build 0.
   - **Deferred to the final group (task 5.5):** the keyboard walk-through and visible focus on every page, with Playwright on the lab. This task stays open until then.
+- [x] 4.5 Make the scroll container of every table reachable with the keyboard: `TableScroll` wraps each table in a region with `tabindex="0"` and an accessible name (the translated title of its card or section), with the common focus ring drawn inside
+  - Done, asked by the author after group 4 (Modern Web Guidance, responsive-table). `TableScroll.test.tsx` checks the region, its name, its focus and its CSS, and that every table of the pages is wrapped; `pages.test.tsx` and `topology.test.tsx` check the names in Spanish and English. Lint 0, test 0 (209 tests), build 0.
 
 ## 5. Full checks, docs and closing
 

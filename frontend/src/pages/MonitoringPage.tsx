@@ -21,6 +21,7 @@ import { api, type Monitoring, type MonitoredInterface, type OctetRate } from '.
 import { formatTime, relativeAge } from '../Provenance'
 import { StatusMark } from '../StatusMark'
 import { MONITORING_STATE } from '../statusStates'
+import { TableScroll } from '../TableScroll'
 
 export const REFRESH_MS = 30_000
 
@@ -201,25 +202,27 @@ export function MonitoringPage() {
             <p>{t('monitoring.none')}</p>
           ) : (
             <div className="card">
-              <table className="monitoring">
-                <thead>
-                  <tr>
-                    <th>{t('monitoring.device')}</th>
-                    <th>{t('monitoring.interface')}</th>
-                    <th>{t('monitoring.speed')}</th>
-                    <th>{t('monitoring.state')}</th>
-                    <th>{t('monitoring.latest_sample')}</th>
-                    <th>{t('monitoring.in')}</th>
-                    <th>{t('monitoring.out')}</th>
-                    <th>{t('monitoring.flags_title')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.items.map((item) => (
-                    <Row key={item.selection_id} item={item} />
-                  ))}
-                </tbody>
-              </table>
+              <TableScroll label={t('monitoring.title')}>
+                <table className="monitoring">
+                  <thead>
+                    <tr>
+                      <th>{t('monitoring.device')}</th>
+                      <th>{t('monitoring.interface')}</th>
+                      <th>{t('monitoring.speed')}</th>
+                      <th>{t('monitoring.state')}</th>
+                      <th>{t('monitoring.latest_sample')}</th>
+                      <th>{t('monitoring.in')}</th>
+                      <th>{t('monitoring.out')}</th>
+                      <th>{t('monitoring.flags_title')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.items.map((item) => (
+                      <Row key={item.selection_id} item={item} />
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
             </div>
           )}
         </>

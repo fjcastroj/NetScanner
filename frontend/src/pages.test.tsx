@@ -287,6 +287,10 @@ describe('discovery screen', () => {
       const words = (language === 'es' ? es : en).runs[status]
       const card = screen.getByRole('heading', { name: (language === 'es' ? es : en).discovery.run.replace('{{id}}', '7') }).closest('.card')!
       const table = screen.getByRole('table')
+      // The history scrolls in a region named by its card title, in the Tab order.
+      const region = screen.getByRole('region', { name: (language === 'es' ? es : en).discovery.history })
+      expect(region.getAttribute('tabindex')).toBe('0')
+      expect(region.contains(table)).toBe(true)
       for (const place of [card, table]) {
         const mark = place.querySelector('.status-mark')!
         expect(mark.classList.contains(`status-mark-${state}`)).toBe(true)

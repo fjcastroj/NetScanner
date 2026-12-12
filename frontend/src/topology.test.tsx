@@ -337,6 +337,13 @@ describe('topology page', () => {
       expect(control.getAttribute('tabindex')).toBeNull() // native, focusable controls
       if (i > 0) expect(order[i - 1].compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
+    // Each table scrolls in a named region of its own, in the Tab order.
+    const tables = within(screen.getByTestId('topology-tables'))
+    for (const region of tables.getAllByRole('region')) expect(region.getAttribute('tabindex')).toBe('0')
+    expect(tables.getAllByRole('region').map((r) => r.getAttribute('aria-label')?.replace(/\d+/, 'N'))).toEqual([
+      en.topology.nodes_table.replace('{{count}}', 'N'),
+      en.topology.links_table.replace('{{count}}', 'N'),
+    ])
     const rowButton = within(screen.getByTestId('row-link:3')).getByRole('button', { name: en.topology.select })
     rowButton.focus()
     expect(document.activeElement).toBe(rowButton)

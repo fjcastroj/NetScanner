@@ -525,6 +525,18 @@ tbody tr:hover {
   background: var(--surface-2);
 }
 
+/* The scroll container of a wide table (TableScroll): a named region in the
+   Tab order. Its ring is drawn inside, so the card's own overflow does not
+   clip it. */
+.table-scroll {
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+.table-scroll:focus-visible {
+  outline-offset: -2px;
+}
+
 .counts dl {
   display: grid;
   grid-template-columns: max-content auto;

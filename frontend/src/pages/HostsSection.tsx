@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 
 import { api, type DeviceHostPort, type DeviceHosts, type EvidenceInput, type NeighborTable } from '../api'
 import { formatTime } from '../Provenance'
+import { TableScroll } from '../TableScroll'
 import { EvidenceDetails, KindMark, RoleText } from './HostsPage'
 
 export const FORWARDING_TABLES = [
@@ -234,22 +235,24 @@ export function HostsSection({ deviceId }: { deviceId: string }) {
                   {t('device_hosts.no_q_bridge')}
                 </p>
               )}
-              <table className="device-hosts">
-                <thead>
-                  <tr>
-                    <th>{t('hosts.col.port')}</th>
-                    <th>{t('hosts.col.role')}</th>
-                    <th>{t('device_hosts.col.entries')}</th>
-                    <th>{t('device_hosts.col.hosts')}</th>
-                    <th>{t('device_hosts.col.host_list')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...view.ports].sort(portOrder).map((p) => (
-                    <PortRow key={`${p.interface_id ?? 'bp'}-${p.bridge_ports.join('.')}`} port={p} />
-                  ))}
-                </tbody>
-              </table>
+              <TableScroll label={t('device_hosts.title', { ports: view.ports.length, hosts: hostCount })}>
+                <table className="device-hosts">
+                  <thead>
+                    <tr>
+                      <th>{t('hosts.col.port')}</th>
+                      <th>{t('hosts.col.role')}</th>
+                      <th>{t('device_hosts.col.entries')}</th>
+                      <th>{t('device_hosts.col.hosts')}</th>
+                      <th>{t('device_hosts.col.host_list')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...view.ports].sort(portOrder).map((p) => (
+                      <PortRow key={`${p.interface_id ?? 'bp'}-${p.bridge_ports.join('.')}`} port={p} />
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
             </>
           )}
           <TableStates view={view} />

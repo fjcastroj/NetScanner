@@ -35,6 +35,7 @@ import {
   type TrafficUsage,
 } from '../api'
 import { formatTime } from '../Provenance'
+import { TableScroll } from '../TableScroll'
 import { formatBitRate } from './MonitoringPage'
 
 const PRESETS = { '1h': 1, '6h': 6, '24h': 24 } as const
@@ -335,39 +336,41 @@ function ChartTable({ item, source }: { item: TrafficInterface; source: FlowSour
   const { t } = useTranslation()
   const language = useLanguage()
   return (
-    <table className="table" data-testid="chart-table">
-      <caption>{t('traffic.chart_table')}</caption>
-      <thead>
-        <tr>
-          <th>{t('traffic.interval')}</th>
-          <th>{t(`traffic.series.${seriesLabel('est_in', source)}`)}</th>
-          <th>{t(`traffic.series.${seriesLabel('est_out', source)}`)}</th>
-          <th>{t('traffic.series.counter_in')}</th>
-          <th>{t('traffic.series.counter_out')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {item.intervals.map((i) => (
-          <tr key={i.start} data-testid={i.provisional ? 'point-provisional' : undefined}>
-            <td>
-              {formatTime(i.start, language)}
-              {i.provisional && (
-                <>
-                  {' '}
-                  <span className="badge badge-provisional" title={t('traffic.provisional_note')}>
-                    {t('traffic.provisional')}
-                  </span>
-                </>
-              )}
-            </td>
-            <EstimateCell estimate={i.in} seconds testId="point-est-in" />
-            <EstimateCell estimate={i.out} seconds testId="point-est-out" />
-            <CounterCell rate={i.counter?.in} testId="point-counter-in" />
-            <CounterCell rate={i.counter?.out} testId="point-counter-out" />
+    <TableScroll label={t('traffic.chart_table')}>
+      <table className="table" data-testid="chart-table">
+        <caption>{t('traffic.chart_table')}</caption>
+        <thead>
+          <tr>
+            <th>{t('traffic.interval')}</th>
+            <th>{t(`traffic.series.${seriesLabel('est_in', source)}`)}</th>
+            <th>{t(`traffic.series.${seriesLabel('est_out', source)}`)}</th>
+            <th>{t('traffic.series.counter_in')}</th>
+            <th>{t('traffic.series.counter_out')}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {item.intervals.map((i) => (
+            <tr key={i.start} data-testid={i.provisional ? 'point-provisional' : undefined}>
+              <td>
+                {formatTime(i.start, language)}
+                {i.provisional && (
+                  <>
+                    {' '}
+                    <span className="badge badge-provisional" title={t('traffic.provisional_note')}>
+                      {t('traffic.provisional')}
+                    </span>
+                  </>
+                )}
+              </td>
+              <EstimateCell estimate={i.in} seconds testId="point-est-in" />
+              <EstimateCell estimate={i.out} seconds testId="point-est-out" />
+              <CounterCell rate={i.counter?.in} testId="point-counter-in" />
+              <CounterCell rate={i.counter?.out} testId="point-counter-out" />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   )
 }
 
@@ -398,43 +401,45 @@ function UsageSection({ usage, chosen, onChoose }: { usage: TrafficUsage; chosen
   return (
     <section className="card" data-testid="usage">
       <h3>{t('traffic.usage')}</h3>
-      <table className="table">
-        <thead>
-          <tr>
-            <th>{t('traffic.device')}</th>
-            <th>{t('traffic.interface')}</th>
-            <th>{t('traffic.in')}</th>
-            <th>{t('traffic.out')}</th>
-            <th>{t('traffic.chart')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {usage.devices.flatMap((d) =>
-            d.interfaces.map((item) => {
-              const key = usageKey(d, item)
-              return (
-                <tr key={key} data-testid={`usage-${key}`}>
-                  <td>
-                    <Link to={`/devices/${d.device_id}`}>{deviceName(d.device_id, d.sys_name, t)}</Link>
-                    <AttributionNote device={d} />
-                  </td>
-                  <td>
-                    {interfaceName(item, t)}
-                    {!item.in_inventory && <div className="muted">{t('traffic.not_in_inventory')}</div>}
-                  </td>
-                  <EstimateCell estimate={item.in} seconds testId="usage-in" />
-                  <EstimateCell estimate={item.out} seconds testId="usage-out" />
-                  <td>
-                    <button type="button" aria-pressed={chosen === key} onClick={() => onChoose(key)}>
-                      {t('traffic.show_chart')}
-                    </button>
-                  </td>
-                </tr>
-              )
-            }),
-          )}
-        </tbody>
-      </table>
+      <TableScroll label={t('traffic.usage')}>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t('traffic.device')}</th>
+              <th>{t('traffic.interface')}</th>
+              <th>{t('traffic.in')}</th>
+              <th>{t('traffic.out')}</th>
+              <th>{t('traffic.chart')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {usage.devices.flatMap((d) =>
+              d.interfaces.map((item) => {
+                const key = usageKey(d, item)
+                return (
+                  <tr key={key} data-testid={`usage-${key}`}>
+                    <td>
+                      <Link to={`/devices/${d.device_id}`}>{deviceName(d.device_id, d.sys_name, t)}</Link>
+                      <AttributionNote device={d} />
+                    </td>
+                    <td>
+                      {interfaceName(item, t)}
+                      {!item.in_inventory && <div className="muted">{t('traffic.not_in_inventory')}</div>}
+                    </td>
+                    <EstimateCell estimate={item.in} seconds testId="usage-in" />
+                    <EstimateCell estimate={item.out} seconds testId="usage-out" />
+                    <td>
+                      <button type="button" aria-pressed={chosen === key} onClick={() => onChoose(key)}>
+                        {t('traffic.show_chart')}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              }),
+            )}
+          </tbody>
+        </table>
+      </TableScroll>
     </section>
   )
 }
@@ -454,32 +459,34 @@ function TopTable({ top }: { top: TrafficTop }) {
       {rows.length === 0 ? (
         <p className="muted">{t('traffic.top_empty')}</p>
       ) : (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>{t(`traffic.key.${top.dimension}`)}</th>
-              <th>{t('traffic.share')}</th>
-              <th>{t('traffic.bytes')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const share = top.total_bytes ? row.estimate.bytes / top.total_bytes : 0
-              return (
-                <tr key={row.key} data-testid="top-row">
-                  <td>{row.label}</td>
-                  <td>
-                    <span className="bar" aria-hidden="true">
-                      <span className="bar-fill" style={{ width: `${(share * 100).toFixed(1)}%` }} />
-                    </span>{' '}
-                    {percent(share, language)}
-                  </td>
-                  <EstimateCell estimate={row.estimate} testId="top-value" />
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <TableScroll label={source === 'netflow' ? t('traffic.top_source', { title, source: t('traffic.sources.netflow') }) : title}>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{t(`traffic.key.${top.dimension}`)}</th>
+                <th>{t('traffic.share')}</th>
+                <th>{t('traffic.bytes')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const share = top.total_bytes ? row.estimate.bytes / top.total_bytes : 0
+                return (
+                  <tr key={row.key} data-testid="top-row">
+                    <td>{row.label}</td>
+                    <td>
+                      <span className="bar" aria-hidden="true">
+                        <span className="bar-fill" style={{ width: `${(share * 100).toFixed(1)}%` }} />
+                      </span>{' '}
+                      {percent(share, language)}
+                    </td>
+                    <EstimateCell estimate={row.estimate} testId="top-value" />
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </div>
   )
@@ -510,79 +517,83 @@ function DeviationsSection({ deviations }: { deviations: TrafficDeviations }) {
       {deviations.deviations.length === 0 ? (
         <p data-testid="no-deviations">{t('traffic.no_deviations')}</p>
       ) : (
-        <table className="table" data-testid="reliable">
-          <thead>
-            <tr>
-              <th>{t('traffic.interval')}</th>
-              <th>{t('traffic.device')}</th>
-              <th>{t('traffic.source')}</th>
-              <th>{t('traffic.dimension')}</th>
-              <th>{t('traffic.key_label')}</th>
-              <th>{t('traffic.bytes')}</th>
-              <th>{t('traffic.mean')}</th>
-              <th>{t('traffic.ratio')}</th>
-              <th>{t('traffic.baseline')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {deviations.deviations.map((d) => (
-              <tr key={`${d.interval_start}-${d.device_id}-${sourceOf(d)}-${d.dimension}-${d.key}`} data-testid="deviation">
-                <td>{formatTime(d.interval_start, language)}</td>
-                <td>{deviceName(d.device_id, d.sys_name, t)}</td>
-                <td>{t(`traffic.sources.${sourceOf(d)}`)}</td>
-                <td>{t(`traffic.dimensions.${d.dimension}`)}</td>
-                <td>{deviationKey(d, t)}</td>
-                <td>
-                  {formatBytes(d.bytes, language)} <span className="badge badge-estimated">{t('traffic.estimated')}</span>
-                </td>
-                <td>{d.evidence ? formatBytes(d.evidence.mean_bytes, language) : '—'}</td>
-                <td>
-                  {d.ratio ? `× ${number.format(d.ratio)}` : '—'}{' '}
-                  <span className="muted">{t('traffic.factor', { factor: number.format(d.evidence?.factor ?? 0) })}</span>
-                </td>
-                <td>
-                  <details className="provenance-details">
-                    <summary>{t('traffic.baseline_count', { count: d.evidence?.baseline_intervals.length ?? 0 })}</summary>
-                    <ul>
-                      {d.evidence?.baseline_intervals.map((start) => <li key={start}>{formatTime(start, language)}</li>)}
-                    </ul>
-                  </details>
-                </td>
+        <TableScroll label={t('traffic.reliable')}>
+          <table className="table" data-testid="reliable">
+            <thead>
+              <tr>
+                <th>{t('traffic.interval')}</th>
+                <th>{t('traffic.device')}</th>
+                <th>{t('traffic.source')}</th>
+                <th>{t('traffic.dimension')}</th>
+                <th>{t('traffic.key_label')}</th>
+                <th>{t('traffic.bytes')}</th>
+                <th>{t('traffic.mean')}</th>
+                <th>{t('traffic.ratio')}</th>
+                <th>{t('traffic.baseline')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {deviations.deviations.map((d) => (
+                <tr key={`${d.interval_start}-${d.device_id}-${sourceOf(d)}-${d.dimension}-${d.key}`} data-testid="deviation">
+                  <td>{formatTime(d.interval_start, language)}</td>
+                  <td>{deviceName(d.device_id, d.sys_name, t)}</td>
+                  <td>{t(`traffic.sources.${sourceOf(d)}`)}</td>
+                  <td>{t(`traffic.dimensions.${d.dimension}`)}</td>
+                  <td>{deviationKey(d, t)}</td>
+                  <td>
+                    {formatBytes(d.bytes, language)} <span className="badge badge-estimated">{t('traffic.estimated')}</span>
+                  </td>
+                  <td>{d.evidence ? formatBytes(d.evidence.mean_bytes, language) : '—'}</td>
+                  <td>
+                    {d.ratio ? `× ${number.format(d.ratio)}` : '—'}{' '}
+                    <span className="muted">{t('traffic.factor', { factor: number.format(d.evidence?.factor ?? 0) })}</span>
+                  </td>
+                  <td>
+                    <details className="provenance-details">
+                      <summary>{t('traffic.baseline_count', { count: d.evidence?.baseline_intervals.length ?? 0 })}</summary>
+                      <ul>
+                        {d.evidence?.baseline_intervals.map((start) => <li key={start}>{formatTime(start, language)}</li>)}
+                      </ul>
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
       <h4>{t('traffic.insufficient')}</h4>
       {deviations.insufficient.length === 0 ? (
         <p className="muted">{t('traffic.no_insufficient')}</p>
       ) : (
-        <table className="table" data-testid="insufficient">
-          <thead>
-            <tr>
-              <th>{t('traffic.interval')}</th>
-              <th>{t('traffic.device')}</th>
-              <th>{t('traffic.source')}</th>
-              <th>{t('traffic.dimension')}</th>
-              <th>{t('traffic.key_label')}</th>
-              <th>{t('traffic.samples')}</th>
-              <th>{t('traffic.why')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {deviations.insufficient.map((d) => (
-              <tr key={`${d.interval_start}-${d.device_id}-${sourceOf(d)}-${d.dimension}-${d.key}`} data-testid="insufficient-row">
-                <td>{formatTime(d.interval_start, language)}</td>
-                <td>{deviceName(d.device_id, d.sys_name, t)}</td>
-                <td>{t(`traffic.sources.${sourceOf(d)}`)}</td>
-                <td>{t(`traffic.dimensions.${d.dimension}`)}</td>
-                <td>{deviationKey(d, t)}</td>
-                <td>{d.samples}</td>
-                <td>{t(`traffic.insufficient_reasons.${d.reason}`)}</td>
+        <TableScroll label={t('traffic.insufficient')}>
+          <table className="table" data-testid="insufficient">
+            <thead>
+              <tr>
+                <th>{t('traffic.interval')}</th>
+                <th>{t('traffic.device')}</th>
+                <th>{t('traffic.source')}</th>
+                <th>{t('traffic.dimension')}</th>
+                <th>{t('traffic.key_label')}</th>
+                <th>{t('traffic.samples')}</th>
+                <th>{t('traffic.why')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {deviations.insufficient.map((d) => (
+                <tr key={`${d.interval_start}-${d.device_id}-${sourceOf(d)}-${d.dimension}-${d.key}`} data-testid="insufficient-row">
+                  <td>{formatTime(d.interval_start, language)}</td>
+                  <td>{deviceName(d.device_id, d.sys_name, t)}</td>
+                  <td>{t(`traffic.sources.${sourceOf(d)}`)}</td>
+                  <td>{t(`traffic.dimensions.${d.dimension}`)}</td>
+                  <td>{deviationKey(d, t)}</td>
+                  <td>{d.samples}</td>
+                  <td>{t(`traffic.insufficient_reasons.${d.reason}`)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
       <p className="muted">{t('traffic.deviation_limits')}</p>
     </section>
@@ -638,125 +649,133 @@ function StatusSection({ status }: { status: TrafficStatus }) {
       <h3>{t('traffic.status')}</h3>
       <p data-testid="accepted-total">{t('traffic.accepted_total', { count: status.accepted_total, value: number.format(status.accepted_total) })}</p>
       {agents.size > 0 && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>{t('traffic.device')}</th>
-              <th>{t('traffic.source')}</th>
-              <th>{t('traffic.agent')}</th>
-              {anyNetflow && <th>{t('traffic.port')}</th>}
-              <th>{t('traffic.datagrams')}</th>
-              <th>{t('traffic.sequence_gaps')}</th>
-              {anyNetflow && <th>{t('traffic.lost_flows')}</th>}
-              {anyNetflow && <th>{t('traffic.clock_offset')}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {[...agents.values()].map((a) => (
-              <tr key={`${a.device}|${a.source}|${a.agent}|${a.port}`} data-testid={`sender-${a.source}`}>
-                <td>
-                  {a.device}
-                  {a.attribution && a.source === 'netflow' && (
-                    <div className="muted">
-                      {t('traffic.attribution_label')}: {t(`traffic.attribution.${a.attribution}`, { defaultValue: a.attribution })}
-                    </div>
-                  )}
-                </td>
-                <td>{t(`traffic.sources.${a.source}`)}</td>
-                <td>{a.agent}</td>
-                {anyNetflow && <td>{a.port ?? '—'}</td>}
-                <td>{number.format(a.datagrams)}</td>
-                <td>{a.source === 'sflow' ? number.format(a.gaps) : '—'}</td>
-                {anyNetflow && <td data-testid="lost-flows">{a.source === 'netflow' ? number.format(a.lost) : '—'}</td>}
-                {anyNetflow && (
-                  <td>
-                    {a.offset === null
-                      ? '—'
-                      : t('traffic.clock_offset_value', { seconds: new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(a.offset / 1000) })}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {assignments.length > 0 && (
-        <>
-          <h4>{t('traffic.assignments')}</h4>
-          <table className="table" data-testid="assignments">
+        <TableScroll label={t('traffic.status')}>
+          <table className="table">
             <thead>
               <tr>
-                <th>{t('traffic.port')}</th>
-                <th>{t('traffic.assignment_address')}</th>
-                <th>{t('traffic.assignment_state')}</th>
                 <th>{t('traffic.device')}</th>
-                <th>{t('traffic.mismatch')}</th>
+                <th>{t('traffic.source')}</th>
+                <th>{t('traffic.agent')}</th>
+                {anyNetflow && <th>{t('traffic.port')}</th>}
+                <th>{t('traffic.datagrams')}</th>
+                <th>{t('traffic.sequence_gaps')}</th>
+                {anyNetflow && <th>{t('traffic.lost_flows')}</th>}
+                {anyNetflow && <th>{t('traffic.clock_offset')}</th>}
               </tr>
             </thead>
             <tbody>
-              {assignments.map((a) => (
-                <tr key={a.port} data-testid={`assignment-${a.port}`}>
-                  <td>{a.port}</td>
-                  <td>{a.address}</td>
-                  <td>{t(`traffic.assignment_states.${a.state}`)}</td>
-                  <td>{a.device_id ? deviceName(a.device_id, a.sys_name, t) : '—'}</td>
-                  <td>{number.format(a.assignment_mismatch)}</td>
+              {[...agents.values()].map((a) => (
+                <tr key={`${a.device}|${a.source}|${a.agent}|${a.port}`} data-testid={`sender-${a.source}`}>
+                  <td>
+                    {a.device}
+                    {a.attribution && a.source === 'netflow' && (
+                      <div className="muted">
+                        {t('traffic.attribution_label')}: {t(`traffic.attribution.${a.attribution}`, { defaultValue: a.attribution })}
+                      </div>
+                    )}
+                  </td>
+                  <td>{t(`traffic.sources.${a.source}`)}</td>
+                  <td>{a.agent}</td>
+                  {anyNetflow && <td>{a.port ?? '—'}</td>}
+                  <td>{number.format(a.datagrams)}</td>
+                  <td>{a.source === 'sflow' ? number.format(a.gaps) : '—'}</td>
+                  {anyNetflow && <td data-testid="lost-flows">{a.source === 'netflow' ? number.format(a.lost) : '—'}</td>}
+                  {anyNetflow && (
+                    <td>
+                      {a.offset === null
+                        ? '—'
+                        : t('traffic.clock_offset_value', { seconds: new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(a.offset / 1000) })}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
+        </TableScroll>
+      )}
+      {assignments.length > 0 && (
+        <>
+          <h4>{t('traffic.assignments')}</h4>
+          <TableScroll label={t('traffic.assignments')}>
+            <table className="table" data-testid="assignments">
+              <thead>
+                <tr>
+                  <th>{t('traffic.port')}</th>
+                  <th>{t('traffic.assignment_address')}</th>
+                  <th>{t('traffic.assignment_state')}</th>
+                  <th>{t('traffic.device')}</th>
+                  <th>{t('traffic.mismatch')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {assignments.map((a) => (
+                  <tr key={a.port} data-testid={`assignment-${a.port}`}>
+                    <td>{a.port}</td>
+                    <td>{a.address}</td>
+                    <td>{t(`traffic.assignment_states.${a.state}`)}</td>
+                    <td>{a.device_id ? deviceName(a.device_id, a.sys_name, t) : '—'}</td>
+                    <td>{number.format(a.assignment_mismatch)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
         </>
       )}
       <h4>{t('traffic.dropped')}</h4>
       {drops.length === 0 ? (
         <p className="muted">{t('traffic.no_drops')}</p>
       ) : (
-        <table className="table" data-testid="drops">
-          <thead>
-            <tr>
-              <th>{t('traffic.reason')}</th>
-              <th>{t('traffic.datagrams')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {drops.map(([reason, count]) => (
-              <tr key={reason} data-testid={`drop-${reason}`}>
-                <td>{t(`traffic.drop_reasons.${reason}`, { defaultValue: reason })}</td>
-                <td>{number.format(count)}</td>
-              </tr>
-            ))}
-            {protocols.map(([protocol, count]) => (
-              <tr key={protocol} data-testid={`drop-protocol-${protocol}`}>
-                <td className="indent">{t('traffic.other_protocol', { protocol })}</td>
-                <td>{number.format(count)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {ports.length > 0 && (
-        <>
-          <h4>{t('traffic.drops_per_port')}</h4>
-          <table className="table" data-testid="drops-per-port">
+        <TableScroll label={t('traffic.dropped')}>
+          <table className="table" data-testid="drops">
             <thead>
               <tr>
-                <th>{t('traffic.port')}</th>
                 <th>{t('traffic.reason')}</th>
                 <th>{t('traffic.datagrams')}</th>
               </tr>
             </thead>
             <tbody>
-              {ports.flatMap(([port, reasons]) =>
-                Object.entries(reasons).map(([reason, count]) => (
-                  <tr key={`${port}-${reason}`} data-testid={`port-drop-${port}-${reason}`}>
-                    <td>{port}</td>
-                    <td>{t(`traffic.drop_reasons.${reason}`, { defaultValue: reason })}</td>
-                    <td>{number.format(count)}</td>
-                  </tr>
-                )),
-              )}
+              {drops.map(([reason, count]) => (
+                <tr key={reason} data-testid={`drop-${reason}`}>
+                  <td>{t(`traffic.drop_reasons.${reason}`, { defaultValue: reason })}</td>
+                  <td>{number.format(count)}</td>
+                </tr>
+              ))}
+              {protocols.map(([protocol, count]) => (
+                <tr key={protocol} data-testid={`drop-protocol-${protocol}`}>
+                  <td className="indent">{t('traffic.other_protocol', { protocol })}</td>
+                  <td>{number.format(count)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
+        </TableScroll>
+      )}
+      {ports.length > 0 && (
+        <>
+          <h4>{t('traffic.drops_per_port')}</h4>
+          <TableScroll label={t('traffic.drops_per_port')}>
+            <table className="table" data-testid="drops-per-port">
+              <thead>
+                <tr>
+                  <th>{t('traffic.port')}</th>
+                  <th>{t('traffic.reason')}</th>
+                  <th>{t('traffic.datagrams')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ports.flatMap(([port, reasons]) =>
+                  Object.entries(reasons).map(([reason, count]) => (
+                    <tr key={`${port}-${reason}`} data-testid={`port-drop-${port}-${reason}`}>
+                      <td>{port}</td>
+                      <td>{t(`traffic.drop_reasons.${reason}`, { defaultValue: reason })}</td>
+                      <td>{number.format(count)}</td>
+                    </tr>
+                  )),
+                )}
+              </tbody>
+            </table>
+          </TableScroll>
         </>
       )}
     </section>

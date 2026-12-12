@@ -15,6 +15,7 @@ import { ACTIVE_STATUSES, api, ApiError, type Page, type Problem, type Run } fro
 import { formatTime } from '../Provenance'
 import { StatusMark } from '../StatusMark'
 import { RUN_STATE } from '../statusStates'
+import { TableScroll } from '../TableScroll'
 
 export const POLL_INTERVAL_MS = 2_000
 
@@ -147,29 +148,31 @@ export function DiscoveryPage() {
         ) : runs.length === 0 ? (
           <p>{t('discovery.none')}</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>{t('discovery.id')}</th>
-                <th>{t('discovery.requested')}</th>
-                <th>{t('discovery.finished')}</th>
-                <th>{t('discovery.result')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {runs.map((run) => (
-                <tr key={run.id}>
-                  <td>{run.id}</td>
-                  <td>{formatTime(run.requested_at, language)}</td>
-                  <td>{formatTime(run.finished_at, language)}</td>
-                  <td>
-                    <StatusMark state={RUN_STATE[run.status] ?? 'nodata'}>{t(`runs.${run.status}`)}</StatusMark>
-                    {run.error_category && ` (${t(`run_errors.${run.error_category}`, { defaultValue: run.error_category })})`}
-                  </td>
+          <TableScroll label={t('discovery.history')}>
+            <table>
+              <thead>
+                <tr>
+                  <th>{t('discovery.id')}</th>
+                  <th>{t('discovery.requested')}</th>
+                  <th>{t('discovery.finished')}</th>
+                  <th>{t('discovery.result')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {runs.map((run) => (
+                  <tr key={run.id}>
+                    <td>{run.id}</td>
+                    <td>{formatTime(run.requested_at, language)}</td>
+                    <td>{formatTime(run.finished_at, language)}</td>
+                    <td>
+                      <StatusMark state={RUN_STATE[run.status] ?? 'nodata'}>{t(`runs.${run.status}`)}</StatusMark>
+                      {run.error_category && ` (${t(`run_errors.${run.error_category}`, { defaultValue: run.error_category })})`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
         )}
       </div>
     </section>

@@ -42,6 +42,7 @@ import {
   type Vendors,
 } from '../topology/elements'
 import { mapStyle, readTheme } from '../topology/style'
+import { TableScroll } from '../TableScroll'
 
 type Cy = {
   destroy: () => void
@@ -446,64 +447,68 @@ function Tables({
   return (
     <div className="card" data-testid="topology-tables">
       <h3>{t('topology.nodes_table', { count: shown.nodes.length + shown.groups.length })}</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>{t('topology.col.name')}</th>
-            <th>{t('topology.col.kind')}</th>
-            <th>{t('topology.col.state')}</th>
-            <th>{t('topology.col.detail')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.nodes.map((n) => (
-            <tr key={n.id} data-testid={`row-${n.id}`}>
-              <td>{nodeName(topology, n.id, t)}</td>
-              <td>{n.kind === 'unmanaged' ? t(`topology.kind.${n.role ?? 'unknown'}`) : t(`topology.node_kind.${n.kind}`)}</td>
-              <td>
-                {[n.isolated ? t('topology.isolated') : null, n.stale ? t('provenance.stale_short') : null]
-                  .filter(Boolean)
-                  .join(', ') || '—'}
-              </td>
-              <td>{select(n.id)}</td>
+      <TableScroll label={t('topology.nodes_table', { count: shown.nodes.length + shown.groups.length })}>
+        <table>
+          <thead>
+            <tr>
+              <th>{t('topology.col.name')}</th>
+              <th>{t('topology.col.kind')}</th>
+              <th>{t('topology.col.state')}</th>
+              <th>{t('topology.col.detail')}</th>
             </tr>
-          ))}
-          {shown.groups.map((g) => (
-            <tr key={g.id} data-testid={`row-${g.id}`}>
-              <td>{groupLabel(g, t)}</td>
-              <td>{t('topology.node_kind.group')}</td>
-              <td>{g.stale ? t('provenance.stale_short') : '—'}</td>
-              <td>{select(g.id)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.nodes.map((n) => (
+              <tr key={n.id} data-testid={`row-${n.id}`}>
+                <td>{nodeName(topology, n.id, t)}</td>
+                <td>{n.kind === 'unmanaged' ? t(`topology.kind.${n.role ?? 'unknown'}`) : t(`topology.node_kind.${n.kind}`)}</td>
+                <td>
+                  {[n.isolated ? t('topology.isolated') : null, n.stale ? t('provenance.stale_short') : null]
+                    .filter(Boolean)
+                    .join(', ') || '—'}
+                </td>
+                <td>{select(n.id)}</td>
+              </tr>
+            ))}
+            {shown.groups.map((g) => (
+              <tr key={g.id} data-testid={`row-${g.id}`}>
+                <td>{groupLabel(g, t)}</td>
+                <td>{t('topology.node_kind.group')}</td>
+                <td>{g.stale ? t('provenance.stale_short') : '—'}</td>
+                <td>{select(g.id)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
       <h3>{t('topology.links_table', { count: shown.links.length })}</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>{t('topology.col.ends')}</th>
-            <th>{t('topology.col.class')}</th>
-            <th>{t('topology.col.state')}</th>
-            <th>{t('topology.col.detail')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.links.map((l) => (
-            <tr key={l.id} data-testid={`row-${l.id}`}>
-              <td>
-                {endText(topology, l.ends[0], t)} — {endText(topology, l.ends[1], t)}
-              </td>
-              <td>
-                {t(`topology.link_class.${l.class}`)}
-                {l.mutual_ports_disagree ? ` (${t('topology.legend_link.disagree')})` : ''}
-              </td>
-              <td>{l.stale ? t('provenance.stale_short') : '—'}</td>
-              <td>{select(l.id)}</td>
+      <TableScroll label={t('topology.links_table', { count: shown.links.length })}>
+        <table>
+          <thead>
+            <tr>
+              <th>{t('topology.col.ends')}</th>
+              <th>{t('topology.col.class')}</th>
+              <th>{t('topology.col.state')}</th>
+              <th>{t('topology.col.detail')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.links.map((l) => (
+              <tr key={l.id} data-testid={`row-${l.id}`}>
+                <td>
+                  {endText(topology, l.ends[0], t)} — {endText(topology, l.ends[1], t)}
+                </td>
+                <td>
+                  {t(`topology.link_class.${l.class}`)}
+                  {l.mutual_ports_disagree ? ` (${t('topology.legend_link.disagree')})` : ''}
+                </td>
+                <td>{l.stale ? t('provenance.stale_short') : '—'}</td>
+                <td>{select(l.id)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
     </div>
   )
 }
