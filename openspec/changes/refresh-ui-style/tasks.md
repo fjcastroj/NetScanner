@@ -20,16 +20,18 @@
   Write `StatusMark` (icon + word + colour) with its tests in both languages
 - [x] 1.6 Use `StatusMark` in the service status indicator, keeping its role and label; update the affected `App.test.tsx` expectations only where markup changes
 - [ ] 1.7 Run frontend lint, test and build as uid 1001 and record the exit codes. Check contrast (the test), and keyboard focus on the login page and the shell
+  - Done in commit `7745aee`: lint 0, test 0 (152 tests), build 0. The contrast test checks 82 pairs; the lowest are 4.77:1 for text, 3.14:1 for non-text and 5.74:1 on coloured backgrounds.
+  - **Deferred to the final group (task 5.5):** the keyboard focus check. It is done with Playwright on the lab when the author authorises starting it, together with the screenshots. This task stays open until then.
 
 ## 2. Side navigation and summary bar (design D6, D7)
 
-- [ ] 2.1 Write the tests first:
+- [x] 2.1 Write the tests first:
   - the navigation links are named by their text only, with icons hidden;
   - the current link has `aria-current="page"`;
   - the menu button has `aria-expanded` and `aria-controls`, opens and closes, closes on link choice and on Escape, and Escape returns focus to it;
   - Spanish and English.
-- [ ] 2.2 Implement the side navigation in `App.tsx` and its CSS: icons, current-page bar, and the collapse under 48 rem
-- [ ] 2.3 Write the summary bar tests first, with fake timers and a fetch stub:
+- [x] 2.2 Implement the side navigation in `App.tsx` and its CSS: icons, current-page bar, and the collapse under 48 rem
+- [x] 2.3 Write the summary bar tests first, with fake timers and a fetch stub:
   - lab counts and the latest run status in words;
   - devices and runs refreshed at 60 s, hosts not;
   - all three refreshed on page change;
@@ -38,8 +40,10 @@
   - no run yet;
   - the host count sent as POST with no query, and the URL unchanged;
   - no `aria-live`.
-- [ ] 2.4 Implement `SummaryBar` and add its texts to `es.json` and `en.json`
+- [x] 2.4 Implement `SummaryBar` and add its texts to `es.json` and `en.json`
 - [ ] 2.5 Run frontend lint, test and build as uid 1001 and record the exit codes. Check the keyboard walk-through of the menu (wide and narrow), the focus, and the accessible names of the menu, the bar and the status
+  - Done: lint 0, test 0 (167 tests), build 0. The accessible names of the menu, the bar and the status are checked by `shell.test.tsx` and `App.test.tsx`. In `hosts.test.tsx`, the count of page searches leaves out the bar's `{"limit": 1}` request.
+  - **Deferred to the final group (task 5.5):** the keyboard walk-through of the menu (wide and narrow) and the visible focus, with Playwright on the lab. This task stays open until then.
 
 ## 3. Topology map (design D8, D9)
 
@@ -89,3 +93,9 @@
 - [ ] 5.2 Update the README's browser note with the declared target, and add a `CHANGELOG.md` entry
 - [ ] 5.3 If any group was left unfinished at the deadline (design D10), move its tasks to a follow-up change and reduce the delta spec to what was built
 - [ ] 5.4 Propose, without running it, a reproducible way to take screenshots for the report from the lab only (snmpsim and synthetic data), saving them outside the repository
+- [ ] 5.5 Only with the author's authorisation to start the lab: run the keyboard checks of every group with Playwright on the lab stack (snmpsim and synthetic data):
+  - focus on the login page and the shell (task 1.7);
+  - the menu, the summary bar, the map controls, the legend and the tables;
+  - the screenshots of task 5.4, saved outside the repository.
+
+  Then close task 1.7 and the open keyboard checks of the other groups.

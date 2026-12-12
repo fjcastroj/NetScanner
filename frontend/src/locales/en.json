@@ -11,7 +11,8 @@
     "hosts": "End hosts",
     "monitoring": "Monitoring",
     "topology": "Topology",
-    "traffic": "Traffic"
+    "traffic": "Traffic",
+    "menu": "Menu"
   },
   "language": {
     "label": "Language",
@@ -23,6 +24,13 @@
     "checking": "Checking the service…",
     "available": "Service available",
     "unavailable": "Service unavailable"
+  },
+  "summary": {
+    "label": "Summary",
+    "devices": "Devices",
+    "hosts": "End hosts",
+    "latest_run": "Latest discovery",
+    "no_run": "No run yet"
   },
   "state": {
     "ok": "OK",

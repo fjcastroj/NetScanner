@@ -31,6 +31,36 @@ const DRAWINGS = {
     { kind: 'path', d: 'M9 9l6 6M15 9l-6 6' },
   ],
   nodata: [{ kind: 'circle', cx: 12, cy: 12, r: 9, dashed: true }],
+
+  // Navigation (D6)
+  menu: [{ kind: 'path', d: 'M4 6h16M4 12h16M4 18h16' }],
+  close: [{ kind: 'path', d: 'M6 6l12 12M18 6L6 18' }],
+  settings: [
+    { kind: 'path', d: 'M4 7h10M18 7h2M4 17h4M12 17h8' },
+    { kind: 'circle', cx: 16, cy: 7, r: 2 },
+    { kind: 'circle', cx: 10, cy: 17, r: 2 },
+  ],
+  discovery: [
+    { kind: 'circle', cx: 11, cy: 11, r: 6 },
+    { kind: 'path', d: 'M15.5 15.5L20 20' },
+  ],
+  devices: [
+    { kind: 'rect', x: 3, y: 4, width: 18, height: 7, rx: 2 },
+    { kind: 'rect', x: 3, y: 13, width: 18, height: 7, rx: 2 },
+    { kind: 'path', d: 'M7 7.5h.01M7 16.5h.01' },
+  ],
+  hosts: [
+    { kind: 'rect', x: 3, y: 4, width: 18, height: 12, rx: 2 },
+    { kind: 'path', d: 'M8 20h8M12 16v4' },
+  ],
+  monitoring: [{ kind: 'path', d: 'M3 12h4l2-5 4 10 2-5h6' }],
+  topology: [
+    { kind: 'circle', cx: 12, cy: 5, r: 2.5 },
+    { kind: 'circle', cx: 5, cy: 19, r: 2.5 },
+    { kind: 'circle', cx: 19, cy: 19, r: 2.5 },
+    { kind: 'path', d: 'M12 7.5v4M5 16.5v-5h14v5' },
+  ],
+  traffic: [{ kind: 'path', d: 'M7 20V4M4 7l3-3 3 3M17 4v16M14 17l3 3 3-3' }],
 } as const satisfies Record<string, readonly Shape[]>
 
 export type IconName = keyof typeof DRAWINGS

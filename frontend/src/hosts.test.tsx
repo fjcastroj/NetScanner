@@ -240,8 +240,14 @@ function page(items: HostItem[]) {
   return { total: items.length, limit: 50, offset: 0, items }
 }
 
+// The searches of the end-hosts page. The summary bar's host count
+// (refresh-ui-style D7) uses the same POST with exactly `{"limit": 1}` and no
+// query; it is left out here, and shell.test.tsx checks it.
 function searches(): Record<string, unknown>[] {
-  return calls.filter((c) => c.url === '/api/hosts/search').map((c) => JSON.parse(c.body ?? '{}'))
+  return calls
+    .filter((c) => c.url === '/api/hosts/search')
+    .map((c) => JSON.parse(c.body ?? '{}'))
+    .filter((body) => JSON.stringify(body) !== '{"limit":1}')
 }
 
 async function search(text: string, label: string, button: string) {

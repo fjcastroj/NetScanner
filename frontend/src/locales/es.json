@@ -11,7 +11,8 @@
     "hosts": "Equipos finales",
     "monitoring": "Monitorización",
     "topology": "Topología",
-    "traffic": "Tráfico"
+    "traffic": "Tráfico",
+    "menu": "Menú"
   },
   "language": {
     "label": "Idioma",
@@ -23,6 +24,13 @@
     "checking": "Comprobando el servicio…",
     "available": "Servicio disponible",
     "unavailable": "Servicio no disponible"
+  },
+  "summary": {
+    "label": "Resumen",
+    "devices": "Dispositivos",
+    "hosts": "Equipos finales",
+    "latest_run": "Último descubrimiento",
+    "no_run": "Ninguna ejecución todavía"
   },
   "state": {
     "ok": "Correcto",

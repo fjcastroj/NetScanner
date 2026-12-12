@@ -9,12 +9,13 @@
 // layout shows the login screen whenever there is no valid session, for any
 // URL, so no page and none of its data appear without one; after logging in
 // the page of the current URL is shown. The lab mode banner is gone (D9).
-import { useEffect } from 'react'
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes } from 'react-router'
 
 import { SessionProvider, useSession } from './auth'
 import { LANGUAGES, type Language } from './i18n'
+import { Icon } from './icons'
 import { DevicePage } from './pages/DevicePage'
 import { DevicesPage } from './pages/DevicesPage'
 import { DiscoveryPage } from './pages/DiscoveryPage'
@@ -25,6 +26,7 @@ import { SettingsPage } from './pages/SettingsPage'
 import { TopologyPage } from './pages/TopologyPage'
 import { TrafficPage } from './pages/TrafficPage'
 import { StatusMark } from './StatusMark'
+import { SummaryBar } from './SummaryBar'
 import { useApiStatus } from './useApiStatus'
 
 function LanguageSelector() {
@@ -75,14 +77,59 @@ function UserMenu() {
 }
 
 const PAGES = [
-  ['/settings', 'nav.settings'],
-  ['/discovery', 'nav.discovery'],
-  ['/devices', 'nav.devices'],
-  ['/hosts', 'nav.hosts'],
-  ['/monitoring', 'nav.monitoring'],
-  ['/topology', 'nav.topology'],
-  ['/traffic', 'nav.traffic'],
+  ['/settings', 'settings'],
+  ['/discovery', 'discovery'],
+  ['/devices', 'devices'],
+  ['/hosts', 'hosts'],
+  ['/monitoring', 'monitoring'],
+  ['/topology', 'topology'],
+  ['/traffic', 'traffic'],
 ] as const
+
+// Side navigation (refresh-ui-style D6): one list of links, each with a
+// decorative icon and its visible text as the accessible name. NavLink sets
+// aria-current="page". On narrow screens (CSS) the list collapses behind a
+// disclosure button; the links stay in the normal Tab order, with no menu
+// role and no arrow keys. Choosing a link or pressing Escape closes it.
+function SideNav() {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const listId = useId()
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && open) {
+      setOpen(false)
+      button.current?.focus()
+    }
+  }
+
+  return (
+    <div className="nav-inner" onKeyDown={onKeyDown}>
+      <button
+        ref={button}
+        type="button"
+        className="nav-toggle"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <Icon name={open ? 'close' : 'menu'} />
+        {t('nav.menu')}
+      </button>
+      <ul id={listId} className={open ? 'nav-list open' : 'nav-list'}>
+        {PAGES.map(([path, page]) => (
+          <li key={path}>
+            <NavLink to={path} onClick={() => setOpen(false)}>
+              <Icon name={page} />
+              {t(`nav.${page}`)}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 export function Layout() {
   const { t, i18n } = useTranslation()
@@ -107,20 +154,17 @@ export function Layout() {
         </div>
       </header>
       <nav className="nav" aria-label={t('nav.label')}>
-        {session.state === 'authenticated' && (
-          <ul>
-            {PAGES.map(([path, label]) => (
-              <li key={path}>
-                <NavLink to={path}>{t(label)}</NavLink>
-              </li>
-            ))}
-          </ul>
-        )}
+        {session.state === 'authenticated' && <SideNav />}
       </nav>
       <main className="main">
         {session.state === 'checking' && <p>{t('common.loading')}</p>}
         {session.state === 'anonymous' && <LoginPage />}
-        {session.state === 'authenticated' && <Outlet />}
+        {session.state === 'authenticated' && (
+          <>
+            <SummaryBar />
+            <Outlet />
+          </>
+        )}
       </main>
     </div>
   )
