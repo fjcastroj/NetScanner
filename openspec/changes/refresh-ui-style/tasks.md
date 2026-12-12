@@ -73,13 +73,18 @@
 
 ## 4. Cards, lists and tables on every page
 
-- [ ] 4.1 Restyle the shared classes (`.card`, tables, `.badge-*`, `.provenance`, `.notice`, forms, buttons, `.switch`) on tokens, without changing markup that tests rely on (`data-testid`, `data-field`, `details`, roles)
-- [ ] 4.2 Use `StatusMark` for the run statuses (discovery) and monitoring statuses, keeping their current words; update tests only where markup changes
-- [ ] 4.3 Check each page in Spanish and English (settings, discovery, devices, device detail, end hosts, monitoring, traffic):
+- [x] 4.1 Restyle the shared classes (`.card`, tables, `.badge-*`, `.provenance`, `.notice`, forms, buttons, `.switch`) on tokens, without changing markup that tests rely on (`data-testid`, `data-field`, `details`, roles)
+  - Done with no markup change. Buttons are secondary by default and a form's submit button is the primary action. Table headers sit on `surface-2`. An invalid field gets a thicker border as a second cue. Stale neighbour rows use muted text instead of opacity, so their contrast stays checked. The contrast test now covers `warn-text` on every surface (88 pairs).
+- [x] 4.2 Use `StatusMark` for the run statuses (discovery) and monitoring statuses, keeping their current words; update tests only where markup changes
+  - Done: `statusStates.ts` maps run statuses (shared with the summary bar) and monitoring statuses (current ok, not current warning, no sample no data). New tests in `pages.test.tsx` and `monitoring.test.tsx` check the word, the mark and the hidden icon; the existing text checks were unchanged.
+- [x] 4.3 Check each page in Spanish and English (settings, discovery, devices, device detail, end hosts, monitoring, traffic):
   - observed, inferred, estimated, source, provisional and stale marks keep their text;
   - the provenance disclosure opens with the keyboard;
   - no URL carries end-host data.
+  - Done by the existing page tests in both languages, which still pass unchanged: the marks keep their words, the provenance disclosure is a native `details` element, and the end-host tests check that no query or detail reaches the URL, history state or storage.
 - [ ] 4.4 Run frontend lint, test and build as uid 1001 and record the exit codes. Check keyboard and focus on every page
+  - Done: lint 0, test 0 (206 tests), build 0.
+  - **Deferred to the final group (task 5.5):** the keyboard walk-through and visible focus on every page, with Playwright on the lab. This task stays open until then.
 
 ## 5. Full checks, docs and closing
 

@@ -13,6 +13,8 @@ import { useTranslation } from 'react-i18next'
 
 import { ACTIVE_STATUSES, api, ApiError, type Page, type Problem, type Run } from '../api'
 import { formatTime } from '../Provenance'
+import { StatusMark } from '../StatusMark'
+import { RUN_STATE } from '../statusStates'
 
 export const POLL_INTERVAL_MS = 2_000
 
@@ -132,7 +134,7 @@ export function DiscoveryPage() {
         <div className="card">
           <h3>{t('discovery.run', { id: current.id })}</h3>
           <p>
-            <span className={`run-status run-${current.status}`}>{t(`runs.${current.status}`)}</span>
+            <StatusMark state={RUN_STATE[current.status] ?? 'nodata'}>{t(`runs.${current.status}`)}</StatusMark>
             {current.error_category && <> ({t(`run_errors.${current.error_category}`, { defaultValue: current.error_category })})</>}
           </p>
           <Counts run={current} />
@@ -161,7 +163,7 @@ export function DiscoveryPage() {
                   <td>{formatTime(run.requested_at, language)}</td>
                   <td>{formatTime(run.finished_at, language)}</td>
                   <td>
-                    {t(`runs.${run.status}`)}
+                    <StatusMark state={RUN_STATE[run.status] ?? 'nodata'}>{t(`runs.${run.status}`)}</StatusMark>
                     {run.error_category && ` (${t(`run_errors.${run.error_category}`, { defaultValue: run.error_category })})`}
                   </td>
                 </tr>

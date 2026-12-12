@@ -366,46 +366,57 @@ body {
 .no-account code {
   display: block;
   overflow-x: auto;
-  padding: 0.5rem;
+  padding: var(--space-2);
   background: var(--warn-bg);
   color: var(--warn-text);
-  border-radius: 4px;
-  font-size: 0.8rem;
+  border-radius: var(--radius-s);
+  font-size: var(--text-xs);
 }
 
 .main h2 {
   margin-top: 0;
 }
 
+/* ==========================================================================
+   Cards, forms, buttons and tables (refresh-ui-style group 4). Shared by every
+   page; only tokens, so theme.test.ts covers every colour drawn here.
+   ========================================================================== */
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-4);
   align-items: start;
 }
 
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 1rem 1.25rem;
-  margin-bottom: 1rem;
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-1);
+  padding: var(--space-4) var(--space-5);
+  margin-bottom: var(--space-4);
   overflow-x: auto;
 }
 
 .card h3 {
   margin-top: 0;
+  margin-bottom: var(--space-3);
+  font-size: var(--text-l);
 }
 
 .field {
   display: grid;
-  gap: 0.25rem;
-  margin-bottom: 0.75rem;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.field label {
+  font-weight: 600;
 }
 
 .field-inline {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
   align-items: center;
 }
 
@@ -423,24 +434,47 @@ button {
 input:not([type='checkbox']),
 select,
 textarea {
-  padding: 0.35rem 0.5rem;
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--text);
 }
 
+/* An invalid field keeps its message in words; the thicker border is a second
+   cue that does not rest on colour alone. */
 [aria-invalid='true'] {
   border-color: var(--error);
+  border-width: 2px;
 }
 
+/* Buttons: secondary by default (surface with a control border); the submit
+   button of a form is the primary action (accent). */
 button {
-  padding: 0.45rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--text);
-  color: var(--surface);
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
   cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button[type='submit'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+button[type='submit']:hover:not(:disabled) {
+  box-shadow: var(--shadow-2);
+  text-decoration: underline;
 }
 
 button:disabled {
@@ -448,11 +482,17 @@ button:disabled {
   cursor: not-allowed;
 }
 
+@media (forced-colors: active) {
+  button {
+    border-color: ButtonText;
+  }
+}
+
 .field-error {
   margin: 0;
-  padding-left: 1rem;
+  padding-left: var(--space-4);
   color: var(--error);
-  font-size: 0.85rem;
+  font-size: var(--text-s);
 }
 
 .warning {
@@ -462,21 +502,33 @@ button:disabled {
 table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 0.9rem;
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
 }
 
 th,
 td {
-  text-align: left;
+  text-align: start;
   vertical-align: top;
-  padding: 0.35rem 0.5rem;
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
+}
+
+thead th {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+tbody tr:hover {
+  background: var(--surface-2);
 }
 
 .counts dl {
   display: grid;
   grid-template-columns: max-content auto;
-  gap: 0.25rem 1rem;
+  gap: var(--space-1) var(--space-4);
 }
 
 .counts dd {
@@ -487,17 +539,24 @@ td {
 .provenance {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: var(--space-1) var(--space-2);
   align-items: baseline;
-  margin-left: 0.35rem;
-  font-size: 0.75rem;
+  margin-left: var(--space-2);
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 
+/* Marks: the word is always there; colour and line style (dashed for
+   estimated, dotted for provisional) only reinforce it. */
 .badge {
-  padding: 0 0.35rem;
-  border-radius: 4px;
+  display: inline-block;
+  padding: 0 var(--space-2);
   border: 1px solid currentColor;
+  border-radius: var(--radius-s);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 .badge-observed {
@@ -514,13 +573,15 @@ td {
 
 .provenance-details summary {
   cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
 }
 
 .provenance-details dl {
   display: grid;
   grid-template-columns: max-content auto;
-  gap: 0.15rem 0.5rem;
-  margin: 0.25rem 0;
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-1) 0;
 }
 
 .provenance-details dd {
@@ -529,34 +590,33 @@ td {
 
 .fragments {
   margin: 0;
-  padding-left: 1rem;
+  padding-left: var(--space-4);
 }
 
 .muted {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 
 .notice {
-  padding: 0.5rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 4px solid var(--warn-text);
+  border-radius: var(--radius-s);
   background: var(--warn-bg);
   color: var(--warn-text);
-  border-radius: 6px;
+}
+
+@media (forced-colors: active) {
+  .notice {
+    border: 1px solid CanvasText;
+    border-inline-start-width: 4px;
+  }
 }
 
 .badge-flag {
   color: var(--warn-text);
   background: var(--warn-bg);
   border-color: transparent;
-}
-
-.badge-status-current {
-  color: var(--ok);
-}
-
-.badge-status-not_current,
-.badge-status-no_sample {
-  color: var(--error);
 }
 
 .rate {
@@ -567,12 +627,12 @@ td {
 
 .monitoring .provenance {
   display: flex;
-  margin: 0.2rem 0 0;
+  margin: var(--space-1) 0 0;
 }
 
 .switch {
   display: inline-flex;
-  gap: 0.4rem;
+  gap: var(--space-2);
   align-items: center;
   cursor: pointer;
   white-space: nowrap;
@@ -642,18 +702,19 @@ td {
 }
 
 .switch-text {
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 
 .pager {
   display: flex;
-  gap: 0.75rem;
+  gap: var(--space-3);
   align-items: center;
+  margin-top: var(--space-3);
 }
 
 .main {
-  padding: 1.5rem;
+  padding: var(--space-5);
 }
 
 /* Narrow screens (D6): one column, and the navigation collapses behind the
@@ -692,23 +753,25 @@ table.neighbors td {
   vertical-align: top;
 }
 
+/* A stale row is marked in words; muted text keeps its contrast checked,
+   where opacity did not. */
 table.neighbors tr.stale td {
-  opacity: 0.75;
+  color: var(--muted);
 }
 
 .subtype,
 .hint {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--text-s);
 }
 
 .hint {
-  margin: 0.25rem 0;
+  margin: var(--space-1) 0;
 }
 
 .candidacy {
-  margin: 0.25rem 0 0;
-  padding-left: 1rem;
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
 }
 
 /* Topology page (add-topology-view D8) */
@@ -882,14 +945,14 @@ table.neighbors tr.stale td {
 .traffic-range {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: var(--space-3);
   align-items: end;
 }
 
 .traffic-range label {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: var(--space-1);
 }
 
 .traffic-chart {
@@ -908,8 +971,8 @@ table.neighbors tr.stale td {
   display: inline-block;
   width: 6rem;
   height: 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
   vertical-align: middle;
   overflow: hidden;
 }
@@ -920,19 +983,14 @@ table.neighbors tr.stale td {
   background: var(--inferred);
 }
 
-.notice {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-}
-
 td.indent {
-  padding-left: 1.5rem;
+  padding-left: var(--space-5);
 }
 
 /* End hosts (add-host-location D11): the location kind is a mark of its own,
    apart from the origin mark. */
 .badge-kind {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -949,7 +1007,7 @@ td.indent {
 }
 
 ul.plain {
-  margin: 0.15rem 0;
+  margin: var(--space-1) 0;
   padding: 0;
   list-style: none;
 }
@@ -957,15 +1015,15 @@ ul.plain {
 .host-search {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
   align-items: end;
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--space-3);
 }
 
 .host-search label {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: var(--space-1);
 }
 
 .host-search input {
@@ -973,10 +1031,12 @@ ul.plain {
 }
 
 button.link {
+  min-height: auto;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--observed);
+  color: var(--accent);
+  font-weight: inherit;
   text-decoration: underline;
   cursor: pointer;
 }

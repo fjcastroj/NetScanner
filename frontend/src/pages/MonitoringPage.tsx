@@ -19,6 +19,8 @@ import { Link } from 'react-router'
 
 import { api, type Monitoring, type MonitoredInterface, type OctetRate } from '../api'
 import { formatTime, relativeAge } from '../Provenance'
+import { StatusMark } from '../StatusMark'
+import { MONITORING_STATE } from '../statusStates'
 
 export const REFRESH_MS = 30_000
 
@@ -118,7 +120,7 @@ function Row({ item }: { item: MonitoredInterface }) {
       </td>
       <td>{item.speed_bps ? formatBitRate(item.speed_bps, language) : '—'}</td>
       <td data-testid="status">
-        <span className={`badge badge-status-${item.status}`}>{t(`monitoring.status.${item.status}`)}</span>
+        <StatusMark state={MONITORING_STATE[item.status] ?? 'nodata'}>{t(`monitoring.status.${item.status}`)}</StatusMark>
       </td>
       <td data-testid="latest-sample">
         {item.latest_sample_at === null ? (

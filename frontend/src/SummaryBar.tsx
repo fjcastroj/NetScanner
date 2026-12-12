@@ -21,21 +21,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 
-import { api, type Page, type Run, type RunStatus } from './api'
+import { api, type Page, type Run } from './api'
 import { formatTime } from './Provenance'
-import { StatusMark, type StatusState } from './StatusMark'
+import { StatusMark } from './StatusMark'
+import { RUN_STATE } from './statusStates'
 
 export const SUMMARY_REFRESH_MS = 60_000
 
 type Loaded<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error' }
-
-const RUN_STATE: Record<RunStatus, StatusState> = {
-  completed: 'ok',
-  failed: 'error',
-  interrupted: 'warning',
-  pending: 'nodata',
-  running: 'nodata',
-}
 
 const hidden = () => document.visibilityState === 'hidden'
 

@@ -265,6 +265,10 @@ describe('monitoring page', () => {
 
     const stale = screen.getByTestId(`monitored-${SW1_UPLINK}`)
     expect(within(stale).getByTestId('status').textContent).toBe(es.monitoring.status.not_current)
+    // refresh-ui-style D4: the word, with a warning mark whose icon is hidden.
+    const staleMark = within(stale).getByTestId('status').querySelector('.status-mark')!
+    expect(staleMark.classList.contains('status-mark-warning')).toBe(true)
+    expect(staleMark.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     expect(within(stale).getByTestId('latest-sample').textContent).toContain(
       new Date('2026-11-29T09:40:00+00:00').toLocaleString('es'),
     )
@@ -274,6 +278,7 @@ describe('monitoring page', () => {
 
     const empty = screen.getByTestId(`monitored-${SW1_UPLINK + 1}`)
     expect(within(empty).getByTestId('status').textContent).toBe(es.monitoring.status.no_sample)
+    expect(within(empty).getByTestId('status').querySelector('.status-mark-nodata')).not.toBeNull()
     expect(within(empty).getByTestId('latest-sample').textContent).toBe(es.monitoring.never)
     expect(within(empty).getByTestId('no-rate').textContent).toBe(es.monitoring.no_rate.no_sample)
   })

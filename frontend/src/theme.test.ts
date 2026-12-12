@@ -34,6 +34,7 @@ const TEXT = [
   'inferred',
   'netflow',
   'provisional',
+  'warn-text', // also drawn on surfaces (the "probable" location mark)
 ] as const
 // Control borders, focus and current-page indicators: 3:1 (WCAG 1.4.11).
 const NON_TEXT = ['border-strong', 'focus'] as const
