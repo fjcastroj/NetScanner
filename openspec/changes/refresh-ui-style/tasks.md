@@ -1,0 +1,91 @@
+## 1. Visual base (design D1, D2, D3, D4)
+
+- [ ] 1.1 Write the tests first:
+  - `frontend/src/theme.test.ts`: the contrast contract of design D3, failing with the pair's name;
+  - a build-target test that reads `vite.config.ts` and expects `chrome111`, `edge111`, `firefox114` and `safari16.4`.
+- [ ] 1.2 Set `build.target` in `frontend/vite.config.ts`, and add `<meta name="color-scheme" content="light dark">` to `frontend/index.html`
+- [ ] 1.3 Reorganise `frontend/src/index.css` into sections and add the tokens of design D1:
+  - raw light and dark values, semantic tokens, and one dark media block;
+  - `color-scheme` on `:root`;
+  - `--ok` and `--bad` (now `--error`) with dark values;
+  - NetFlow and provisional marks on tokens;
+  - provisional darkened until it passes on surface-2;
+  - no fixed colours left outside the token section.
+- [ ] 1.4 Add the common `:focus-visible` ring, its `forced-colors` adaptation, and the `prefers-reduced-motion: reduce` rule that removes transitions
+- [ ] 1.5 Write `frontend/src/icons.tsx` with the licence header:
+  - path data drawn for the project;
+  - React icons with `aria-hidden` and `focusable="false"`;
+  - the data-URI function.
+
+  Write `StatusMark` (icon + word + colour) with its tests in both languages
+- [ ] 1.6 Use `StatusMark` in the service status indicator, keeping its role and label; update the affected `App.test.tsx` expectations only where markup changes
+- [ ] 1.7 Run frontend lint, test and build as uid 1001 and record the exit codes. Check contrast (the test), and keyboard focus on the login page and the shell
+
+## 2. Side navigation and summary bar (design D6, D7)
+
+- [ ] 2.1 Write the tests first:
+  - the navigation links are named by their text only, with icons hidden;
+  - the current link has `aria-current="page"`;
+  - the menu button has `aria-expanded` and `aria-controls`, opens and closes, closes on link choice and on Escape, and Escape returns focus to it;
+  - Spanish and English.
+- [ ] 2.2 Implement the side navigation in `App.tsx` and its CSS: icons, current-page bar, and the collapse under 48 rem
+- [ ] 2.3 Write the summary bar tests first, with fake timers and a fetch stub:
+  - lab counts and the latest run status in words;
+  - devices and runs refreshed at 60 s, hosts not;
+  - all three refreshed on page change;
+  - nothing while hidden, one refresh of devices and runs on `visibilitychange` to visible;
+  - "no data" on a failed count, with the others still shown;
+  - no run yet;
+  - the host count sent as POST with no query, and the URL unchanged;
+  - no `aria-live`.
+- [ ] 2.4 Implement `SummaryBar` and add its texts to `es.json` and `en.json`
+- [ ] 2.5 Run frontend lint, test and build as uid 1001 and record the exit codes. Check the keyboard walk-through of the menu (wide and narrow), the focus, and the accessible names of the menu, the bar and the status
+
+## 3. Topology map (design D8, D9)
+
+- [ ] 3.1 Update `topology.test.tsx` where class strings are compared, so each test checks the classes that carry its claim (design D9). Add tests first for:
+  - the inferred-identity end classes;
+  - the group container and the members' `parent`;
+  - vendor text with its mark on managed nodes only;
+  - no vendor when the device list fails or the value is absent;
+  - device list pagination until `total`;
+  - layout options (`breadthfirst`, sorted managed roots, `animate: false`, `fit: false`, fixed bounding box) and the same element order on two loads;
+  - the rearrange button reachable by keyboard, running the layout and fitting;
+  - the legend's three link classes, the end mark and its line styles in words, in both languages.
+- [ ] 3.2 Extend `topology/elements.ts`: sorted elements, the container node, `parent`, the end classes and vendor labels. Keep it pure
+- [ ] 3.3 Rework `TopologyPage.tsx`:
+  - load the device list;
+  - a style built from tokens, rebuilt on a colour-scheme change;
+  - cards with icons;
+  - taxi links and end marks;
+  - the `breadthfirst` layout;
+  - the rearrange button;
+  - the new legend;
+  - new texts in `es.json` and `en.json`.
+- [ ] 3.4 Update the topology map line in `openspec/config.yaml` from `cose` to `breadthfirst`, with the reason of design D8
+- [ ] 3.5 Run frontend lint, test and build as uid 1001 and record the exit codes. Check keyboard access to the controls, legend and table, the focus, and the accessible names of the legend and the map label
+
+## 4. Cards, lists and tables on every page
+
+- [ ] 4.1 Restyle the shared classes (`.card`, tables, `.badge-*`, `.provenance`, `.notice`, forms, buttons, `.switch`) on tokens, without changing markup that tests rely on (`data-testid`, `data-field`, `details`, roles)
+- [ ] 4.2 Use `StatusMark` for the run statuses (discovery) and monitoring statuses, keeping their current words; update tests only where markup changes
+- [ ] 4.3 Check each page in Spanish and English (settings, discovery, devices, device detail, end hosts, monitoring, traffic):
+  - observed, inferred, estimated, source, provisional and stale marks keep their text;
+  - the provenance disclosure opens with the keyboard;
+  - no URL carries end-host data.
+- [ ] 4.4 Run frontend lint, test and build as uid 1001 and record the exit codes. Check keyboard and focus on every page
+
+## 5. Full checks, docs and closing
+
+- [ ] 5.1 Run every CI step as uid 1001 and record each suite's number of tests:
+  - ruff check and format;
+  - backend tests;
+  - scripts tests;
+  - frontend lint, test and build;
+  - headers;
+  - confidentiality `--all`;
+  - gitleaks;
+  - `openspec validate --all --strict`.
+- [ ] 5.2 Update the README's browser note with the declared target, and add a `CHANGELOG.md` entry
+- [ ] 5.3 If any group was left unfinished at the deadline (design D10), move its tasks to a follow-up change and reduce the delta spec to what was built
+- [ ] 5.4 Propose, without running it, a reproducible way to take screenshots for the report from the lab only (snmpsim and synthetic data), saving them outside the repository
