@@ -383,7 +383,9 @@ body {
    ========================================================================== */
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  /* min(): one column never wider than the card area (WCAG 1.4.10 reflow at
+     320 px). */
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
   gap: var(--space-4);
   align-items: start;
 }
@@ -975,7 +977,7 @@ table.neighbors tr.stale td {
 
 .traffic-tops {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
   gap: 1rem;
 }
 

@@ -141,6 +141,14 @@ describe('motion and focus', () => {
   })
 })
 
+describe('reflow', () => {
+  it('bounds every repeated grid column by its container, so 320 px needs no horizontal scroll', () => {
+    const repeated = css.match(/repeat\(auto-(?:fit|fill),[^;]*\)/g) ?? []
+    expect(repeated.length).toBeGreaterThan(0)
+    expect(repeated.filter((r) => !/minmax\(min\([^,]+, 100%\), 1fr\)/.test(r))).toEqual([])
+  })
+})
+
 describe('declared browser support', () => {
   it('sets the build target explicitly', () => {
     expect(viteConfig).toMatch(/target:\s*\['chrome111', 'edge111', 'firefox114', 'safari16\.4'\]/)
