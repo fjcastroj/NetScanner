@@ -23,8 +23,9 @@ Every commit runs the hooks of `.pre-commit-config.yaml`:
 Every hook must run and pass. Never bypass them: no `--no-verify` and no
 `SKIP=`.
 
-There is one exception. `ruff check` may show `Skipped` only when all three
-conditions hold:
+There is one exception, for the two Ruff hooks. `ruff check` or
+`ruff format` may show `Skipped` only when all three conditions hold for
+that hook:
 
 1. its reason is exactly `(no files to check)`;
 2. `git diff --cached --name-only -- '*.py'` is empty, checked right before
