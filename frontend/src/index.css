@@ -999,10 +999,25 @@ td .badge {
   margin: 0.5rem 0 1rem;
 }
 
+/* Top tables: at least 24rem a column, so a table of the lab's keys
+   (198.51.100.20) and its wrapped marks fits its card; two columns at
+   1440 px, one below about 1100 px. A key stays on one line, and breaks
+   only on the narrowest screens. */
 .traffic-tops {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
   gap: 1rem;
+}
+
+.traffic-tops td:first-child {
+  white-space: nowrap;
+}
+
+@media (max-width: 24rem) {
+  .traffic-tops td:first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .bar {

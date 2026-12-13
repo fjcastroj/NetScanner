@@ -157,6 +157,14 @@ describe('reflow', () => {
     expect(css).not.toMatch(/\.(header-tools|user-menu|language|status) \{[^}]*white-space: nowrap/)
   })
 
+  it('gives a top table at least 24rem and keeps its key on one line except on the narrowest screens', () => {
+    expect(css).toMatch(/\.traffic-tops \{[^}]*minmax\(min\(24rem, 100%\), 1fr\)/)
+    expect(css).toMatch(/\n\.traffic-tops td:first-child \{\s*white-space: nowrap;\s*\}/)
+    expect(css).toMatch(
+      /@media \(max-width: 24rem\) \{\s*\.traffic-tops td:first-child \{\s*white-space: normal;\s*overflow-wrap: anywhere;/,
+    )
+  })
+
   it('lets a mark in a table cell wrap between words instead of widening the table', () => {
     expect(css).toMatch(/\.badge \{[^}]*white-space: nowrap;/)
     expect(css).toMatch(/\ntd \.badge \{[^}]*white-space: normal;/)
