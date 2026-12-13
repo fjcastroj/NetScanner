@@ -44,6 +44,7 @@ command): python /app/ui_walkthrough.py --password-stdin --out /shots
 from __future__ import annotations
 
 import argparse
+import contextlib
 import http.client
 import ipaddress
 import itertools
@@ -55,6 +56,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -476,6 +478,8 @@ class Walk:
         self.password = password
         self.report = report
         self.blocked: list[str] = []
+        self.contexts: list[Any] = []
+        self.device_detail_path: str | None = None
 
     # Contexts and pages
 
@@ -487,7 +491,15 @@ class Walk:
             **context_options(language, scheme, viewport, reduced_motion), **extra
         )
         context.route("**/*", self._guard)
+        self.contexts.append(context)
         return context
+
+    def close_contexts(self) -> None:
+        """Close every context a step opened, also when it stopped half-way."""
+        while self.contexts:
+            # Already closed, or the browser is gone: nothing left to close.
+            with contextlib.suppress(Exception):
+                self.contexts.pop().close()
 
     def _guard(self, route: Any) -> None:
         request = route.request
@@ -763,88 +775,85 @@ def task_navigation(walk: Walk) -> None:
     context.close()
 
 
-def task_topology(walk: Walk) -> None:
-    """3.5: map controls, legend, tables and panel; map screenshots."""
+def topology_mode(walk: Walk, language: str, scheme: str) -> None:
+    """3.5: map controls, legend, tables and panel; map screenshots (one mode)."""
     report = walk.report
-    for language, scheme in (("es", "light"), ("es", "dark"), ("en", "light")):
-        context = walk.context(language, scheme)
-        page = context.new_page()
-        walk.login(page, language)
-        walk.go(page, "/topology")
-        page.get_by_test_id("topology-tables").wait_for()
-        walk.map_ready(page)
+    context = walk.context(language, scheme)
+    page = context.new_page()
+    walk.login(page, language)
+    walk.go(page, "/topology")
+    page.get_by_test_id("topology-tables").wait_for()
+    walk.map_ready(page)
+    if language == "es" and scheme == "light":
+        # The map with its legend, before any keyboard walk moves the page.
+        walk.shoot(page, "11", "topology-collapsed", "light", "es", clip=walk.clip_of(page, MAP))
+        walk.shoot(page, "13", "legend", "light", "es", element=page.get_by_test_id("legend"))
+        controls = page.get_by_role("group", name=walk.t(language, "topology.controls"))
+        names = [
+            walk.t(language, f"topology.{k}")
+            for k in (
+                "hide_stale",
+                "expand_all",
+                "collapse_all",
+                "zoom_in",
+                "zoom_out",
+                "fit",
+                "rearrange",
+            )
+        ]
+        stops = walk.check_walk("3.5", "topology", page)
+        whats = [s["what"] for s in stops]
+        found = [next((i for i, w in enumerate(whats) if n in w), -1) for n in names]
+        report.check(
+            "3.5",
+            "map controls in the Tab order, in order",
+            -1 not in found and found == sorted(found),
+            str(found),
+        )
+        regions = [s["what"] for s in stops if s["tag"] == "div"]
+        report.check(
+            "3.5",
+            "both tables reachable as named regions",
+            len(regions) >= 2,
+            "; ".join(regions),
+        )
+        legend = page.get_by_test_id("legend").inner_text()
+        words = [
+            walk.t(language, f"topology.legend_link.{k}")
+            for k in ("confirmed", "one_sided", "disagree")
+        ]
+        report.check(
+            "3.5",
+            "legend says the three link classes and the end mark in words",
+            all(w in legend for w in words)
+            and walk.t(language, "topology.legend_inferred_end") in legend,
+        )
+        controls.get_by_role("button", name=walk.t(language, "topology.expand_all")).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(500)
+    else:
+        page.get_by_role("button", name=walk.t(language, "topology.expand_all")).click()
+        page.wait_for_timeout(500)
+    link_row = page.locator("[data-testid^='row-link']").first
+    if link_row.count():
+        link_row.get_by_role("button", name=walk.t(language, "topology.select")).focus()
+        page.keyboard.press("Enter")
+        panel = page.locator(".topology-panel")
         if language == "es" and scheme == "light":
-            # The map with its legend, before any keyboard walk moves the page.
-            walk.shoot(
-                page, "11", "topology-collapsed", "light", "es", clip=walk.clip_of(page, MAP)
-            )
-            walk.shoot(page, "13", "legend", "light", "es", element=page.get_by_test_id("legend"))
-            controls = page.get_by_role("group", name=walk.t(language, "topology.controls"))
-            names = [
-                walk.t(language, f"topology.{k}")
-                for k in (
-                    "hide_stale",
-                    "expand_all",
-                    "collapse_all",
-                    "zoom_in",
-                    "zoom_out",
-                    "fit",
-                    "rearrange",
-                )
-            ]
-            stops = walk.check_walk("3.5", "topology", page)
-            whats = [s["what"] for s in stops]
-            found = [next((i for i, w in enumerate(whats) if n in w), -1) for n in names]
             report.check(
                 "3.5",
-                "map controls in the Tab order, in order",
-                -1 not in found and found == sorted(found),
-                str(found),
+                "Enter on a table row opens its panel",
+                panel.count() == 1 and panel.inner_text().strip() != "",
             )
-            regions = [s["what"] for s in stops if s["tag"] == "div"]
-            report.check(
-                "3.5",
-                "both tables reachable as named regions",
-                len(regions) >= 2,
-                "; ".join(regions),
-            )
-            legend = page.get_by_test_id("legend").inner_text()
-            words = [
-                walk.t(language, f"topology.legend_link.{k}")
-                for k in ("confirmed", "one_sided", "disagree")
-            ]
-            report.check(
-                "3.5",
-                "legend says the three link classes and the end mark in words",
-                all(w in legend for w in words)
-                and walk.t(language, "topology.legend_inferred_end") in legend,
-            )
-            controls.get_by_role("button", name=walk.t(language, "topology.expand_all")).focus()
-            page.keyboard.press("Enter")
-            page.wait_for_timeout(500)
-        else:
-            page.get_by_role("button", name=walk.t(language, "topology.expand_all")).click()
-            page.wait_for_timeout(500)
-        link_row = page.locator("[data-testid^='row-link']").first
-        if link_row.count():
-            link_row.get_by_role("button", name=walk.t(language, "topology.select")).focus()
-            page.keyboard.press("Enter")
-            panel = page.locator(".topology-panel")
-            if language == "es" and scheme == "light":
-                report.check(
-                    "3.5",
-                    "Enter on a table row opens its panel",
-                    panel.count() == 1 and panel.inner_text().strip() != "",
-                )
-        walk.map_ready(page)
-        index = "14" if scheme == "dark" else "12"
-        walk.shoot(page, index, "topology-expanded", scheme, language, clip=walk.clip_of(page, MAP))
-        walk.logout(page, language)
-        context.close()
+    walk.map_ready(page)
+    index = "14" if scheme == "dark" else "12"
+    walk.shoot(page, index, "topology-expanded", scheme, language, clip=walk.clip_of(page, MAP))
+    walk.logout(page, language)
+    context.close()
 
 
-def task_pages(walk: Walk) -> None:
-    """4.4: every page with the keyboard; screenshots of every page."""
+def pages_keyboard(walk: Walk) -> None:
+    """4.4: every page with the keyboard, at 1440 px."""
     report = walk.report
     context = walk.context("es")
     page = context.new_page()
@@ -852,9 +861,10 @@ def task_pages(walk: Walk) -> None:
     for name in ("settings", "discovery", "devices", "hosts", "monitoring", "traffic"):
         walk.go(page, f"/{name}")
         walk.check_walk("4.4", name, page)
-    detail = walk.device_detail(page, "lab-sw-01")
-    if detail:
-        walk.go(page, detail)
+    device_path = walk.device_detail(page, "lab-sw-01")
+    walk.device_detail_path = device_path
+    if device_path:
+        walk.go(page, device_path)
         walk.check_walk("4.4", "device detail (lab-sw-01)", page)
         summary = page.locator("details summary").first
         if summary.count():
@@ -881,6 +891,10 @@ def task_pages(walk: Walk) -> None:
         )
     context.close()
 
+
+def pages_narrow(walk: Walk) -> None:
+    """4.4: no sideways scroll, wide tables and marks, at 390 px."""
+    report = walk.report
     context = walk.context("es", viewport=NARROW)
     page = context.new_page()
     walk.login(page, "es")
@@ -891,62 +905,71 @@ def task_pages(walk: Walk) -> None:
         if name == "traffic":
             check_cells(walk, page, "390 px")
         for region in page.locator(".table-scroll").all():
-            verdict, detail = walk.arrow_scroll(page, region)
+            verdict, measured = walk.arrow_scroll(page, region)
             if verdict is None:
                 continue
             label = region.get_attribute("aria-label")
             report.check(
-                "4.4", f"wide table scrolls with the arrow keys ({name}: {label})", verdict, detail
+                "4.4",
+                f"wide table scrolls with the arrow keys ({name}: {label})",
+                verdict,
+                measured,
             )
     walk.logout(page, "es")
     context.close()
 
-    for language, scheme in (("es", "light"), ("es", "dark"), ("en", "light")):
-        key_only = scheme == "dark" or language == "en"
-        context = walk.context(language, scheme)
-        page = context.new_page()
-        walk.login(page, language)
-        if not key_only:
-            walk.go(page, "/settings")
-            walk.shoot(page, "02", "settings", scheme, language, full_page=True)
-        walk.go(page, "/discovery")
-        walk.shoot(page, "03", "discovery", scheme, language)
-        walk.go(page, "/devices")
-        walk.shoot(page, "04", "devices", scheme, language)
-        if not key_only and detail:
-            walk.go(page, detail)
-            walk.shoot(page, "05", "device-lab-sw-01", scheme, language, full_page=True)
-            neighbours = page.get_by_test_id("neighbors")
-            if neighbours.count():
-                walk.shoot(page, "06", "neighbours", scheme, language, element=neighbours)
-        if not key_only:
-            walk.go(page, "/hosts")
-            walk.shoot(page, "07", "hosts", scheme, language)
-            host = page.locator("table.hosts button.link").first
-            if host.count():
-                host.click()
-                page.locator(".host-detail").wait_for()
-                page.wait_for_load_state("networkidle")
-                walk.shoot(page, "08", "host-detail", scheme, language, full_page=True)
-            else:
-                walk.report.shot(
-                    shot_name("08", "host-detail", scheme, language), False, "no end host is listed"
-                )
-            walk.go(page, "/monitoring")
-            walk.shoot(page, "09", "monitoring", scheme, language)
-        walk.go(page, "/traffic")
-        show_chart(walk, page, language)
-        page.evaluate(JS_SETTLE)
-        for index, name, selectors in TRAFFIC_SECTIONS:
-            clip = walk.clip_of(page, selectors)
-            if clip is None:
-                walk.report.shot(
-                    shot_name(index, name, scheme, language), False, "skipped: section not shown"
-                )
-            else:
-                walk.shoot(page, index, name, scheme, language, clip=clip)
-        walk.logout(page, language)
-        context.close()
+
+def pages_shots(walk: Walk, language: str, scheme: str) -> None:
+    """Screenshots of every page in one mode."""
+    key_only = scheme == "dark" or language == "en"
+    context = walk.context(language, scheme)
+    page = context.new_page()
+    walk.login(page, language)
+    # From the keyboard step; looked up again if that step stopped before it.
+    device_path = walk.device_detail_path
+    if device_path is None and not key_only:
+        device_path = walk.device_detail(page, "lab-sw-01")
+    if not key_only:
+        walk.go(page, "/settings")
+        walk.shoot(page, "02", "settings", scheme, language, full_page=True)
+    walk.go(page, "/discovery")
+    walk.shoot(page, "03", "discovery", scheme, language)
+    walk.go(page, "/devices")
+    walk.shoot(page, "04", "devices", scheme, language)
+    if not key_only and device_path:
+        walk.go(page, device_path)
+        walk.shoot(page, "05", "device-lab-sw-01", scheme, language, full_page=True)
+        neighbours = page.get_by_test_id("neighbors")
+        if neighbours.count():
+            walk.shoot(page, "06", "neighbours", scheme, language, element=neighbours)
+    if not key_only:
+        walk.go(page, "/hosts")
+        walk.shoot(page, "07", "hosts", scheme, language)
+        host = page.locator("table.hosts button.link").first
+        if host.count():
+            host.click()
+            page.locator(".host-detail").wait_for()
+            page.wait_for_load_state("networkidle")
+            walk.shoot(page, "08", "host-detail", scheme, language, full_page=True)
+        else:
+            walk.report.shot(
+                shot_name("08", "host-detail", scheme, language), False, "no end host is listed"
+            )
+        walk.go(page, "/monitoring")
+        walk.shoot(page, "09", "monitoring", scheme, language)
+    walk.go(page, "/traffic")
+    show_chart(walk, page, language)
+    page.evaluate(JS_SETTLE)
+    for index, name, selectors in TRAFFIC_SECTIONS:
+        clip = walk.clip_of(page, selectors)
+        if clip is None:
+            walk.report.shot(
+                shot_name(index, name, scheme, language), False, "skipped: section not shown"
+            )
+        else:
+            walk.shoot(page, index, name, scheme, language, clip=clip)
+    walk.logout(page, language)
+    context.close()
 
 
 def show_chart(walk: Walk, page: Any, language: str) -> bool:
@@ -973,6 +996,51 @@ def check_cells(walk: Walk, page: Any, width: str) -> None:
         not problems,
         "; ".join(problems[:4]) or f"{len(tables)} tables",
     )
+
+
+MODES = (("es", "light"), ("es", "dark"), ("en", "light"))
+
+
+def steps() -> list[tuple[str, Callable[[Walk], None]]]:
+    """Every step of the run, each one independent of the others' failures."""
+    out: list[tuple[str, Callable[[Walk], None]]] = [
+        ("login", task_login),
+        ("navigation", task_navigation),
+    ]
+    for language, scheme in MODES:
+        out.append(
+            (
+                f"topology {language} {scheme}",
+                partial(topology_mode, language=language, scheme=scheme),
+            )
+        )
+    out += [("pages keyboard", pages_keyboard), ("pages narrow", pages_narrow)]
+    for language, scheme in MODES:
+        out.append(
+            (
+                f"screenshots {language} {scheme}",
+                partial(pages_shots, language=language, scheme=scheme),
+            )
+        )
+    return out
+
+
+def run_steps(
+    walk: Any, report: Report, password: str, plan: list[tuple[str, Callable[[Any], None]]]
+) -> None:
+    """Run every step; a step that stops is a failed check, and the next one runs."""
+    for name, step in plan:
+        try:
+            step(walk)
+        except Exception as exc:  # one step failing must not hide the others
+            report.check(
+                name,
+                "ran to the end",
+                False,
+                redact(f"{type(exc).__name__}: {exc}", password)[:300],
+            )
+        finally:
+            walk.close_contexts()
 
 
 def load_locales(folder: Path) -> dict[str, Any]:
@@ -1014,16 +1082,7 @@ def main(argv: list[str] | None = None) -> int:
     code = 0
     with sync_playwright() as playwright:
         walk = Walk(playwright, args.out, load_locales(args.locales), user, password, report)
-        for task in (task_login, task_navigation, task_topology, task_pages):
-            try:
-                task(walk)
-            except Exception as exc:  # one task failing must not hide the others
-                report.check(
-                    task.__name__,
-                    "ran to the end",
-                    False,
-                    redact(f"{type(exc).__name__}: {exc}", password)[:300],
-                )
+        run_steps(walk, report, password, steps())
         report.check(
             "guard",
             "no request other than the allowed ones was attempted",

@@ -318,6 +318,7 @@ def test_walk_context_passes_the_time_zone_to_the_browser() -> None:
 
     walk = uw.Walk.__new__(uw.Walk)
     walk.browser = Browser()
+    walk.contexts = []
     walk.context("en", reduced_motion="reduce")
     assert made[0]["timezone_id"] == "Europe/Madrid"
     assert made[0]["locale"] == "en-GB"
@@ -361,3 +362,65 @@ def test_cell_problems() -> None:
         "Principales receptores (NetFlow): 79px wider than its region",
         "Principales receptores (NetFlow): cut ['estimado']",
     ]
+
+
+# --- Steps: a failing step does not stop the run ----------------------------------
+
+
+class FakeWalk:
+    def __init__(self) -> None:
+        self.contexts: list[str] = []
+        self.closed = 0
+
+    def close_contexts(self) -> None:
+        self.closed += 1
+        self.contexts.clear()
+
+
+def test_a_failing_step_is_a_failed_check_and_the_next_step_runs() -> None:
+    walk, report, ran = FakeWalk(), uw.Report(), []
+
+    def opens_and_fails(w: FakeWalk) -> None:
+        w.contexts.append("context")
+        ran.append("first")
+        raise ValueError("Cannot navigate to invalid URL with s3cret")
+
+    def second(w: FakeWalk) -> None:
+        ran.append("second")
+        report.check("4.4", "second step", True)
+
+    uw.run_steps(walk, report, "s3cret", [("pages keyboard", opens_and_fails), ("next", second)])
+    assert ran == ["first", "second"]
+    assert walk.closed == 2  # the contexts of every step are closed, also after a failure
+    failed = [c for c in report.checks if not c["ok"]]
+    assert [(c["task"], c["name"]) for c in failed] == [("pages keyboard", "ran to the end")]
+    assert "s3cret" not in failed[0]["detail"]
+    assert failed[0]["detail"].startswith("ValueError: Cannot navigate")
+    assert report.failed
+
+
+def test_steps_run_every_mode_separately() -> None:
+    names = [name for name, _ in uw.steps()]
+    assert names == [
+        "login",
+        "navigation",
+        "topology es light",
+        "topology es dark",
+        "topology en light",
+        "pages keyboard",
+        "pages narrow",
+        "screenshots es light",
+        "screenshots es dark",
+        "screenshots en light",
+    ]
+
+
+def test_no_step_reuses_the_device_path_for_a_check_detail() -> None:
+    # The run stopped when a check detail ("overflow 132px, ...") overwrote
+    # the path of the device detail. The path now has its own name.
+    import inspect
+
+    for step in (uw.pages_keyboard, uw.pages_narrow, uw.pages_shots):
+        source = inspect.getsource(step)
+        assert "detail = walk.device_detail" not in source
+        assert ", detail = " not in source
