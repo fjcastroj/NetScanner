@@ -266,3 +266,348 @@ export function sameRowArc(source: { x: number; y: number }, target: { x: number
   const height = Math.max(CARD.height, Math.abs(dx) * 0.3)
   return dx >= 0 ? -height : height
 }
+
+// --- Rows and routed links (refresh-ui-style D8, after the lab review) -------------
+//
+// The breadthfirst layout gives the rows and the order inside each row. Its
+// row is as wide as the bounding box, so a row of eight phones shrank the
+// whole map and its text. `arrangeRows` then places every row again,
+// compactly and centred, and lays the members of an expanded group out as a
+// grid of about √n columns inside its container. The same input gives the
+// same positions.
+//
+// Taxi links leave every card from its centre, so two links of one card
+// shared their first leg, and dashed lines drawn over each other looked solid
+// (confirmed). `routeLinks` gives every link its own port on each card it
+// touches and its own lane in the gap between rows; a link into a container
+// row other than the first runs down beside the container and enters it
+// through the gap above that row. The container's label is under it, so no
+// link crosses it. Same-row links stay arcs (`sameRowArc`).
+// `overlappingSegments` is the check that no two links share a stretch.
+
+export const ROWS = { gapX: 36, gapY: 96, innerGapY: 40, pad: 14, label: 20, lane: 10 }
+
+// Width over height of the map at 1440 px (about 800 x 560 px): the shape the
+// arrangement aims at, so the fitted map keeps its labels as large as it can.
+export const MAP_ASPECT = 800 / 560
+
+export type Point = { x: number; y: number }
+export type Placed = { id: string; x: number; y: number; parent?: string }
+
+type Grid = { container: string; col: number; row: number }
+
+// `gapLeft` and `gapRight`: the width of the free strip on each side, where
+// links come down to the container's rows other than the first.
+export type ContainerBox = {
+  x1: number
+  x2: number
+  y1: number
+  y2: number
+  cols: number
+  rows: number
+  gapLeft: number
+  gapRight: number
+}
+
+export type Arranged = {
+  positions: Map<string, Point>
+  rows: { top: number; bottom: number }[]
+  rowOf: Map<string, number>
+  grid: Map<string, Grid>
+  containers: Map<string, ContainerBox>
+}
+
+const byXThenId = (a: Placed, b: Placed) => a.x - b.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
+export function gridColumns(members: number): number {
+  return Math.max(1, Math.ceil(Math.sqrt(members)))
+}
+
+// Rows placed again, compactly (design D8). The members of an expanded group
+// form a grid inside their container: of all column counts, the one whose
+// whole map best fits the map's shape (`aspect`), so that a large group goes
+// on more rows rather than shrinking every label. The gap below a row grows
+// with the links that cross it, so each keeps a lane at least `ROWS.lane` from
+// the next.
+export function arrangeRows(placed: Placed[], links: LinkEnds[] = [], aspect = MAP_ASPECT): Arranged {
+  const largest = Math.max(1, ...[...countBy(placed.filter((p) => p.parent).map((p) => p.parent!)).values()])
+  let best: { arranged: Arranged; score: number; distance: number } | undefined
+  for (let most = 1; most <= largest; most++) {
+    const arranged = arrangeWith(placed, links, (n) => Math.min(n, most))
+    const { w, h } = extent(arranged)
+    const score = Math.min(aspect / w, 1 / h)
+    const distance = Math.abs(most - gridColumns(largest))
+    // Ties (within 1 %) go to the column count nearest √n.
+    if (!best || score > best.score * 1.01 || (score > best.score * 0.99 && distance < best.distance)) {
+      best = { arranged, score, distance }
+    }
+  }
+  return best!.arranged
+}
+
+function countBy(keys: string[]): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const k of keys) out.set(k, (out.get(k) ?? 0) + 1)
+  return out
+}
+
+// Width and height of an arrangement, cards and containers with their labels.
+function extent(arranged: Arranged): { w: number; h: number } {
+  const { width: W, height: H } = CARD
+  const xs: number[] = []
+  const ys: number[] = []
+  for (const p of arranged.positions.values()) {
+    xs.push(p.x - W / 2, p.x + W / 2)
+    ys.push(p.y - H / 2, p.y + H / 2)
+  }
+  for (const b of arranged.containers.values()) {
+    xs.push(b.x1, b.x2)
+    ys.push(b.y1, b.y2 + ROWS.label)
+  }
+  return { w: Math.max(...xs) - Math.min(...xs) || 1, h: Math.max(...ys) - Math.min(...ys) || 1 }
+}
+
+function arrangeWith(placed: Placed[], links: LinkEnds[], columns: (members: number) => number): Arranged {
+  const { width: W, height: H } = CARD
+  const { gapX, gapY, innerGapY, pad, label } = ROWS
+  // Members of one container stay together, in the row of their first member.
+  const members = new Map<string, Placed[]>()
+  for (const p of placed) if (p.parent) members.set(p.parent, [...(members.get(p.parent) ?? []), p])
+  const rowKeys = [...new Set(placed.map((p) => Math.round(p.y)))].sort((a, b) => a - b)
+  type Item = { kind: 'card'; card: Placed } | { kind: 'container'; id: string; cards: Placed[] }
+  const items: Item[][] = rowKeys.map(() => [])
+  const seen = new Set<string>()
+  for (const p of [...placed].sort(byXThenId)) {
+    if (p.parent) {
+      if (seen.has(p.parent)) continue
+      seen.add(p.parent)
+      const cards = [...members.get(p.parent)!].sort(byXThenId)
+      const row = rowKeys.indexOf(Math.min(...cards.map((c) => Math.round(c.y))))
+      items[row].push({ kind: 'container', id: p.parent, cards })
+    } else {
+      items[rowKeys.indexOf(Math.round(p.y))].push({ kind: 'card', card: p })
+    }
+  }
+  // Links that cross the gap below each row: their upper end is in it.
+  const rowIndex = new Map<string, number>()
+  items.forEach((row, index) => {
+    for (const item of row) for (const card of item.kind === 'card' ? [item.card] : item.cards) rowIndex.set(card.id, index)
+  })
+  const crossing = items.map(() => 0)
+  const between = new Map<string, number>()
+  for (const link of links) {
+    const [a, b] = [rowIndex.get(link.source), rowIndex.get(link.target)]
+    if (a === undefined || b === undefined || a === b) continue
+    crossing[Math.min(a, b)] += 1
+    const lower = a > b ? link.source : link.target
+    between.set(lower, (between.get(lower) ?? 0) + 1)
+  }
+  // A strip between two items is wide enough for a lane per link down it.
+  const strip = (lanes: number) => Math.max(gapX, (lanes + 1) * ROWS.lane)
+  const out: Arranged = { positions: new Map(), rows: [], rowOf: new Map(), grid: new Map(), containers: new Map() }
+  let top = 0
+  items.forEach((row, index) => {
+    // Rows are ordered by the x of their first card: containers sit where their members were.
+    row.sort((a, b) => byXThenId(a.kind === 'card' ? a.card : a.cards[0], b.kind === 'card' ? b.card : b.cards[0]))
+    const size = (item: Item) => {
+      if (item.kind === 'card') return { w: W, h: H, cols: 1, rows: 1, left: 0, right: 0 }
+      const cols = columns(item.cards.length)
+      const rows = Math.ceil(item.cards.length / cols)
+      // Links to members below the first row come down beside the container,
+      // on the side nearer the member's column (see routeLinks).
+      let [left, right] = [0, 0]
+      item.cards.forEach((card, k) => {
+        if (k < cols) return
+        if (k % cols < cols / 2) left += between.get(card.id) ?? 0
+        else right += between.get(card.id) ?? 0
+      })
+      const w = cols * W + (cols - 1) * gapX + 2 * pad
+      return { w, h: label + 2 * pad + rows * H + (rows - 1) * innerGapY, cols, rows, left, right }
+    }
+    const sizes = row.map(size)
+    const gaps = sizes.slice(1).map((s, i) => strip(sizes[i].right + s.left))
+    const hasContainer = row.some((i) => i.kind === 'container')
+    // Single cards line up with the first row of members; a container's label is under its box.
+    const cardTop = top + (hasContainer ? pad : 0)
+    const height = Math.max(H + cardTop - top, ...sizes.map((s) => s.h))
+    let x = -(sizes.reduce((sum, s) => sum + s.w, 0) + gaps.reduce((sum, g) => sum + g, 0)) / 2
+    row.forEach((item, i) => {
+      const s = sizes[i]
+      if (item.kind === 'card') {
+        out.positions.set(item.card.id, { x: x + W / 2, y: cardTop + H / 2 })
+        out.rowOf.set(item.card.id, index)
+      } else {
+        const box = {
+          ...{ x1: x, x2: x + s.w, y1: top, y2: top + s.h - label, cols: s.cols, rows: s.rows },
+          gapLeft: i > 0 ? gaps[i - 1] : strip(s.left),
+          gapRight: i < gaps.length ? gaps[i] : strip(s.right),
+        }
+        out.containers.set(item.id, box)
+        item.cards.forEach((card, k) => {
+          const col = k % s.cols
+          const r = Math.floor(k / s.cols)
+          out.positions.set(card.id, {
+            x: box.x1 + pad + col * (W + gapX) + W / 2,
+            y: box.y1 + pad + r * (H + innerGapY) + H / 2,
+          })
+          out.rowOf.set(card.id, index)
+          out.grid.set(card.id, { container: item.id, col, row: r })
+        })
+      }
+      x += s.w + (gaps[i] ?? 0)
+    })
+    out.rows.push({ top, bottom: top + height })
+    top += height + Math.max(gapY, (crossing[index] + 1) * ROWS.lane)
+  })
+  return out
+}
+
+export type LinkEnds = { id: string; source: string; target: string }
+
+// Evenly spread values strictly inside (lo, hi): the i-th of n.
+const lane = (lo: number, hi: number, i: number, n: number) => lo + ((hi - lo) * (i + 1)) / (n + 1)
+
+// Every link between rows, as a polyline from its source end to its target
+// end: the ends sit on the cards' borders, every segment is horizontal or
+// vertical. Links within one row are left out (they are arcs).
+export function routeLinks(arranged: Arranged, links: LinkEnds[]): Map<string, Point[]> {
+  const { width: W, height: H } = CARD
+  const pos = (id: string) => arranged.positions.get(id)!
+  type Leg = { link: LinkEnds; upper: string; lower: string }
+  const legs: Leg[] = []
+  for (const link of links) {
+    const [rs, rt] = [arranged.rowOf.get(link.source), arranged.rowOf.get(link.target)]
+    if (rs === undefined || rt === undefined || rs === rt) continue
+    legs.push(rs < rt ? { link, upper: link.source, lower: link.target } : { link, upper: link.target, lower: link.source })
+  }
+  // Ports: one per link on the bottom of its upper card and the top of its
+  // lower card, ordered by where the other end is, so links do not cross there.
+  const ports = (side: 'upper' | 'lower') => {
+    const byCard = new Map<string, Leg[]>()
+    for (const leg of legs) byCard.set(leg[side], [...(byCard.get(leg[side]) ?? []), leg])
+    const out = new Map<string, number>()
+    for (const [card, list] of byCard) {
+      const other = side === 'upper' ? 'lower' : 'upper'
+      list.sort((a, b) => pos(a[other]).x - pos(b[other]).x || (a.link.id < b.link.id ? -1 : 1))
+      list.forEach((leg, i) => out.set(leg.link.id, pos(card).x + lane(-W / 2, W / 2, i, list.length)))
+    }
+    return out
+  }
+  const upperPort = ports('upper')
+  const lowerPort = ports('lower')
+  // A lower end in a container row other than the first comes down beside the
+  // container, on the side nearer its column, and in through the gap above its
+  // row. `side` is the left edge of the gap between items it runs down.
+  type Entry = { leg: Leg; side: number; width: number; inner: string }
+  const entries: Entry[] = []
+  for (const leg of legs) {
+    const g = arranged.grid.get(leg.lower)
+    if (!g || g.row === 0) continue
+    const box = arranged.containers.get(g.container)!
+    const [side, width] = g.col < box.cols / 2 ? [box.x1 - box.gapLeft, box.gapLeft] : [box.x2, box.gapRight]
+    entries.push({ leg, side, width, inner: `${g.container}|${g.row}` })
+  }
+  const share = <T>(list: T[], key: (t: T) => string, order: (a: T, b: T) => number) => {
+    const groups = new Map<string, T[]>()
+    for (const t of list) groups.set(key(t), [...(groups.get(key(t)) ?? []), t])
+    const out = new Map<T, [number, number]>()
+    for (const group of groups.values()) [...group].sort(order).forEach((t, i) => out.set(t, [i, group.length]))
+    return out
+  }
+  const byLower = (a: Entry, b: Entry) => pos(a.leg.lower).x - pos(b.leg.lower).x || (a.leg.link.id < b.leg.link.id ? -1 : 1)
+  const sideSlot = share(entries, (e) => String(Math.round(e.side)), byLower)
+  const innerSlot = share(entries, (e) => e.inner, byLower)
+  const entryOf = new Map(entries.map((e) => [e.leg.link.id, e]))
+  // Where each leg reaches the gap between the rows, from below.
+  const lowerPath = (leg: Leg): Point[] => {
+    const end = { x: lowerPort.get(leg.link.id)!, y: pos(leg.lower).y - H / 2 }
+    const entry = entryOf.get(leg.link.id)
+    if (!entry) return [end]
+    const [gi, gn] = sideSlot.get(entry)!
+    const gx = lane(entry.side, entry.side + entry.width, gi, gn)
+    const innerTop = end.y - ROWS.innerGapY
+    const [ii, inn] = innerSlot.get(entry)!
+    const iy = lane(innerTop, end.y, ii, inn)
+    return [end, { x: end.x, y: iy }, { x: gx, y: iy }]
+  }
+  const lower = new Map(legs.map((leg) => [leg.link.id, lowerPath(leg)]))
+  // One lane per link in the gap below its upper row.
+  const gapOf = (leg: Leg) => arranged.rowOf.get(leg.upper)!
+  const lanes = share(
+    legs,
+    (leg) => String(gapOf(leg)),
+    (a, b) => upperPort.get(a.link.id)! - upperPort.get(b.link.id)! || (a.link.id < b.link.id ? -1 : 1),
+  )
+  const routes = new Map<string, Point[]>()
+  for (const leg of legs) {
+    const row = gapOf(leg)
+    const gapTop = arranged.rows[row].bottom
+    const gapBottom = arranged.rows[row + 1]?.top ?? gapTop + ROWS.gapY
+    const [i, n] = lanes.get(leg)!
+    const y = lane(gapTop, gapBottom, i, n)
+    const ux = upperPort.get(leg.link.id)!
+    const up = lower.get(leg.link.id)!
+    const last = up[up.length - 1]
+    const path = [{ x: ux, y: pos(leg.upper).y + H / 2 }, { x: ux, y }, { x: last.x, y }, ...[...up].reverse()]
+    routes.set(leg.link.id, leg.upper === leg.link.source ? path : path.reverse())
+  }
+  return routes
+}
+
+type Segment = { link: string; x1: number; y1: number; x2: number; y2: number }
+
+function segmentsOf(routes: Map<string, Point[]>): Segment[] {
+  const out: Segment[] = []
+  for (const [link, points] of routes) {
+    for (let i = 1; i < points.length; i++) {
+      const [a, b] = [points[i - 1], points[i]]
+      if (Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01) continue
+      out.push({ link, x1: a.x, y1: a.y, x2: b.x, y2: b.y })
+    }
+  }
+  return out
+}
+
+// Pairs of links that share a stretch of line (collinear segments that
+// overlap by more than half a pixel). Empty when no two links run together.
+export function overlappingSegments(routes: Map<string, Point[]>): string[] {
+  const segments = segmentsOf(routes)
+  const found: string[] = []
+  const overlap = (a1: number, a2: number, b1: number, b2: number) =>
+    Math.min(Math.max(a1, a2), Math.max(b1, b2)) - Math.max(Math.min(a1, a2), Math.min(b1, b2))
+  for (let i = 0; i < segments.length; i++) {
+    for (let j = i + 1; j < segments.length; j++) {
+      const [a, b] = [segments[i], segments[j]]
+      if (a.link === b.link) continue
+      const vertical = (s: Segment) => Math.abs(s.x1 - s.x2) < 0.01
+      const horizontal = (s: Segment) => Math.abs(s.y1 - s.y2) < 0.01
+      if (vertical(a) && vertical(b) && Math.abs(a.x1 - b.x1) < 0.5 && overlap(a.y1, a.y2, b.y1, b.y2) > 0.5) {
+        found.push(`${a.link} ~ ${b.link}`)
+      } else if (horizontal(a) && horizontal(b) && Math.abs(a.y1 - b.y1) < 0.5 && overlap(a.x1, a.x2, b.x1, b.x2) > 0.5) {
+        found.push(`${a.link} ~ ${b.link}`)
+      }
+    }
+  }
+  return [...new Set(found)].sort()
+}
+
+// A route as Cytoscape style values: `segments` points as weights and
+// distances along the line between the two node centres ("node-position"),
+// and the ends as manual endpoints relative to each node's centre.
+export function segmentStyle(route: Point[], source: Point, target: Point) {
+  const vx = target.x - source.x
+  const vy = target.y - source.y
+  const length2 = vx * vx + vy * vy || 1
+  const length = Math.sqrt(length2)
+  const inner = route.slice(1, -1)
+  const round = (n: number) => Math.round(n * 1000) / 1000
+  const weights = inner.map((p) => round(((p.x - source.x) * vx + (p.y - source.y) * vy) / length2))
+  const distances = inner.map((p) => round(((p.x - source.x) * -vy + (p.y - source.y) * vx) / length))
+  const [first, last] = [route[0], route[route.length - 1]]
+  return {
+    segW: weights.join(' '),
+    segD: distances.join(' '),
+    srcEnd: `${round(first.x - source.x)}px ${round(first.y - source.y)}px`,
+    tgtEnd: `${round(last.x - target.x)}px ${round(last.y - target.y)}px`,
+  }
+}

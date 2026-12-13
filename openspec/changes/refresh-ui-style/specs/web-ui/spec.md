@@ -105,7 +105,8 @@ The web interface SHALL provide a common layout with the application name, a sid
 ### Requirement: RF-21 Topology page
 The web interface SHALL provide a topology page, reachable from the navigation, that draws the topology with an automatic layout. It SHALL include:
 - nodes drawn as cards with the node's name and an icon per node type and, for a managed node whose vendor is in the device list, the vendor with its observed or inferred mark; a node without that value shows no vendor;
-- links drawn with right angles;
+- links drawn with right angles, each with a line of its own: no two links share a stretch of line, so a dashed line is never read as a solid one;
+- labels that stay legible when the map is fitted to its container, with expanded groups laid out on several rows when one row would make them too small;
 - a layout that, for the same topology and the same filter and group state, places every node in the same position on every load, with managed nodes as roots, and a button that applies that layout again;
 - expanded groups drawn inside a container node, and collapsed groups drawn as one node;
 - a legend of node types (managed, unmanaged, ambiguous, group) and of the three link classes (confirmed from both ends, seen from one side, mutual report with different ports), each told apart by line style, plus the inferred identity of the remote end as a mark that has no line style of its own;
@@ -143,6 +144,14 @@ The vendors SHALL be read from the existing device list, page by page until its 
 #### Scenario: Expanded group
 - **WHEN** the phones' group of `lab-sw-03` is expanded
 - **THEN** the four phones are drawn inside one container node labelled with the group, and collapsing it draws one group node again
+
+#### Scenario: No shared stretch of line
+- **WHEN** the map is drawn with the phone groups collapsed or expanded
+- **THEN** no two links run along the same stretch of line, parallel stretches of different links stay apart, and no link runs through a card or across a container's label
+
+#### Scenario: Legible labels in a large expanded group
+- **WHEN** two groups of eight phones are expanded and the map is fitted at 1440 px
+- **THEN** each group's members are laid out on several rows inside its container and the labels are drawn at 9 px or more
 
 #### Scenario: Detail of a managed node
 - **WHEN** the node of `lab-sw-03` is selected on the map or in the table

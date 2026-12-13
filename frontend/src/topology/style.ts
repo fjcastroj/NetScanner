@@ -11,11 +11,12 @@
 // - nodes are cards with an icon per type: managed (solid accent border),
 //   unmanaged (thin border), ambiguous (double border), collapsed group,
 //   isolated (dashed border), stale (faded); expanded groups are containers
-//   with a dashed outline and their label on top;
+//   with a dashed outline and their label under them;
 // - links have right angles: confirmed (thick solid), seen from one side
 //   (dashed), mutual report with different ports (dotted); an end whose
-//   identity is inferred has a hollow circle; a link between two nodes of the
-//   same row is an arc over the row, so it does not cross the cards between.
+//   identity is inferred has a hollow circle; a link between rows has its own
+//   routed path, so no two links share a stretch; a link between two nodes of
+//   the same row is an arc over the row, so it does not cross the cards between.
 import { iconDataUri, type IconName } from '../icons'
 import { CARD } from './elements'
 
@@ -57,6 +58,9 @@ const NODE_ICONS: Record<string, IconName> = {
   group: 'group',
 }
 
+// The label size of a card, in model units: on screen it is this times the zoom.
+export const LABEL_FONT = 13
+
 export function mapStyle(theme: Theme) {
   const icon = (kind: string) => iconDataUri(NODE_ICONS[kind], theme.text)
   return [
@@ -72,7 +76,7 @@ export function mapStyle(theme: Theme) {
         'border-color': theme['border-strong'],
         label: 'data(label)',
         color: theme.text,
-        'font-size': 11,
+        'font-size': LABEL_FONT,
         'text-wrap': 'wrap',
         'text-max-width': CARD.width - 52,
         'text-valign': 'center',
@@ -103,10 +107,11 @@ export function mapStyle(theme: Theme) {
         'border-width': 1.5,
         'border-style': 'dashed',
         'border-color': theme.netflow,
-        'text-valign': 'top',
+        // The label is under the box: links come in from above, so none crosses it.
+        'text-valign': 'bottom',
         'text-halign': 'center',
         'text-margin-x': 0,
-        'text-margin-y': -6,
+        'text-margin-y': 6,
         'text-justification': 'center',
         padding: 14,
         'font-weight': 600,
@@ -137,6 +142,19 @@ export function mapStyle(theme: Theme) {
     { selector: 'edge.inferred-source', style: { 'source-arrow-shape': 'circle', 'source-arrow-fill': 'hollow' } },
     { selector: 'edge.inferred-target', style: { 'target-arrow-shape': 'circle', 'target-arrow-fill': 'hollow' } },
     { selector: 'edge.group-link', style: { width: 1.5, 'line-color': theme.netflow } },
+    // Links between rows: their own path, with a port on each card and a lane
+    // in the gap between rows (elements.ts, routeLinks), so no two share a stretch.
+    {
+      selector: 'edge.routed',
+      style: {
+        'curve-style': 'segments',
+        'edge-distances': 'node-position',
+        'segment-weights': 'data(segW)',
+        'segment-distances': 'data(segD)',
+        'source-endpoint': 'data(srcEnd)',
+        'target-endpoint': 'data(tgtEnd)',
+      },
+    },
     // Links between nodes of the same row: arcs over the row (elements.ts, sameRowArc).
     {
       selector: 'edge.same-row',

@@ -31,52 +31,91 @@ import {
 import { Icon } from '../icons'
 import { formatTime } from '../Provenance'
 import {
+  arrangeRows,
   groupLabel,
   layoutOptions,
   nodeLabel,
+  routeLinks,
   sameRowArc,
+  segmentStyle,
   toElements,
   vendorOf,
   visible,
   type VendorMark,
   type Vendors,
 } from '../topology/elements'
-import { mapStyle, readTheme } from '../topology/style'
+import { LABEL_FONT, mapStyle, readTheme } from '../topology/style'
 import { TableScroll } from '../TableScroll'
 
 type Cy = {
   destroy: () => void
-  on: (event: string, selector: string, handler: (e: { target: { data: (k: string) => string } }) => void) => void
+  on: {
+    (event: string, selector: string, handler: (e: { target: { data: (k: string) => string } }) => void): void
+    (event: string, handler: () => void): void
+  }
   $: (selector: string) => { unselect: () => void }
-  getElementById: (id: string) => { select: () => void; empty?: () => boolean }
+  getElementById: (id: string) => { select: () => void; empty?: () => boolean; position: (p: CyPosition) => void }
   fit: () => void
   zoom: (level?: number) => number
   layout: (options: unknown) => { run: () => void }
   style: (style: unknown) => void
   edges: () => CyEdge[]
+  nodes: () => CyNode[]
+  batch: (fn: () => void) => void
 }
 
 type CyPosition = { x: number; y: number }
+type CyNode = {
+  id: () => string
+  isChildless: () => boolean
+  position: () => CyPosition
+  data: (key: string) => string | undefined
+}
 type CyEdge = {
-  source: () => { position: () => CyPosition }
-  target: () => { position: () => CyPosition }
-  data: (key: string, value: number) => void
+  id: () => string
+  source: () => { id: () => string; position: () => CyPosition }
+  target: () => { id: () => string; position: () => CyPosition }
+  data: (key: string, value: number | string) => void
   addClass: (name: string) => void
   removeClass: (name: string) => void
 }
 
-// After each layout run: links between two nodes of the same row become arcs
-// over the row (design D8, second hypothesis).
-function applySameRowArcs(instance: Cy) {
-  for (const edge of instance.edges()) {
+// After each layout run (design D8): every row is placed again, compactly, with
+// the members of an expanded group as a grid inside their container; links
+// between rows get their own routed path, and links between two nodes of the
+// same row become arcs over the row.
+function arrange(instance: Cy) {
+  const placed = instance
+    .nodes()
+    .filter((n) => n.isChildless())
+    .map((n) => ({ id: n.id(), ...n.position(), ...(n.data('parent') ? { parent: n.data('parent') } : {}) }))
+  const edges = instance.edges()
+  const links = edges.map((e) => ({ id: e.id(), source: e.source().id(), target: e.target().id() }))
+  const arranged = arrangeRows(placed, links)
+  instance.batch(() => {
+    for (const [id, p] of arranged.positions) instance.getElementById(id).position({ ...p })
+  })
+  const routes = routeLinks(arranged, links)
+  for (const edge of edges) {
+    const route = routes.get(edge.id())
     const arc = sameRowArc(edge.source().position(), edge.target().position())
-    if (arc === null) {
-      edge.removeClass('same-row')
-    } else {
+    edge.removeClass('same-row')
+    edge.removeClass('routed')
+    if (route) {
+      const style = segmentStyle(route, edge.source().position(), edge.target().position())
+      for (const [key, value] of Object.entries(style)) edge.data(key, value)
+      edge.addClass('routed')
+    } else if (arc !== null) {
       edge.data('arc', arc)
       edge.addClass('same-row')
     }
   }
+}
+
+// A dragged node leaves its routed links behind: they go back to plain
+// right-angle links until the map is rearranged.
+function unroute(instance: Cy) {
+  for (const edge of instance.edges()) edge.removeClass('routed')
 }
 
 // What the controls of the page can do with the map.
@@ -147,16 +186,23 @@ function TopologyMap({
         layout,
         wheelSensitivity: 0.3,
       } as never) as unknown as Cy
-      applySameRowArcs(instance)
+      arrange(instance)
       instance.fit()
+      // The size of a card label on screen, for the walk-through's legibility check.
+      const showLabelSize = () => {
+        if (container.current) container.current.dataset.labelPx = (LABEL_FONT * instance.zoom()).toFixed(1)
+      }
+      showLabelSize()
+      instance.on('zoom', showLabelSize)
       instance.on('tap', 'node, edge', (e) => onSelect(e.target.data('ref')))
+      instance.on('drag', 'node', () => unroute(instance))
       cy.current = instance
       onReady({
         zoom: (level?: number) => instance.zoom(level),
         fit: () => instance.fit(),
         rearrange: () => {
           instance.layout(layout).run()
-          applySameRowArcs(instance)
+          arrange(instance)
           instance.fit()
         },
       })

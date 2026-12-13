@@ -208,7 +208,17 @@ Links between two nodes of the same row (managed devices linked to each other) c
 
 **Vendors.** They come from `GET /api/devices`, paginated with `limit=500` until `total` is reached. They are keyed by device id and joined on `node.device_id`. A node with no vendor value, or with state absent or unknown, shows no vendor. If the list fails, the map shows no vendors. This is a second request on the topology page only, with no end-host data in it.
 
-**Links.** `curve-style: taxi` with `taxi-direction: downward`. The line styles stay:
+**Rows and routes.** After the layout runs, `arrangeRows` places every row again, compactly and centred. The members of an expanded group form a grid inside their container. Of all column counts, it picks the one whose whole map best fits the map's shape at 1440 px (about 800 × 560 px). So a large group goes on several rows instead of shrinking every label. The container's label is under its box. Card labels are 13 px in the model; the page records the size they are drawn at (`data-label-px`), and `layout.test.ts` requires 9 px or more when fitted, also with two groups of eight expanded.
+
+`routeLinks` then gives every link between rows a path of its own, drawn as Cytoscape `segments` (`edge-distances: node-position`) with manual endpoints:
+
+- a port of its own on each card it touches;
+- a lane of its own in the gap below the upper row, which grows with the number of links that cross it;
+- a link to a member below a container's first row comes down beside the container, in a strip that is also as wide as its links need, and enters through the gap above that member's row.
+
+Taxi links alone could not do this: Cytoscape computes them from node centres, so two links of one card shared their first stretch, and overlapping dashed lines looked solid, the style of "confirmed". `overlappingSegments` is the check that no two links share a stretch; the tests also check that parallel stretches stay apart and that no route crosses a card. A dragged node drops its routes back to taxi lines until "Rearrange map".
+
+**Links.** `curve-style: taxi` with `taxi-direction: downward` for links that have no route (a dragged node). The line styles stay:
 
 - confirmed: thick and solid;
 - seen from one side: dashed;

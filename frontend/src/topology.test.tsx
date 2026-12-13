@@ -66,6 +66,8 @@ vi.mock('cytoscape', () => ({
       layout: (layout: Record<string, unknown>) => ({ run: () => instance.layoutRuns.push(layout) }),
       style: (style: unknown) => (instance.style = style),
       edges: () => [],
+      nodes: () => [],
+      batch: (fn: () => void) => fn(),
     }
   }),
 }))
@@ -480,7 +482,8 @@ describe('map style of refresh-ui-style', () => {
     expect(rule('node.isolated')['border-style']).toBe('dashed')
     expect(rule('node.ambiguous')['border-style']).toBe('double')
     expect(rule('node.group-container')['border-style']).toBe('dashed')
-    expect(rule('node.group-container')['text-valign']).toBe('top')
+    // The container's label is under its box, so no routed link runs across it.
+    expect(rule('node.group-container')['text-valign']).toBe('bottom')
   })
 })
 
