@@ -125,9 +125,11 @@ function draw(topology: Topology, expanded: string[]) {
   return { cards, containers, edges, routes, bounds: { w: all.w, h: all.h } }
 }
 
-// The map at 1440 px: about 800 px wide (page minus navigation, padding and
-// panel) and 560 px high (.topology-map).
-const MAP_VIEW = { w: 800, h: 560 }
+// The map at 1440 px is about 800 x 560 px (page minus navigation, padding
+// and panel; .topology-map). With two groups of eight expanded, the browser
+// drew labels at 9.1 px where this estimate gives 9.14 px: the check keeps
+// 1 % of room.
+const MAP_VIEW = { w: 792, h: 554 }
 const labelPx = (bounds: { w: number; h: number }) => LABEL_FONT * Math.min(MAP_VIEW.w / bounds.w, MAP_VIEW.h / bounds.h, 1)
 
 const overlap = (a: Box, b: Box) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2
@@ -227,6 +229,27 @@ describe('map layout with the real Cytoscape', () => {
           }
         }
         expect(close).toEqual([])
+      })
+
+      it('keeps routes about 24 px clear of the border of an expanded group', () => {
+        const near: string[] = []
+        for (const [id, route] of drawn.routes) {
+          for (let i = 1; i < route.length; i++) {
+            const [a, b] = [route[i - 1], route[i]]
+            for (const [container, { box }] of drawn.containers) {
+              if (a.x === b.x && Math.max(a.y, b.y) > box.y1 && Math.min(a.y, b.y) < box.y2) {
+                // A stretch running down beside the container.
+                const gap = a.x < box.x1 ? box.x1 - a.x : a.x > box.x2 ? a.x - box.x2 : Infinity
+                if (gap < 23.5) near.push(`${id} beside ${container}: ${gap.toFixed(1)}`)
+              }
+              if (a.y === b.y && a.y < box.y1 && Math.max(a.x, b.x) > box.x1 && Math.min(a.x, b.x) < box.x2) {
+                // A lane running across above the container.
+                if (box.y1 - a.y < 23.5) near.push(`${id} above ${container}: ${(box.y1 - a.y).toFixed(1)}`)
+              }
+            }
+          }
+        }
+        expect(near).toEqual([])
       })
 
       it('never runs a routed link through a card', () => {

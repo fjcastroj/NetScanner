@@ -165,6 +165,11 @@ describe('reflow', () => {
     )
   })
 
+  it('keeps an interface name on one line and leaves room after the inferred-end circle', () => {
+    expect(css).toMatch(/\n\.if-name \{\s*white-space: nowrap;\s*\}/)
+    expect(css).toMatch(/\n\.legend-inferred-end \{\s*margin-inline-end: 0\.6rem;\s*\}/)
+  })
+
   it('lets a mark in a table cell wrap between words instead of widening the table', () => {
     expect(css).toMatch(/\.badge \{[^}]*white-space: nowrap;/)
     expect(css).toMatch(/\ntd \.badge \{[^}]*white-space: normal;/)

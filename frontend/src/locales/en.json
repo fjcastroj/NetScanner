@@ -574,7 +574,7 @@
     },
     "legend_link": {
       "confirmed": "confirmed from both ends (thick solid line)",
-      "one_sided": "seen from one side only (dashed line)",
+      "one_sided": "seen from one end only (dashed line)",
       "disagree": "mutual report with different ports (dotted line)"
     },
     "legend_stale": "faded: stale",
@@ -639,7 +639,7 @@
     },
     "link_class": {
       "confirmed": "Confirmed link",
-      "one_sided": "Seen from one side"
+      "one_sided": "Seen from one end only"
     },
     "identity_status": {
       "linked": "device of the inventory",

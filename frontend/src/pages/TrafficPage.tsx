@@ -430,7 +430,7 @@ function UsageSection({ usage, chosen, onChoose }: { usage: TrafficUsage; chosen
                       <AttributionNote device={d} />
                     </td>
                     <td>
-                      {interfaceName(item, t)}
+                      <span className="if-name">{interfaceName(item, t)}</span>
                       {!item.in_inventory && <div className="muted">{t('traffic.not_in_inventory')}</div>}
                     </td>
                     <EstimateCell estimate={item.in} seconds testId="usage-in" />

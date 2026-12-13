@@ -933,6 +933,16 @@ table.neighbors tr.stale td {
   border-top: 1.5px solid var(--netflow);
 }
 
+/* An interface name stays on one line: "ge-0/0/23" is not split at its hyphen. */
+.if-name {
+  white-space: nowrap;
+}
+
+/* Room for the circle, which sits past the end of the line, before the text. */
+.legend-inferred-end {
+  margin-inline-end: 0.6rem;
+}
+
 /* The inferred-identity end mark: a hollow circle at the end of a plain line. */
 .legend-inferred-end::after {
   content: '';

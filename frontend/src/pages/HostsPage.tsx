@@ -116,12 +116,25 @@ function Age({ iso, stale }: { iso: string; stale: boolean }) {
   )
 }
 
+// One entry per address for the list: the same address may come from several
+// sources (switches, tables). The entry kept is the most current one: current
+// and not stale, then current, then not current; the detail shows every source.
+export function uniqueAddresses(addresses: HostAddress[]): HostAddress[] {
+  const rank = (a: HostAddress) => (a.current ? (a.stale ? 1 : 0) : 2)
+  const best = new Map<string, HostAddress>()
+  for (const a of addresses) {
+    const kept = best.get(a.address)
+    if (!kept || rank(a) < rank(kept)) best.set(a.address, a)
+  }
+  return [...best.values()]
+}
+
 function Addresses({ addresses }: { addresses: HostAddress[] }) {
   const { t } = useTranslation()
   if (addresses.length === 0) return <span className="muted">{t('hosts.no_addresses')}</span>
   return (
     <ul className="plain">
-      {addresses.map((a) => (
+      {uniqueAddresses(addresses).map((a) => (
         <li key={a.address} data-testid="address">
           <code>{a.address}</code> <OriginMark origin={a.origin} />
           {!a.current && <span className="badge badge-stale"> {t('hosts.not_current')}</span>}

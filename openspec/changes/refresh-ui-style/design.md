@@ -214,7 +214,9 @@ Links between two nodes of the same row (managed devices linked to each other) c
 
 - a port of its own on each card it touches;
 - a lane of its own in the gap below the upper row, which grows with the number of links that cross it;
-- a link to a member below a container's first row comes down beside the container, in a strip that is also as wide as its links need, and enters through the gap above that member's row.
+- a link to a member below a container's first row comes down beside the container, in a strip that is also as wide as its links need, and enters through the gap above that member's row. It uses the side that has another item of the row when only one side has one, so no strip is added at the edge of the map; otherwise the side nearer the member's column.
+
+Routes keep about 24 px from the border of an expanded group, beside it and above it.
 
 Taxi links alone could not do this: Cytoscape computes them from node centres, so two links of one card shared their first stretch, and overlapping dashed lines looked solid, the style of "confirmed". `overlappingSegments` is the check that no two links share a stretch; the tests also check that parallel stretches stay apart and that no route crosses a card. A dragged node drops its routes back to taxi lines until "Rearrange map".
 

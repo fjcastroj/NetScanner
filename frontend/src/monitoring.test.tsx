@@ -184,7 +184,8 @@ describe('monitoring switch in the device detail', () => {
     cleanup()
     await renderAt('/monitoring', 'en')
     const row = screen.getByTestId(`monitored-${SW1_UPLINK}`)
-    expect(within(row).getByText('ge-0/0/23')).toBeTruthy()
+    // The interface name keeps to one line (.if-name, white-space: nowrap).
+    expect(within(row).getByText('ge-0/0/23').className).toBe('if-name')
     expect(within(row).getByTestId('status').textContent).toBe(en.monitoring.status.no_sample)
   })
 

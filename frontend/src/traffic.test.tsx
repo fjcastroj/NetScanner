@@ -199,6 +199,8 @@ describe('traffic page', () => {
     await renderTraffic('en')
     const row = screen.getByTestId('usage-1:524')
     expect(within(row).getAllByText('estimated').length).toBeGreaterThan(0)
+    // The interface name keeps to one line (.if-name, white-space: nowrap).
+    expect(within(row).getByText('ge-0/0/23').className).toBe('if-name')
     expect(within(screen.getByTestId('usage-1:4242')).getByText('not in the inventory')).toBeTruthy()
     fireEvent.click(within(row).getByRole('button', { name: 'Show' }))
     await vi.waitFor(() => expect(plots.made.length).toBeGreaterThan(0))

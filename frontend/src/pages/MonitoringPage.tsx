@@ -116,7 +116,7 @@ function Row({ item }: { item: MonitoredInterface }) {
         <Link to={`/devices/${item.device_id}`}>{item.device_name || t('device.title', { id: item.device_id })}</Link>
       </td>
       <td>
-        {interfaceName(item)}
+        <span className="if-name">{interfaceName(item)}</span>
         {item.if_descr && item.if_descr !== item.if_name && <div className="muted">{item.if_descr}</div>}
       </td>
       <td>{item.speed_bps ? formatBitRate(item.speed_bps, language) : '—'}</td>

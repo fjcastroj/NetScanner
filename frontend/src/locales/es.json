@@ -639,7 +639,7 @@
     },
     "link_class": {
       "confirmed": "Enlace confirmado",
-      "one_sided": "Visto desde un lado"
+      "one_sided": "Visto desde un solo extremo"
     },
     "identity_status": {
       "linked": "dispositivo del inventario",
