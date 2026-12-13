@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Francisco Javier Castro Jiménez
+# Developed as part of the Final Degree Project (TFE), Bachelor's Degree in
+# Computer Engineering, Universidad Internacional de La Rioja (UNIR).
+"""Tests for scripts/ui_walkthrough.py: its read-only guard, the lab-data
+rules that refuse a screenshot, and the handling of the password. The
+browser part needs the Playwright image and a running stack; these tests
+need neither. Addresses outside the allowed ranges are built at run time from
+fragments and are invented, so this file passes the confidentiality check
+itself."""
+
+from __future__ import annotations
+
+import io
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import ui_walkthrough as uw
+
+
+def j(*parts: str) -> str:
+    return "".join(parts)
+
+
+# --- The guard: GET only, plus three POST routes ------------------------------
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/devices?limit=1", "/topology", "/assets/index.js", "/api/health"]
+)
+def test_every_get_is_allowed(path: str) -> None:
+    assert uw.allowed_request("GET", f"http://localhost:8080{path}")
+    assert uw.allowed_request("get", f"http://localhost:8080{path}")
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/auth/login", "/api/auth/logout", "/api/hosts/search", "/api/hosts/detail"]
+)
+def test_the_four_posts_are_allowed(path: str) -> None:
+    assert uw.allowed_request("POST", f"http://localhost:8080{path}")
+    assert uw.allowed_request("POST", f"http://localhost:8080{path}?x=1")
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/api/runs"),  # start a discovery
+        ("PUT", "/api/settings/discovery"),
+        ("PUT", "/api/settings/credential"),
+        ("PUT", "/api/interfaces/7/monitoring"),
+        ("POST", "/api/hosts"),
+        ("PUT", "/api/hosts/detail"),
+        ("DELETE", "/api/hosts/search"),
+        ("PATCH", "/api/auth/login"),
+        ("HEAD", "/api/health"),
+        ("POST", "/api/auth/login/extra"),
+        ("POST", "/api/hosts/search/../../runs"),
+    ],
+)
+def test_everything_else_is_blocked(method: str, path: str) -> None:
+    assert not uw.allowed_request(method, f"http://localhost:8080{path}")
+
+
+# --- Lab data only --------------------------------------------------------------
+
+
+def test_lab_names_pass() -> None:
+    texts = ["lab-sw-01", "lab-dev-01 observado", "  lab-ph-02\n", "Equipo 3", "Device 12", "#4"]
+    assert uw.name_problems(texts) == []
+
+
+def test_a_name_outside_the_lab_is_reported() -> None:
+    texts = ["lab-sw-01", "core-sw-07", "srx-01 inferred", "Lab-sw-01"]
+    assert uw.name_problems(texts) == ["Lab-sw-01", "core-sw-07", "srx-01"]
+
+
+def test_generic_link_texts_and_empty_cells_are_not_names() -> None:
+    generic = ["Abrir el detalle del equipo"]
+    assert uw.name_problems(["Abrir el detalle del equipo", "—", ""], generic) == []
+    assert uw.name_problems(["Abrir el detalle"], generic) == ["Abrir"]
+
+
+def test_lab_and_documentation_addresses_pass() -> None:
+    text = (
+        "10.99.0.2 10.99.0.13/24 203.0.113.10 192.0.2.1 198.51.100.7 2001:db8::1 "
+        "MAC 02:00:00:aa:07:02 at 12:30:45 on 13.12.2026, 1.234.567 bytes, v1.2.3"
+    )
+    assert uw.address_problems(text) == []
+
+
+def test_addresses_outside_the_lab_are_reported() -> None:
+    beside_lab = j("10.99.", "1.5")  # outside 10.99.0.0/24
+    private = j("198.", "18.0.7")
+    unique_local = j("fd", "00:7:", ":1")
+    link_local = j("fe80", "::1")
+    text = f"seen at {beside_lab} and {private}, also {unique_local}, {link_local} and 10.99.0.3"
+    assert uw.address_problems(text) == sorted([beside_lab, private, unique_local, link_local])
+
+
+def test_a_number_that_is_not_an_address_is_ignored() -> None:
+    assert uw.address_problems("1.234.567.890 bytes, 300.1.1.1, 1.2.3.4.5") == []
+
+
+# --- The password ---------------------------------------------------------------
+
+
+def test_password_from_stdin_is_removed_from_the_environment() -> None:
+    env = {"NETSCANNER_UI_PASSWORD": "from-env", "NETSCANNER_UI_USER": "admin"}
+    assert uw.take_password(env, io.StringIO("s3cret wïth spaces\r\n")) == "s3cret wïth spaces"
+    assert "NETSCANNER_UI_PASSWORD" not in env
+    assert env["NETSCANNER_UI_USER"] == "admin"
+
+
+def test_password_from_the_environment_is_removed_from_it() -> None:
+    env = {"NETSCANNER_UI_PASSWORD": "from-env"}
+    assert uw.take_password(env, None) == "from-env"
+    assert env == {}
+
+
+def test_no_password() -> None:
+    assert uw.take_password({}, None) is None
+    assert uw.take_password({}, io.StringIO("\n")) is None
+
+
+def test_redact() -> None:
+    assert uw.redact("fill failed for s3cret", "s3cret") == "fill failed for [redacted]"
+    assert uw.redact("nothing here", None) == "nothing here"
+
+
+def test_missing_credentials_stop_before_anything_starts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.delenv("NETSCANNER_UI_USER", raising=False)
+    monkeypatch.setenv("NETSCANNER_UI_PASSWORD", "s3cret")
+    started = []
+    monkeypatch.setattr(uw, "start_forwarder", lambda upstream: started.append(upstream))
+    assert uw.main(["--out", str(tmp_path)]) == 2
+    out, err = capsys.readouterr()
+    assert started == []
+    assert "s3cret" not in out + err
+    assert "NETSCANNER_UI_PASSWORD" not in uw.os.environ
+
+
+def test_unreachable_stack_is_reported_without_details(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("NETSCANNER_UI_USER", "admin")
+    monkeypatch.setenv("NETSCANNER_UI_PASSWORD", "s3cret")
+
+    def refuse(upstream: str) -> None:
+        raise ConnectionRefusedError("s3cret should never be here")
+
+    monkeypatch.setattr(uw, "start_forwarder", refuse)
+    assert uw.main(["--out", str(tmp_path)]) == 2
+    out, err = capsys.readouterr()
+    assert "ConnectionRefusedError" in err
+    assert "s3cret" not in out + err
+
+
+# --- Keyboard rules and names -----------------------------------------------------
+
+
+def stop(key: str, style: str = "solid", width: str = "2px") -> dict[str, object]:
+    return {
+        "key": key,
+        "what": f"button {key}",
+        "style": {"outlineStyle": style, "outlineWidth": width},
+    }
+
+
+def test_ring_needs_a_drawn_outline_of_two_pixels() -> None:
+    assert uw.ring_ok({"outlineStyle": "solid", "outlineWidth": "2px"})
+    assert uw.ring_ok({"outlineStyle": "auto", "outlineWidth": "3px"})
+    assert not uw.ring_ok({"outlineStyle": "none", "outlineWidth": "2px"})
+    assert not uw.ring_ok({"outlineStyle": "solid", "outlineWidth": "1px"})
+    assert not uw.ring_ok({})
+
+
+def test_tab_problems() -> None:
+    assert uw.tab_problems([stop("a"), stop("b")]) == []
+    assert uw.tab_problems([stop("a"), stop("b", style="none")]) == ["no focus ring: button b"]
+    assert uw.tab_problems([stop("a"), stop("a")]) == ["focus stuck on a"]
+
+
+def test_shot_names() -> None:
+    assert (
+        uw.shot_name("12", "topology-expanded", "dark", "en") == "12-topology-expanded-dark-en.png"
+    )
+
+
+def test_failed_report_ignores_skipped_screenshots() -> None:
+    report = uw.Report()
+    report.check("1.7", "x", True)
+    report.shot("08-host-detail-light-es.png", False, "skipped: blocked by the guard")
+    assert not report.failed
+    report.shot("04-devices-light-es.png", False, "not lab data: names ['core-sw-07']")
+    assert report.failed

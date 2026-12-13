@@ -1,0 +1,780 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Francisco Javier Castro Jiménez
+# Developed as part of the Final Degree Project (TFE), Bachelor's Degree in
+# Computer Engineering, Universidad Internacional de La Rioja (UNIR).
+"""Keyboard walk-through and screenshots of the web interface on the lab stack.
+
+refresh-ui-style tasks 1.7, 2.5, 3.5, 4.4 and 5.5. It runs Chromium with
+Playwright against a NetScanner stack that is already running, and only
+reads from it:
+
+- every request that is not a GET is aborted, and fails the run, except the
+  login, the logout and two end-host queries: the search (the summary bar
+  uses it) and the detail, which carry the address in the body. Nothing is
+  saved, started or switched, even by mistake;
+- it logs in once and logs out at the end. That session is its only write.
+
+The page is opened at ``http://localhost:8080``, so the Secure session
+cookie is kept and the origin is the one the API expects. A TCP forwarder in
+this process listens on 127.0.0.1:8080 and passes the connection on to
+``--upstream`` (``host.docker.internal:8080`` from a container).
+
+The password is read from standard input with ``--password-stdin``, or else
+from ``NETSCANNER_UI_PASSWORD``; it is removed from the environment before
+the browser starts, typed into the password field only, and never printed:
+there is no trace, video or HAR, the login screenshot is taken before it is
+typed, and error messages are redacted. The user name comes from
+``NETSCANNER_UI_USER``.
+
+Screenshots are refused, and the run fails, when the page shows a device
+name that does not start with ``lab-`` or an IP address outside the lab and
+documentation ranges. Results go to ``report.json`` in the output folder.
+Exit codes: 0 every check passed, 1 a check failed or a screenshot was
+refused, 2 the run could not start (forwarder, health, login).
+
+Usage (in the Playwright container; the README of the change gives the full
+command): python /app/ui_walkthrough.py --password-stdin --out /shots
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import ipaddress
+import itertools
+import json
+import os
+import re
+import socket
+import sys
+import threading
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+BASE = "http://localhost:8080"
+LISTEN = ("127.0.0.1", 8080)
+DEFAULT_UPSTREAM = "host.docker.internal:8080"
+DEFAULT_LOCALES = Path("/locales")
+
+# Requests other than GET that the walk-through may send.
+ALLOWED_POST = frozenset(
+    {"/api/auth/login", "/api/auth/logout", "/api/hosts/search", "/api/hosts/detail"}
+)
+
+# Addresses that may appear on a screenshot: the lab range and the
+# documentation ranges (RFC 5737, RFC 3849), as in docs/confidentiality.md.
+ALLOWED_NETWORKS = tuple(
+    ipaddress.ip_network(n)
+    for n in (
+        "10.99.0.0/24",
+        "192.0.2.0/24",
+        "198.51.100.0/24",
+        "203.0.113.0/24",
+        "2001:db8::/32",
+    )
+)
+
+# A device shown without a name: "Equipo 3", "Device 3" or "#3".
+FALLBACK_NAME = re.compile(r"^(?:Equipo|Device) \d+$|^#\d+$")
+IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+IPV6 = re.compile(r"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Fa-f:])")
+
+DESKTOP = {"width": 1440, "height": 900}
+NARROW = {"width": 390, "height": 844}
+SCALE = 2
+MAX_TABS = 400
+
+PAGES = ("settings", "discovery", "devices", "hosts", "monitoring", "topology", "traffic")
+
+
+# --- Pure rules (tested in scripts/tests/test_ui_walkthrough.py) --------------
+
+
+def allowed_request(method: str, url: str) -> bool:
+    """GET only, plus a POST to the login, the logout or an end-host query."""
+    method = method.upper()
+    if method == "GET":
+        return True
+    return method == "POST" and urlsplit(url).path in ALLOWED_POST
+
+
+def name_problems(texts: Iterable[str], generic: Iterable[str] = ()) -> list[str]:
+    """Device names that are not from the lab.
+
+    Each text is a place where the interface shows a device name; its first
+    word is the name. A name must start with ``lab-``. A device without a
+    name ("Equipo 3", "#3"), an empty cell ("—") and the generic link texts
+    ("Open device") are not names.
+    """
+    generic_set = {g.strip() for g in generic} | {"—", "-", "?"}
+    problems = []
+    for text in texts:
+        value = " ".join(text.split())
+        if not value or value in generic_set or FALLBACK_NAME.match(value):
+            continue
+        name = value.split(" ", 1)[0]
+        if not name.startswith("lab-"):
+            problems.append(name)
+    return sorted(set(problems))
+
+
+def address_problems(text: str) -> list[str]:
+    """IP addresses in ``text`` outside the lab and documentation ranges."""
+    problems = set()
+    for match in [*IPV4.findall(text), *IPV6.findall(text)]:
+        try:
+            address = ipaddress.ip_address(match)
+        except ValueError:
+            continue  # a number, a time or a MAC address, not an IP address
+        if not any(address in network for network in ALLOWED_NETWORKS):
+            problems.add(str(address))
+    return sorted(problems)
+
+
+def redact(text: str, secret: str | None) -> str:
+    """``text`` without the secret, for anything that is printed or stored."""
+    if secret:
+        text = text.replace(secret, "[redacted]")
+    return text
+
+
+def take_password(env: dict[str, str], stdin: Any | None) -> str | None:
+    """The password, from standard input if given, else from the environment.
+
+    It is removed from ``env`` either way, so the browser processes started
+    later never inherit it.
+    """
+    from_env = env.pop("NETSCANNER_UI_PASSWORD", None)
+    if stdin is not None:
+        line = stdin.readline()
+        return line.rstrip("\r\n") or None
+    return from_env or None
+
+
+def shot_name(index: str, page: str, mode: str, language: str) -> str:
+    return f"{index}-{page}-{mode}-{language}.png"
+
+
+def ring_ok(style: dict[str, str]) -> bool:
+    """A focus ring: an outline that is drawn and at least 2 px wide."""
+    if style.get("outlineStyle", "none") in ("none", "hidden"):
+        return False
+    try:
+        return float(style.get("outlineWidth", "0px").removesuffix("px")) >= 2
+    except ValueError:
+        return False
+
+
+def tab_problems(stops: list[dict[str, Any]]) -> list[str]:
+    """Problems of a Tab walk: stops without a ring, and a focus trap."""
+    problems = [f"no focus ring: {s['what']}" for s in stops if not ring_ok(s["style"])]
+    keys = [s["key"] for s in stops]
+    for a, b in itertools.pairwise(keys):
+        if a == b:
+            problems.append(f"focus stuck on {a}")
+            break
+    return problems
+
+
+# --- Report --------------------------------------------------------------------
+
+
+@dataclass
+class Report:
+    checks: list[dict[str, Any]] = field(default_factory=list)
+    screenshots: list[dict[str, Any]] = field(default_factory=list)
+
+    def check(self, task: str, name: str, ok: bool, detail: str = "") -> None:
+        self.checks.append({"task": task, "name": name, "ok": ok, "detail": detail})
+        print(f"[{'ok' if ok else 'FAIL'}] {task} {name}{': ' + detail if detail else ''}")
+
+    def shot(self, file: str, saved: bool, reason: str = "") -> None:
+        self.screenshots.append({"file": file, "saved": saved, "reason": reason})
+        print(f"[{'saved' if saved else 'NOT SAVED'}] {file}{': ' + reason if reason else ''}")
+
+    @property
+    def failed(self) -> bool:
+        return any(not c["ok"] for c in self.checks) or any(
+            not s["saved"] and not s["reason"].startswith("skipped") for s in self.screenshots
+        )
+
+
+# --- Forwarder -----------------------------------------------------------------
+
+
+def _pipe(source: socket.socket, target: socket.socket) -> None:
+    try:
+        while data := source.recv(65536):
+            target.sendall(data)
+    except OSError:
+        pass
+    finally:
+        for s in (source, target):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+def start_forwarder(upstream: str) -> socket.socket:
+    host, _, port = upstream.rpartition(":")
+    server = socket.create_server(LISTEN)
+
+    def serve() -> None:
+        while True:
+            try:
+                client, _ = server.accept()
+                remote = socket.create_connection((host, int(port)), timeout=10)
+                remote.settimeout(None)
+            except OSError:
+                continue
+            for a, b in ((client, remote), (remote, client)):
+                threading.Thread(target=_pipe, args=(a, b), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server
+
+
+def health() -> int:
+    connection = http.client.HTTPConnection(*LISTEN, timeout=10)
+    try:
+        connection.request("GET", "/api/health")
+        return connection.getresponse().status
+    finally:
+        connection.close()
+
+
+# --- Browser -----------------------------------------------------------------
+
+JS_FOCUS = """() => {
+  const el = document.activeElement
+  if (!el || el === document.body) return null
+  const s = getComputedStyle(el)
+  const name = el.getAttribute('aria-label') || (el.innerText || el.value || '').trim().slice(0, 40)
+  const what = `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''} "${name}"`
+  if (!el.dataset.walkKey) el.dataset.walkKey = String(Math.random()).slice(2)
+  return {key: el.dataset.walkKey, what, tag: el.tagName.toLowerCase(),
+          style: {outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth}}
+}"""
+
+JS_TOP = """() => {
+  window.scrollTo(0, 0)
+  document.body.setAttribute('tabindex', '-1')
+  document.body.focus()
+  document.body.removeAttribute('tabindex')
+}"""
+
+JS_NAMES = """() => {
+  const texts = []
+  const add = (el) => { if (el) texts.push(el.innerText || '') }
+  document.querySelectorAll('a[href^="/devices/"]').forEach(add)
+  document.querySelectorAll('[data-testid^="row-"]:not([data-testid^="row-group"])'
+    + ':not([data-testid^="row-link"]) td:first-child').forEach(add)
+  document.querySelectorAll('table.neighbors tbody td:nth-child(3)').forEach(add)
+  if (location.pathname.startsWith('/devices/')) add(document.querySelector('main h2'))
+  return texts
+}"""
+
+
+class Walk:
+    """One browser, contexts per mode, and the checks of every task."""
+
+    def __init__(
+        self,
+        playwright: Any,
+        out: Path,
+        locales: dict[str, Any],
+        user: str,
+        password: str,
+        report: Report,
+    ) -> None:
+        self.browser = playwright.chromium.launch(args=["--disable-dev-shm-usage"])
+        self.out = out
+        self.locales = locales
+        self.user = user
+        self.password = password
+        self.report = report
+        self.blocked: list[str] = []
+
+    # Contexts and pages
+
+    def context(
+        self, language: str, scheme: str = "light", viewport: dict[str, int] = DESKTOP, **extra: Any
+    ) -> Any:
+        context = self.browser.new_context(
+            viewport=viewport,
+            device_scale_factor=SCALE,
+            color_scheme=scheme,
+            locale="es-ES" if language == "es" else "en-GB",
+            reduced_motion=extra.pop("reduced_motion", "no-preference"),
+            **extra,
+        )
+        context.route("**/*", self._guard)
+        return context
+
+    def _guard(self, route: Any) -> None:
+        request = route.request
+        if allowed_request(request.method, request.url):
+            route.continue_()
+        else:
+            self.blocked.append(f"{request.method} {urlsplit(request.url).path}")
+            route.abort("blockedbyclient")
+
+    def t(self, language: str, key: str) -> str:
+        value: Any = self.locales[language]
+        for part in key.split("."):
+            value = value[part]
+        return str(value)
+
+    def login(self, page: Any, language: str, before: Callable[[], None] | None = None) -> None:
+        page.goto(f"{BASE}/discovery")
+        page.get_by_label(self.t(language, "login.username")).wait_for()
+        if before:
+            before()  # the login screenshot, before anything is typed
+        page.get_by_label(self.t(language, "login.username")).fill(self.user)
+        page.get_by_label(self.t(language, "login.password")).fill(self.password)
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name=self.t(language, "session.logout")).wait_for(timeout=15000)
+        self.set_language(page, language)
+
+    def set_language(self, page: Any, language: str) -> None:
+        for lang in ("es", "en"):
+            select = page.get_by_label(self.t(lang, "language.label"))
+            if select.count():
+                select.select_option(language)
+                return
+
+    def logout(self, page: Any, language: str) -> None:
+        page.get_by_role("button", name=self.t(language, "session.logout")).click()
+
+    def go(self, page: Any, path: str) -> None:
+        page.goto(f"{BASE}{path}")
+        page.wait_for_load_state("networkidle")
+
+    # Keyboard
+
+    def tab_walk(self, page: Any, start_at_top: bool = True) -> list[dict[str, Any]]:
+        if start_at_top:
+            page.evaluate(JS_TOP)
+        stops: list[dict[str, Any]] = []
+        first = None
+        for _ in range(MAX_TABS):
+            page.keyboard.press("Tab")
+            stop = page.evaluate(JS_FOCUS)
+            if stop is None:
+                break
+            if first is None:
+                first = stop["key"]
+            elif stop["key"] == first:
+                break
+            stops.append(stop)
+        return stops
+
+    def check_walk(self, task: str, where: str, page: Any) -> list[dict[str, Any]]:
+        stops = self.tab_walk(page)
+        problems = tab_problems(stops)
+        detail = f"{len(stops)} stops" + (f"; {'; '.join(problems[:5])}" if problems else "")
+        if len(stops) >= MAX_TABS - 1:
+            detail += f"; stopped after {MAX_TABS} Tab presses"
+        self.report.check(task, f"Tab walk with visible focus: {where}", not problems, detail)
+        return stops
+
+    # Screenshots
+
+    def shoot(
+        self,
+        page: Any,
+        index: str,
+        name: str,
+        mode: str,
+        language: str,
+        element: Any | None = None,
+        full_page: bool = False,
+    ) -> None:
+        file = shot_name(index, name, mode, language)
+        names = name_problems(page.evaluate(JS_NAMES), self._generic_links(language))
+        addresses = address_problems(page.evaluate("() => document.body.innerText"))
+        if names or addresses:
+            self.report.shot(file, False, f"not lab data: names {names}, addresses {addresses}")
+            return
+        target = element if element is not None else page
+        options: dict[str, Any] = {
+            "path": str(self.out / file),
+            "animations": "disabled",
+            "caret": "hide",
+        }
+        if element is None:
+            options["full_page"] = full_page
+        target.screenshot(**options)
+        self.report.shot(file, True)
+
+    def _generic_links(self, language: str) -> list[str]:
+        return [
+            self.t(language, "topology.open_device"),
+            self.t(language, "topology.show_evidence"),
+        ]
+
+
+# --- The tasks ---------------------------------------------------------------
+
+
+def task_login(walk: Walk) -> None:
+    """1.7: the login page and the shell, in light, dark and forced colours."""
+    report = walk.report
+    for scheme, extra in (("light", {}), ("dark", {}), ("light", {"forced_colors": "active"})):
+        mode = "forced-colors" if extra else scheme
+        context = walk.context("es", scheme, **extra)
+        page = context.new_page()
+        page.goto(f"{BASE}/discovery")
+        page.get_by_label(walk.t("es", "login.username")).wait_for()
+        if mode == "light":
+            walk.shoot(page, "01", "login", "light", "es")
+        stops = walk.check_walk("1.7", f"login ({mode})", page)
+        tags = [s["tag"] for s in stops]
+        order = [i for i, tag in enumerate(tags) if tag in ("input", "button")]
+        report.check(
+            "1.7",
+            f"login order user, password, submit ({mode})",
+            len(order) >= 3
+            and tags[order[0]] == "input"
+            and tags[order[1]] == "input"
+            and tags[order[2]] == "button",
+            ", ".join(tags),
+        )
+        context.close()
+    context = walk.context("es", reduced_motion="reduce")
+    page = context.new_page()
+    walk.login(page, "es")
+    walk.go(page, "/topology")
+    durations = page.evaluate(
+        "() => [...document.querySelectorAll('.switch input')].map(e => getComputedStyle(e)"
+        ".transitionDuration)"
+    )
+    still = all(all(float(d.removesuffix("s")) == 0 for d in v.split(",")) for v in durations)
+    report.check(
+        "1.7", "no transition with reduced motion", bool(durations) and still, ", ".join(durations)
+    )
+    walk.go(page, "/discovery")
+    walk.check_walk("1.7", "shell (discovery)", page)
+    walk.logout(page, "es")
+    context.close()
+
+
+def task_navigation(walk: Walk) -> None:
+    """2.5: the side navigation (wide and narrow) and the summary bar."""
+    report = walk.report
+    for language in ("es", "en"):
+        context = walk.context(language)
+        page = context.new_page()
+        walk.login(page, language)
+        walk.go(page, "/discovery")
+        nav = page.get_by_role("navigation", name=walk.t(language, "nav.label"))
+        current = nav.locator("a[aria-current='page']")
+        report.check(
+            "2.5",
+            f"current page marked ({language})",
+            current.count() == 1
+            and current.inner_text().strip() == walk.t(language, "nav.discovery"),
+        )
+        stops = walk.tab_walk(page)
+        names = [s["what"] for s in stops]
+        wanted = [walk.t(language, f"nav.{p}") for p in PAGES]
+        found = [next((i for i, w in enumerate(names) if f'"{n}"' in w), -1) for n in wanted]
+        report.check(
+            "2.5",
+            f"every menu link in the Tab order, in order ({language})",
+            -1 not in found and found == sorted(found),
+            str(found),
+        )
+        nav.get_by_role("link", name=walk.t(language, "nav.devices")).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/devices")
+        report.check("2.5", f"Enter on a menu link opens its page ({language})", True)
+        region = page.get_by_role("region", name=walk.t(language, "summary.label"))
+        report.check("2.5", f"summary bar is a named region ({language})", region.count() == 1)
+        walk.logout(page, language)
+        context.close()
+
+    context = walk.context("es", viewport=NARROW)
+    page = context.new_page()
+    walk.login(page, "es")
+    walk.go(page, "/discovery")
+    button = page.get_by_role("button", name=walk.t("es", "nav.menu"))
+    walk.shoot(page, "15a", "menu-closed", "light", "es")
+    button.focus()
+    page.keyboard.press("Enter")
+    report.check(
+        "2.5", "menu opens with Enter (narrow)", button.get_attribute("aria-expanded") == "true"
+    )
+    walk.shoot(page, "15b", "menu-open", "light", "es")
+    page.keyboard.press("Escape")
+    focused = page.evaluate("() => document.activeElement?.getAttribute('aria-expanded')")
+    report.check(
+        "2.5",
+        "Escape closes the menu and returns focus to its button (narrow)",
+        button.get_attribute("aria-expanded") == "false" and focused == "false",
+    )
+    page.keyboard.press("Space")
+    report.check(
+        "2.5", "menu opens with Space (narrow)", button.get_attribute("aria-expanded") == "true"
+    )
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    page.wait_for_load_state("networkidle")
+    report.check(
+        "2.5",
+        "choosing a link closes the menu (narrow)",
+        button.get_attribute("aria-expanded") == "false",
+        page.url,
+    )
+    walk.logout(page, "es")
+    context.close()
+
+    context = walk.context("es")
+    page = context.new_page()
+    walk.login(page, "es")
+    walk.go(page, "/discovery")
+    nav = page.get_by_role("navigation", name=walk.t("es", "nav.label"))
+    nav.get_by_role("link", name=walk.t("es", "nav.devices")).focus()
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    walk.shoot(page, "16", "focus-menu", "light", "es")
+    walk.logout(page, "es")
+    context.close()
+
+
+def task_topology(walk: Walk) -> None:
+    """3.5: map controls, legend, tables and panel; map screenshots."""
+    report = walk.report
+    for language, scheme in (("es", "light"), ("es", "dark"), ("en", "light")):
+        context = walk.context(language, scheme)
+        page = context.new_page()
+        walk.login(page, language)
+        walk.go(page, "/topology")
+        page.get_by_test_id("topology-tables").wait_for()
+        page.wait_for_timeout(500)  # the layout runs once, without animation
+        if language == "es" and scheme == "light":
+            controls = page.get_by_role("group", name=walk.t(language, "topology.controls"))
+            names = [
+                walk.t(language, f"topology.{k}")
+                for k in (
+                    "hide_stale",
+                    "expand_all",
+                    "collapse_all",
+                    "zoom_in",
+                    "zoom_out",
+                    "fit",
+                    "rearrange",
+                )
+            ]
+            stops = walk.check_walk("3.5", "topology", page)
+            whats = [s["what"] for s in stops]
+            found = [next((i for i, w in enumerate(whats) if n in w), -1) for n in names]
+            report.check(
+                "3.5",
+                "map controls in the Tab order, in order",
+                -1 not in found and found == sorted(found),
+                str(found),
+            )
+            regions = [s["what"] for s in stops if s["tag"] == "div"]
+            report.check(
+                "3.5",
+                "both tables reachable as named regions",
+                len(regions) >= 2,
+                "; ".join(regions),
+            )
+            legend = page.get_by_test_id("legend").inner_text()
+            words = [
+                walk.t(language, f"topology.legend_link.{k}")
+                for k in ("confirmed", "one_sided", "disagree")
+            ]
+            report.check(
+                "3.5",
+                "legend says the three link classes and the end mark in words",
+                all(w in legend for w in words)
+                and walk.t(language, "topology.legend_inferred_end") in legend,
+            )
+            walk.shoot(page, "11", "topology-collapsed", "light", "es")
+            walk.shoot(page, "13", "legend", "light", "es", element=page.get_by_test_id("legend"))
+            controls.get_by_role("button", name=walk.t(language, "topology.expand_all")).focus()
+            page.keyboard.press("Enter")
+            page.wait_for_timeout(500)
+        else:
+            page.get_by_role("button", name=walk.t(language, "topology.expand_all")).click()
+            page.wait_for_timeout(500)
+        link_row = page.locator("[data-testid^='row-link']").first
+        if link_row.count():
+            link_row.get_by_role("button", name=walk.t(language, "topology.select")).focus()
+            page.keyboard.press("Enter")
+            panel = page.locator(".topology-panel")
+            if language == "es" and scheme == "light":
+                report.check(
+                    "3.5",
+                    "Enter on a table row opens its panel",
+                    panel.count() == 1 and panel.inner_text().strip() != "",
+                )
+        index = "14" if scheme == "dark" else "12"
+        walk.shoot(page, index, "topology-expanded", scheme, language)
+        walk.logout(page, language)
+        context.close()
+
+
+def task_pages(walk: Walk) -> None:
+    """4.4: every page with the keyboard; screenshots of every page."""
+    report = walk.report
+    context = walk.context("es")
+    page = context.new_page()
+    walk.login(page, "es", before=None)
+    for name in ("settings", "discovery", "devices", "hosts", "monitoring", "traffic"):
+        walk.go(page, f"/{name}")
+        walk.check_walk("4.4", name, page)
+    walk.go(page, "/devices")
+    link = page.locator("a[href^='/devices/']", has_text="lab-sw-01").first
+    detail = link.get_attribute("href") if link.count() else None
+    if detail:
+        walk.go(page, detail)
+        walk.check_walk("4.4", "device detail (lab-sw-01)", page)
+        summary = page.locator("details summary").first
+        if summary.count():
+            summary.focus()
+            page.keyboard.press("Enter")
+            opened = summary.evaluate("s => s.parentElement.open")
+            report.check("4.4", "a provenance disclosure opens with Enter", bool(opened))
+    else:
+        report.check("4.4", "device detail (lab-sw-01)", False, "lab-sw-01 is not in the list")
+    context.close()
+
+    context = walk.context("es", viewport=NARROW)
+    page = context.new_page()
+    walk.login(page, "es")
+    for name in ("devices", "monitoring", "traffic"):
+        walk.go(page, f"/{name}")
+        for region in page.locator(".table-scroll").all():
+            wide = region.evaluate("r => r.scrollWidth > r.clientWidth")
+            if not wide:
+                continue
+            region.focus()
+            for _ in range(5):
+                page.keyboard.press("ArrowRight")
+            moved = region.evaluate("r => r.scrollLeft > 0")
+            label = region.get_attribute("aria-label")
+            report.check("4.4", f"wide table scrolls with the arrow keys ({name}: {label})", moved)
+    walk.logout(page, "es")
+    context.close()
+
+    for language, scheme in (("es", "light"), ("es", "dark"), ("en", "light")):
+        key_only = scheme == "dark" or language == "en"
+        context = walk.context(language, scheme)
+        page = context.new_page()
+        walk.login(page, language)
+        if not key_only:
+            walk.go(page, "/settings")
+            walk.shoot(page, "02", "settings", scheme, language, full_page=True)
+        walk.go(page, "/discovery")
+        walk.shoot(page, "03", "discovery", scheme, language)
+        walk.go(page, "/devices")
+        walk.shoot(page, "04", "devices", scheme, language)
+        if not key_only and detail:
+            walk.go(page, detail)
+            walk.shoot(page, "05", "device-lab-sw-01", scheme, language, full_page=True)
+            neighbours = page.get_by_test_id("neighbors")
+            if neighbours.count():
+                walk.shoot(page, "06", "neighbours", scheme, language, element=neighbours)
+        if not key_only:
+            walk.go(page, "/hosts")
+            walk.shoot(page, "07", "hosts", scheme, language)
+            host = page.locator("table.hosts button.link").first
+            if host.count():
+                host.click()
+                page.locator(".host-detail").wait_for()
+                page.wait_for_load_state("networkidle")
+                walk.shoot(page, "08", "host-detail", scheme, language, full_page=True)
+            else:
+                walk.report.shot(
+                    shot_name("08", "host-detail", scheme, language), False, "no end host is listed"
+                )
+            walk.go(page, "/monitoring")
+            walk.shoot(page, "09", "monitoring", scheme, language)
+        walk.go(page, "/traffic")
+        show = page.get_by_role("button", name=walk.t(language, "traffic.show_chart")).first
+        if show.count():
+            show.click()
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(500)
+        walk.shoot(page, "10", "traffic", scheme, language, full_page=True)
+        walk.logout(page, language)
+        context.close()
+
+
+def load_locales(folder: Path) -> dict[str, Any]:
+    return {
+        lang: json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))
+        for lang in ("es", "en")
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, required=True, help="folder for images and report")
+    parser.add_argument("--upstream", default=DEFAULT_UPSTREAM, help="host:port of the stack")
+    parser.add_argument("--locales", type=Path, default=DEFAULT_LOCALES)
+    parser.add_argument("--password-stdin", action="store_true")
+    args = parser.parse_args(argv)
+
+    password = take_password(os.environ, sys.stdin if args.password_stdin else None)
+    user = os.environ.get("NETSCANNER_UI_USER", "")
+    if not user or not password:
+        print("NETSCANNER_UI_USER and the password are required", file=sys.stderr)
+        return 2
+    report = Report()
+    try:
+        start_forwarder(args.upstream)
+        status = health()
+    except OSError as exc:
+        print(
+            f"cannot reach the stack through {args.upstream}: {type(exc).__name__}", file=sys.stderr
+        )
+        return 2
+    print(f"health: {status}")
+    if status != 200:
+        return 2
+
+    from playwright.sync_api import sync_playwright  # only in the Playwright image
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    code = 0
+    with sync_playwright() as playwright:
+        walk = Walk(playwright, args.out, load_locales(args.locales), user, password, report)
+        for task in (task_login, task_navigation, task_topology, task_pages):
+            try:
+                task(walk)
+            except Exception as exc:  # one task failing must not hide the others
+                report.check(
+                    task.__name__,
+                    "ran to the end",
+                    False,
+                    redact(f"{type(exc).__name__}: {exc}", password)[:300],
+                )
+        report.check(
+            "guard",
+            "no request other than the allowed ones was attempted",
+            not walk.blocked,
+            ", ".join(sorted(set(walk.blocked))),
+        )
+        walk.browser.close()
+    (args.out / "report.json").write_text(
+        json.dumps(asdict(report), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    code = 1 if report.failed else 0
+    print(
+        f"checks: {sum(c['ok'] for c in report.checks)}/{len(report.checks)} passed; "
+        f"screenshots: {sum(s['saved'] for s in report.screenshots)} saved"
+    )
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

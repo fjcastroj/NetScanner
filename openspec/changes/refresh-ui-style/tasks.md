@@ -112,7 +112,13 @@
 - [x] 5.2 Update the README's browser note with the declared target, and add a `CHANGELOG.md` entry
   - Done: README section "Web interface" (browsers, accessibility) and a "Changed" entry under Unreleased in the changelog.
 - [ ] 5.3 If any group was left unfinished at the deadline (design D10), move its tasks to a follow-up change and reduce the delta spec to what was built
-- [ ] 5.4 Propose, without running it, a reproducible way to take screenshots for the report from the lab only (snmpsim and synthetic data), saving them outside the repository
+- [x] 5.4 Propose, without running it, a reproducible way to take screenshots for the report from the lab only (snmpsim and synthetic data), saving them outside the repository
+  - Approved by the author (option a: the author runs the command). `scripts/ui_walkthrough.py` runs in an ephemeral `mcr.microsoft.com/playwright/python:v1.49.0-noble` container as uid 1001, against the author's running stack, and only reads from it:
+    - every request other than GET is aborted and fails the run, except the login, the logout and the two end-host queries (search and detail), which carry the address in the body;
+    - the password comes through standard input and is never printed;
+    - a screenshot is refused, and the run fails, when the page shows a device name that does not start with `lab-` or an address outside the lab and documentation ranges;
+    - images and `report.json` go to `C:\desarrollos\NetScanner-capturas\`.
+  - `scripts/tests/test_ui_walkthrough.py` checks the guard, the lab-data rules and the password handling (35 tests). A smoke run on a synthetic page in the same image, with no network, checked the guard, the Tab walk and a refused screenshot.
 - [ ] 5.5 Only with the author's authorisation to start the lab: run the keyboard checks of every group with Playwright on the lab stack (snmpsim and synthetic data):
   - focus on the login page and the shell (task 1.7);
   - the menu, the summary bar, the map controls, the legend and the tables;
