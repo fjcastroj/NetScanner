@@ -289,3 +289,75 @@ def test_failed_report_ignores_skipped_screenshots() -> None:
     assert not report.failed
     report.shot("04-devices-light-es.png", False, "not lab data: names ['core-sw-07']")
     assert report.failed
+
+
+# --- Browser context and screenshot shapes ----------------------------------------
+
+
+@pytest.mark.parametrize(("language", "locale"), [("es", "es-ES"), ("en", "en-GB")])
+def test_context_runs_in_madrid_with_the_language_locale(language: str, locale: str) -> None:
+    options = uw.context_options(language, "dark", uw.NARROW, "reduce")
+    assert options["timezone_id"] == "Europe/Madrid"
+    assert options["locale"] == locale
+    assert options["color_scheme"] == "dark"
+    assert options["viewport"] == {"width": 390, "height": 844}
+    assert options["reduced_motion"] == "reduce"
+
+
+def test_walk_context_passes_the_time_zone_to_the_browser() -> None:
+    made: list[dict[str, object]] = []
+
+    class Context:
+        def route(self, pattern: str, handler: object) -> None:
+            pass
+
+    class Browser:
+        def new_context(self, **options: object) -> Context:
+            made.append(options)
+            return Context()
+
+    walk = uw.Walk.__new__(uw.Walk)
+    walk.browser = Browser()
+    walk.context("en", reduced_motion="reduce")
+    assert made[0]["timezone_id"] == "Europe/Madrid"
+    assert made[0]["locale"] == "en-GB"
+    assert made[0]["viewport"] == uw.DESKTOP
+    assert made[0]["reduced_motion"] == "reduce"
+
+
+def box(x: float, y: float, width: float, height: float) -> dict[str, float]:
+    return {"x": x, "y": y, "width": width, "height": height}
+
+
+def test_union_clip_takes_every_box_and_ignores_hidden_ones() -> None:
+    clip = uw.union_clip([box(240, 120, 900, 40), box(240, 170, 1100, 560), box(0, 0, 0, 0)], pad=8)
+    assert clip == box(232, 112, 1116, 626)
+    assert uw.union_clip([box(0, 0, 0, 0)]) is None
+    assert uw.union_clip([]) is None
+    assert uw.union_clip([box(2, 3, 10, 10)], pad=8) == box(0, 0, 20, 21)
+
+
+def test_map_screenshots_leave_the_tables_out() -> None:
+    assert not any("table" in selector for selector in uw.MAP)
+    assert "[data-testid='legend']" in uw.MAP
+
+
+def test_traffic_is_shot_section_by_section() -> None:
+    names = [name for _, name, _ in uw.TRAFFIC_SECTIONS]
+    assert names == [
+        "traffic-usage-chart",
+        "traffic-sflow-tops",
+        "traffic-netflow-tops",
+        "traffic-deviations",
+    ]
+    assert len({index for index, _, _ in uw.TRAFFIC_SECTIONS}) == 4
+
+
+def test_cell_problems() -> None:
+    fine = {"label": "Principales emisores (NetFlow)", "over": 1, "cut": []}
+    wide = {"label": "Principales receptores (NetFlow)", "over": 79, "cut": ["estimado"]}
+    assert uw.cell_problems([fine]) == []
+    assert uw.cell_problems([fine, wide]) == [
+        "Principales receptores (NetFlow): 79px wider than its region",
+        "Principales receptores (NetFlow): cut ['estimado']",
+    ]

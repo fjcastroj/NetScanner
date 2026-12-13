@@ -28,7 +28,12 @@ typed, and error messages are redacted. The user name comes from
 
 Screenshots are refused, and the run fails, when the page shows a device
 name that does not start with ``lab-`` or an IP address outside the lab and
-documentation ranges. Results go to ``report.json`` in the output folder.
+documentation ranges. The browser runs in the Europe/Madrid time zone with
+the locale of each language (es-ES, en-GB), so times match the user's. The
+map screenshots show the controls, the map and its legend, after the layout
+and before any keyboard walk, with no focus left on the page; the traffic
+page is taken section by section at 1440 px. Results go to ``report.json``
+in the output folder.
 Exit codes: 0 every check passed, 1 a check failed or a screenshot was
 refused, 2 the run could not start (forwarder, health, login).
 
@@ -90,6 +95,15 @@ HEX_DIGIT = re.compile(r"[0-9A-Fa-f]")
 
 DESKTOP = {"width": 1440, "height": 900}
 NARROW = {"width": 390, "height": 844}
+# The map screenshots: controls, map with its panel, and legend; no tables.
+MAP = [".topology-controls", ".topology-layout", "[data-testid='legend']"]
+# The traffic screenshots, one per section, at 1440 px.
+TRAFFIC_SECTIONS = [
+    ("10a", "traffic-usage-chart", ["[data-testid='usage']", "[data-testid='chart-section']"]),
+    ("10b", "traffic-sflow-tops", [".traffic-tops:not([data-testid='netflow-tops'])"]),
+    ("10c", "traffic-netflow-tops", ["[data-testid='netflow-tops']"]),
+    ("10d", "traffic-deviations", ["[data-testid='deviations']"]),
+]
 SCALE = 2
 MAX_TABS = 400
 
@@ -267,6 +281,47 @@ def scroll_verdict(metrics: dict[str, Any]) -> tuple[bool | None, str]:
     return metrics["scrollLeft"] > 0, detail
 
 
+TIMEZONE = "Europe/Madrid"
+LOCALES = {"es": "es-ES", "en": "en-GB"}
+
+
+def context_options(
+    language: str, scheme: str, viewport: dict[str, int], reduced_motion: str
+) -> dict[str, Any]:
+    """Browser context of one run: the user's time zone and the language's locale."""
+    return {
+        "viewport": viewport,
+        "device_scale_factor": SCALE,
+        "color_scheme": scheme,
+        "locale": LOCALES[language],
+        "timezone_id": TIMEZONE,
+        "reduced_motion": reduced_motion,
+    }
+
+
+def union_clip(rects: Iterable[dict[str, float]], pad: float = 8) -> dict[str, float] | None:
+    """One clip, in page coordinates, around every box given (none: None)."""
+    boxes = [r for r in rects if r["width"] > 0 and r["height"] > 0]
+    if not boxes:
+        return None
+    x = max(0.0, min(r["x"] for r in boxes) - pad)
+    y = max(0.0, min(r["y"] for r in boxes) - pad)
+    right = max(r["x"] + r["width"] for r in boxes) + pad
+    bottom = max(r["y"] + r["height"] for r in boxes) + pad
+    return {"x": x, "y": y, "width": right - x, "height": bottom - y}
+
+
+def cell_problems(tables: Iterable[dict[str, Any]]) -> list[str]:
+    """Tables wider than their region, or with a mark cut or outside its cell."""
+    problems = []
+    for table in tables:
+        if table["over"] > 1:
+            problems.append(f"{table['label']}: {table['over']}px wider than its region")
+        if table["cut"]:
+            problems.append(f"{table['label']}: cut {sorted(set(table['cut']))}")
+    return problems
+
+
 # --- Report --------------------------------------------------------------------
 
 
@@ -365,6 +420,31 @@ JS_TRANSITIONS = """() => [...document.querySelectorAll('*')].map(e => [
 JS_SCROLL = """r => ({scrollWidth: r.scrollWidth, clientWidth: r.clientWidth,
   scrollLeft: r.scrollLeft, focused: document.activeElement === r})"""
 
+JS_RECTS = """selectors => selectors.flatMap(s => [...document.querySelectorAll(s)]).map(e => {
+  const r = e.getBoundingClientRect()
+  return {x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height}
+})"""
+
+JS_CELLS = """root => [...root.querySelectorAll('.table-scroll')].map(r => {
+  const v = r.getBoundingClientRect()
+  const cut = [...r.querySelectorAll('td .badge')].filter(b => {
+    const c = b.closest('td').getBoundingClientRect(), x = b.getBoundingClientRect()
+    return x.right > c.right + 0.5 || x.left < c.left - 0.5 || x.right > v.right + 0.5
+      || b.scrollWidth > b.clientWidth + 1
+  }).map(b => b.textContent.trim())
+  return {label: r.getAttribute('aria-label'), over: r.scrollWidth - r.clientWidth, cut}
+})"""
+
+JS_PAGE_OVERFLOW = (
+    "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+)
+
+JS_SETTLE = """() => new Promise(done => {
+  document.activeElement && document.activeElement.blur && document.activeElement.blur()
+  window.scrollTo(0, 0)
+  requestAnimationFrame(() => requestAnimationFrame(() => done(true)))
+})"""
+
 JS_NAMES = """() => {
   const texts = []
   const add = (el) => { if (el) texts.push(el.innerText || '') }
@@ -402,13 +482,9 @@ class Walk:
     def context(
         self, language: str, scheme: str = "light", viewport: dict[str, int] = DESKTOP, **extra: Any
     ) -> Any:
+        reduced_motion = extra.pop("reduced_motion", "no-preference")
         context = self.browser.new_context(
-            viewport=viewport,
-            device_scale_factor=SCALE,
-            color_scheme=scheme,
-            locale="es-ES" if language == "es" else "en-GB",
-            reduced_motion=extra.pop("reduced_motion", "no-preference"),
-            **extra,
+            **context_options(language, scheme, viewport, reduced_motion), **extra
         )
         context.route("**/*", self._guard)
         return context
@@ -503,6 +579,16 @@ class Walk:
             page.wait_for_timeout(100)
         return scroll_verdict(metrics)
 
+    def map_ready(self, page: Any) -> None:
+        """Wait for the map to be drawn and laid out, then leave no focus and go up."""
+        page.wait_for_load_state("networkidle")
+        page.locator("[data-testid='topology-map'] canvas").first.wait_for()
+        page.wait_for_timeout(500)  # the layout runs once, without animation
+        page.evaluate(JS_SETTLE)
+
+    def clip_of(self, page: Any, selectors: list[str]) -> dict[str, float] | None:
+        return union_clip(page.evaluate(JS_RECTS, selectors))
+
     # Screenshots
 
     def shoot(
@@ -514,6 +600,7 @@ class Walk:
         language: str,
         element: Any | None = None,
         full_page: bool = False,
+        clip: dict[str, float] | None = None,
     ) -> None:
         file = shot_name(index, name, mode, language)
         names = name_problems(page.evaluate(JS_NAMES), self._generic_links(language))
@@ -527,7 +614,10 @@ class Walk:
             "animations": "disabled",
             "caret": "hide",
         }
-        if element is None:
+        if clip is not None:
+            options["full_page"] = True  # the clip is in page coordinates
+            options["clip"] = clip
+        elif element is None:
             options["full_page"] = full_page
         target.screenshot(**options)
         self.report.shot(file, True)
@@ -682,8 +772,13 @@ def task_topology(walk: Walk) -> None:
         walk.login(page, language)
         walk.go(page, "/topology")
         page.get_by_test_id("topology-tables").wait_for()
-        page.wait_for_timeout(500)  # the layout runs once, without animation
+        walk.map_ready(page)
         if language == "es" and scheme == "light":
+            # The map with its legend, before any keyboard walk moves the page.
+            walk.shoot(
+                page, "11", "topology-collapsed", "light", "es", clip=walk.clip_of(page, MAP)
+            )
+            walk.shoot(page, "13", "legend", "light", "es", element=page.get_by_test_id("legend"))
             controls = page.get_by_role("group", name=walk.t(language, "topology.controls"))
             names = [
                 walk.t(language, f"topology.{k}")
@@ -724,8 +819,6 @@ def task_topology(walk: Walk) -> None:
                 all(w in legend for w in words)
                 and walk.t(language, "topology.legend_inferred_end") in legend,
             )
-            walk.shoot(page, "11", "topology-collapsed", "light", "es")
-            walk.shoot(page, "13", "legend", "light", "es", element=page.get_by_test_id("legend"))
             controls.get_by_role("button", name=walk.t(language, "topology.expand_all")).focus()
             page.keyboard.press("Enter")
             page.wait_for_timeout(500)
@@ -743,8 +836,9 @@ def task_topology(walk: Walk) -> None:
                     "Enter on a table row opens its panel",
                     panel.count() == 1 and panel.inner_text().strip() != "",
                 )
+        walk.map_ready(page)
         index = "14" if scheme == "dark" else "12"
-        walk.shoot(page, index, "topology-expanded", scheme, language)
+        walk.shoot(page, index, "topology-expanded", scheme, language, clip=walk.clip_of(page, MAP))
         walk.logout(page, language)
         context.close()
 
@@ -770,6 +864,21 @@ def task_pages(walk: Walk) -> None:
             report.check("4.4", "a provenance disclosure opens with Enter", bool(opened))
     else:
         report.check("4.4", "device detail (lab-sw-01)", False, "lab-sw-01 is not in the list")
+    walk.go(page, "/traffic")
+    check_cells(walk, page, "1440 px")
+    if show_chart(walk, page, "es"):
+        summary = page.locator("[data-testid='chart-points'] > summary")
+        closed = not summary.evaluate("s => s.parentElement.open")
+        summary.focus()
+        page.keyboard.press("Enter")
+        opened = summary.evaluate("s => s.parentElement.open")
+        shown = page.get_by_test_id("chart-table").is_visible()
+        report.check(
+            "4.4",
+            "the points of the chart are closed and open with Enter",
+            closed and opened and shown,
+            summary.inner_text(),
+        )
     context.close()
 
     context = walk.context("es", viewport=NARROW)
@@ -777,6 +886,10 @@ def task_pages(walk: Walk) -> None:
     walk.login(page, "es")
     for name in ("devices", "monitoring", "traffic"):
         walk.go(page, f"/{name}")
+        over = page.evaluate(JS_PAGE_OVERFLOW)
+        report.check("4.4", f"no sideways page scroll at 390 px ({name})", over <= 1, f"{over}px")
+        if name == "traffic":
+            check_cells(walk, page, "390 px")
         for region in page.locator(".table-scroll").all():
             verdict, detail = walk.arrow_scroll(page, region)
             if verdict is None:
@@ -822,14 +935,44 @@ def task_pages(walk: Walk) -> None:
             walk.go(page, "/monitoring")
             walk.shoot(page, "09", "monitoring", scheme, language)
         walk.go(page, "/traffic")
-        show = page.get_by_role("button", name=walk.t(language, "traffic.show_chart")).first
-        if show.count():
-            show.click()
-            page.wait_for_load_state("networkidle")
-            page.wait_for_timeout(500)
-        walk.shoot(page, "10", "traffic", scheme, language, full_page=True)
+        show_chart(walk, page, language)
+        page.evaluate(JS_SETTLE)
+        for index, name, selectors in TRAFFIC_SECTIONS:
+            clip = walk.clip_of(page, selectors)
+            if clip is None:
+                walk.report.shot(
+                    shot_name(index, name, scheme, language), False, "skipped: section not shown"
+                )
+            else:
+                walk.shoot(page, index, name, scheme, language, clip=clip)
         walk.logout(page, language)
         context.close()
+
+
+def show_chart(walk: Walk, page: Any, language: str) -> bool:
+    """Chart the first interface of the usage table; False if there is none."""
+    show = page.get_by_role("button", name=walk.t(language, "traffic.show_chart")).first
+    if not show.count():
+        return False
+    show.click()
+    page.get_by_test_id("chart-points").wait_for()
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(500)
+    return True
+
+
+def check_cells(walk: Walk, page: Any, width: str) -> None:
+    tops = page.locator(".traffic-tops")
+    if not tops.count():
+        return
+    tables = [t for i in range(tops.count()) for t in tops.nth(i).evaluate(JS_CELLS)]
+    problems = cell_problems(tables)
+    walk.report.check(
+        "4.4",
+        f"top tables fit their card, no mark cut ({width})",
+        not problems,
+        "; ".join(problems[:4]) or f"{len(tables)} tables",
+    )
 
 
 def load_locales(folder: Path) -> dict[str, Any]:
