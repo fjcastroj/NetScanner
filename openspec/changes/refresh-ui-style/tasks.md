@@ -19,9 +19,10 @@
 
   Write `StatusMark` (icon + word + colour) with its tests in both languages
 - [x] 1.6 Use `StatusMark` in the service status indicator, keeping its role and label; update the affected `App.test.tsx` expectations only where markup changes
-- [ ] 1.7 Run frontend lint, test and build as uid 1001 and record the exit codes. Check contrast (the test), and keyboard focus on the login page and the shell
+- [x] 1.7 Run frontend lint, test and build as uid 1001 and record the exit codes. Check contrast (the test), and keyboard focus on the login page and the shell
   - Done in commit `7745aee`: lint 0, test 0 (152 tests), build 0. The contrast test checks 82 pairs; the lowest are 4.77:1 for text, 3.14:1 for non-text and 5.74:1 on coloured backgrounds.
   - **Deferred to the final group (task 5.5):** the keyboard focus check. It is done with Playwright on the lab when the author authorises starting it, together with the screenshots. This task stays open until then.
+  - Closed with the walk-through run on commit `dc6b43b` (task 5.5): the focus on the login page and the shell passed.
 
 ## 2. Side navigation and summary bar (design D6, D7)
 
@@ -41,9 +42,10 @@
   - the host count sent as POST with no query, and the URL unchanged;
   - no `aria-live`.
 - [x] 2.4 Implement `SummaryBar` and add its texts to `es.json` and `en.json`
-- [ ] 2.5 Run frontend lint, test and build as uid 1001 and record the exit codes. Check the keyboard walk-through of the menu (wide and narrow), the focus, and the accessible names of the menu, the bar and the status
+- [x] 2.5 Run frontend lint, test and build as uid 1001 and record the exit codes. Check the keyboard walk-through of the menu (wide and narrow), the focus, and the accessible names of the menu, the bar and the status
   - Done: lint 0, test 0 (167 tests), build 0. The accessible names of the menu, the bar and the status are checked by `shell.test.tsx` and `App.test.tsx`. In `hosts.test.tsx`, the count of page searches leaves out the bar's `{"limit": 1}` request.
   - **Deferred to the final group (task 5.5):** the keyboard walk-through of the menu (wide and narrow) and the visible focus, with Playwright on the lab. This task stays open until then.
+  - Closed with the walk-through run on commit `dc6b43b` (task 5.5): the menu with the keyboard, wide and narrow, and the visible focus passed.
 
 ## 3. Topology map (design D8, D9)
 
@@ -67,9 +69,10 @@
   - the new legend;
   - new texts in `es.json` and `en.json`.
 - [x] 3.4 Update the topology map line in `openspec/config.yaml` from `cose` to `breadthfirst`, with the reason of design D8
-- [ ] 3.5 Run frontend lint, test and build as uid 1001 and record the exit codes. Check keyboard access to the controls, legend and table, the focus, and the accessible names of the legend and the map label
+- [x] 3.5 Run frontend lint, test and build as uid 1001 and record the exit codes. Check keyboard access to the controls, legend and table, the focus, and the accessible names of the legend and the map label
   - Done: lint 0, test 0 (202 tests), build 0. `topology.test.tsx` checks the keyboard order of the controls (including "Rearrange map"), the accessible names of the legend and the map label, and the legend in both languages. `layout.test.ts` measures the layout with the real Cytoscape: stable positions, no overlaps, neighbours under their switch, and arcs for links within a row.
   - **Deferred to the final group (task 5.5):** the keyboard walk-through and visible focus on the lab, and the visual check of the arcs and containers. This task stays open until then.
+  - Closed with the walk-through run on commit `dc6b43b` (task 5.5): the map controls, legend and tables with the keyboard, the label size on the fitted map, collapsed and expanded, and the map screenshots, reviewed by the author, passed.
 
 ## 4. Cards, lists and tables on every page
 
@@ -82,9 +85,10 @@
   - the provenance disclosure opens with the keyboard;
   - no URL carries end-host data.
   - Done by the existing page tests in both languages, which still pass unchanged: the marks keep their words, the provenance disclosure is a native `details` element, and the end-host tests check that no query or detail reaches the URL, history state or storage.
-- [ ] 4.4 Run frontend lint, test and build as uid 1001 and record the exit codes. Check keyboard and focus on every page
+- [x] 4.4 Run frontend lint, test and build as uid 1001 and record the exit codes. Check keyboard and focus on every page
   - Done: lint 0, test 0 (206 tests), build 0.
   - **Deferred to the final group (task 5.5):** the keyboard walk-through and visible focus on every page, with Playwright on the lab. This task stays open until then.
+  - Closed with the walk-through run on commit `dc6b43b` (task 5.5): the keyboard and focus on every page and the narrow-screen checks at 390 and 320 px passed.
 - [x] 4.5 Make the scroll container of every table reachable with the keyboard: `TableScroll` wraps each table in a region with `tabindex="0"` and an accessible name (the translated title of its card or section), with the common focus ring drawn inside
   - Done, asked by the author after group 4 (Modern Web Guidance, responsive-table). `TableScroll.test.tsx` checks the region, its name, its focus and its CSS, and that every table of the pages is wrapped; `pages.test.tsx` and `topology.test.tsx` check the names in Spanish and English. Lint 0, test 0 (209 tests), build 0.
 
@@ -111,7 +115,8 @@
   - The stack test (`scripts/stack_test.py`) was not run: it builds and starts its own stack, which needs the author's authorisation.
 - [x] 5.2 Update the README's browser note with the declared target, and add a `CHANGELOG.md` entry
   - Done: README section "Web interface" (browsers, accessibility) and a "Changed" entry under Unreleased in the changelog.
-- [ ] 5.3 If any group was left unfinished at the deadline (design D10), move its tasks to a follow-up change and reduce the delta spec to what was built
+- [x] 5.3 If any group was left unfinished at the deadline (design D10), move its tasks to a follow-up change and reduce the delta spec to what was built
+  - Not applicable: every group was finished before the deadline, so no task moves to a follow-up change and the delta spec stays whole.
 - [x] 5.4 Propose, without running it, a reproducible way to take screenshots for the report from the lab only (snmpsim and synthetic data), saving them outside the repository
   - Approved by the author (option a: the author runs the command). `scripts/ui_walkthrough.py` runs in an ephemeral `mcr.microsoft.com/playwright/python:v1.49.0-noble` container as uid 1001, against the author's running stack, and only reads from it:
     - every request other than GET is aborted and fails the run, except the login, the logout and the two end-host queries (search and detail), which carry the address in the body;
@@ -119,9 +124,10 @@
     - a screenshot is refused, and the run fails, when the page shows a device name that does not start with `lab-` or an address outside the lab and documentation ranges;
     - images and `report.json` go to `C:\desarrollos\NetScanner-capturas\`.
   - `scripts/tests/test_ui_walkthrough.py` checks the guard, the lab-data rules and the password handling (35 tests). A smoke run on a synthetic page in the same image, with no network, checked the guard, the Tab walk and a refused screenshot.
-- [ ] 5.5 Only with the author's authorisation to start the lab: run the keyboard checks of every group with Playwright on the lab stack (snmpsim and synthetic data):
+- [x] 5.5 Only with the author's authorisation to start the lab: run the keyboard checks of every group with Playwright on the lab stack (snmpsim and synthetic data):
   - focus on the login page and the shell (task 1.7);
   - the menu, the summary bar, the map controls, the legend and the tables;
   - the screenshots of task 5.4, saved outside the repository.
 
   Then close task 1.7 and the open keyboard checks of the other groups.
+  - Done by the author on commit `dc6b43b`, with `scripts/ui_walkthrough.py` against the lab stack: exit 0, 66 of 66 checks passed, 34 screenshots saved outside the repository and reviewed by the author, and no forbidden request. Tasks 1.7, 2.5, 3.5 and 4.4 are closed with it.
