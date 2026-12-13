@@ -5,68 +5,154 @@
  * Computer Engineering, Universidad Internacional de La Rioja (UNIR).
  */
 
-// Topology page (RF-21; add-topology-view D8, web-ui spec). The map is drawn
-// by Cytoscape.js, loaded on this page only (its own chunk), from the elements
-// of `toElements`. Everything the map shows is also in the tables below it,
-// which are the keyboard and screen-reader way through the page: selecting a
-// row opens the same detail panel as selecting on the map.
+// Topology page (RF-21; add-topology-view D8, refresh-ui-style D8, web-ui
+// spec). The map is drawn by Cytoscape.js, loaded on this page only (its own
+// chunk), from the elements of `toElements`, with the built-in breadthfirst
+// layout and fixed options, so the same topology lands in the same places.
+// Everything the map shows is also in the tables below it, which are the
+// keyboard and screen-reader way through the page: selecting a row opens the
+// same detail panel as selecting on the map. Vendors of managed nodes come
+// from the existing device list; without it the map has no vendors.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
-import { api, ApiError, type Topology, type TopologyGroup, type TopologyLink, type TopologyNode } from '../api'
+import {
+  api,
+  ApiError,
+  type DeviceSummary,
+  type Page,
+  type Topology,
+  type TopologyGroup,
+  type TopologyLink,
+  type TopologyNode,
+} from '../api'
+import { Icon } from '../icons'
 import { formatTime } from '../Provenance'
-import { groupLabel, nodeLabel, toElements, visible } from '../topology/elements'
+import {
+  arrangeRows,
+  groupLabel,
+  layoutOptions,
+  nodeLabel,
+  routeLinks,
+  sameRowArc,
+  segmentStyle,
+  toElements,
+  vendorOf,
+  visible,
+  type VendorMark,
+  type Vendors,
+} from '../topology/elements'
+import { LABEL_FONT, mapStyle, readTheme } from '../topology/style'
+import { TableScroll } from '../TableScroll'
 
 type Cy = {
   destroy: () => void
-  on: (event: string, selector: string, handler: (e: { target: { data: (k: string) => string } }) => void) => void
+  on: {
+    (event: string, selector: string, handler: (e: { target: { data: (k: string) => string } }) => void): void
+    (event: string, handler: () => void): void
+  }
   $: (selector: string) => { unselect: () => void }
-  getElementById: (id: string) => { select: () => void; empty?: () => boolean }
+  getElementById: (id: string) => { select: () => void; empty?: () => boolean; position: (p: CyPosition) => void }
   fit: () => void
   zoom: (level?: number) => number
+  layout: (options: unknown) => { run: () => void }
+  style: (style: unknown) => void
+  edges: () => CyEdge[]
+  nodes: () => CyNode[]
+  batch: (fn: () => void) => void
 }
 
-// Shapes and line styles, not colour alone, tell the types apart (D8).
-const STYLE = [
-  {
-    selector: 'node',
-    style: {
-      label: 'data(label)',
-      'text-wrap': 'wrap',
-      'text-valign': 'bottom',
-      'text-margin-y': 4,
-      'font-size': 10,
-      width: 26,
-      height: 26,
-      'background-color': '#6b7280',
-      'border-width': 1,
-      'border-color': '#374151',
-    },
-  },
-  { selector: 'node.managed', style: { shape: 'round-rectangle', 'background-color': '#2563eb', width: 34 } },
-  { selector: 'node.unmanaged', style: { shape: 'ellipse', 'background-color': '#9ca3af' } },
-  { selector: 'node.ambiguous', style: { shape: 'diamond', 'background-color': '#f59e0b' } },
-  { selector: 'node.group', style: { shape: 'hexagon', 'background-color': '#a78bfa', width: 34, height: 30 } },
-  { selector: 'node.isolated', style: { 'border-style': 'dashed', 'border-width': 3, 'border-color': '#dc2626' } },
-  { selector: 'edge', style: { width: 2, 'curve-style': 'bezier', 'line-color': '#4b5563' } },
-  { selector: 'edge.confirmed', style: { 'line-style': 'solid', width: 3, 'line-color': '#15803d' } },
-  { selector: 'edge.one-sided', style: { 'line-style': 'dashed' } },
-  { selector: 'edge.disagree', style: { 'line-style': 'dotted', 'line-color': '#b45309' } },
-  { selector: 'edge.group-link', style: { width: 1, 'line-color': '#a78bfa' } },
-  { selector: '.stale', style: { opacity: 0.45 } },
-  { selector: ':selected', style: { 'overlay-color': '#2563eb', 'overlay-opacity': 0.25, 'overlay-padding': 6 } },
-]
+type CyPosition = { x: number; y: number }
+type CyNode = {
+  id: () => string
+  isChildless: () => boolean
+  position: () => CyPosition
+  renderedBoundingBox: () => { x1: number; y1: number; x2: number; y2: number }
+  data: (key: string) => string | undefined
+}
+type CyEdge = {
+  id: () => string
+  source: () => { id: () => string; position: () => CyPosition }
+  target: () => { id: () => string; position: () => CyPosition }
+  data: (key: string, value: number | string) => void
+  addClass: (name: string) => void
+  removeClass: (name: string) => void
+}
+
+// After each layout run (design D8): every row is placed again, compactly, with
+// the members of an expanded group as a grid inside their container; links
+// between rows get their own routed path, and links between two nodes of the
+// same row become arcs over the row.
+function arrange(instance: Cy) {
+  const placed = instance
+    .nodes()
+    .filter((n) => n.isChildless())
+    .map((n) => ({ id: n.id(), ...n.position(), ...(n.data('parent') ? { parent: n.data('parent') } : {}) }))
+  const edges = instance.edges()
+  const links = edges.map((e) => ({ id: e.id(), source: e.source().id(), target: e.target().id() }))
+  const arranged = arrangeRows(placed, links)
+  instance.batch(() => {
+    for (const [id, p] of arranged.positions) instance.getElementById(id).position({ ...p })
+  })
+  const routes = routeLinks(arranged, links)
+  for (const edge of edges) {
+    const route = routes.get(edge.id())
+    const arc = sameRowArc(edge.source().position(), edge.target().position())
+    edge.removeClass('same-row')
+    edge.removeClass('routed')
+    if (route) {
+      const style = segmentStyle(route, edge.source().position(), edge.target().position())
+      for (const [key, value] of Object.entries(style)) edge.data(key, value)
+      edge.addClass('routed')
+    } else if (arc !== null) {
+      edge.data('arc', arc)
+      edge.addClass('same-row')
+    }
+  }
+}
+
+// A dragged node leaves its routed links behind: they go back to plain
+// right-angle links until the map is rearranged.
+function unroute(instance: Cy) {
+  for (const edge of instance.edges()) edge.removeClass('routed')
+}
+
+// What the controls of the page can do with the map.
+type MapControls = {
+  zoom: (level?: number) => number
+  fit: () => void
+  rearrange: () => void
+}
+
+const DEVICE_PAGE = 500
+
+// Every device of the inventory, page by page until the total, keyed by id,
+// keeping only a known vendor with its origin.
+export async function loadVendors(): Promise<Map<number, VendorMark>> {
+  const vendors = new Map<number, VendorMark>()
+  let offset = 0
+  for (;;) {
+    const page = await api.get<Page<DeviceSummary>>(`/api/devices?limit=${DEVICE_PAGE}&offset=${offset}`)
+    for (const device of page.items) {
+      const vendor = vendorOf(device.vendor)
+      if (vendor) vendors.set(device.id, vendor)
+    }
+    offset += page.items.length
+    if (page.items.length === 0 || offset >= page.total) return vendors
+  }
+}
 
 type Load =
   | { state: 'loading' }
   | { state: 'error' }
   | { state: 'limit'; count: number | null; max: number | null }
-  | { state: 'ready'; topology: Topology }
+  | { state: 'ready'; topology: Topology; vendors: Vendors }
 
 function TopologyMap({
   topology,
+  vendors,
   hideStale,
   expanded,
   selected,
@@ -74,34 +160,64 @@ function TopologyMap({
   onReady,
 }: {
   topology: Topology
+  vendors: Vendors
   hideStale: boolean
   expanded: ReadonlySet<string>
   selected: string | null
   onSelect: (ref: string) => void
-  onReady: (cy: Cy | null) => void
+  onReady: (controls: MapControls | null) => void
 }) {
   const { t } = useTranslation()
   const container = useRef<HTMLDivElement>(null)
   const cy = useRef<Cy | null>(null)
   const elements = useMemo(
-    () => toElements(topology, { hideStale, expanded }, t),
-    [topology, hideStale, expanded, t],
+    () => toElements(topology, { hideStale, expanded }, t, vendors),
+    [topology, hideStale, expanded, t, vendors],
   )
 
   useEffect(() => {
     let cancelled = false
     void import('cytoscape').then(({ default: cytoscape }) => {
       if (cancelled || !container.current) return
+      const layout = layoutOptions(elements)
       const instance = cytoscape({
         container: container.current,
         elements,
-        style: STYLE,
-        layout: { name: 'cose', animate: false },
+        style: mapStyle(readTheme()),
+        layout,
         wheelSensitivity: 0.3,
       } as never) as unknown as Cy
+      arrange(instance)
+      instance.fit()
+      // For the walk-through: the size of a card label on screen (its
+      // legibility check) and where the first expanded group is drawn, with
+      // its label (its screenshot). Sizes and positions only, no names.
+      const showSizes = () => {
+        const map = container.current
+        if (!map) return
+        map.dataset.labelPx = (LABEL_FONT * instance.zoom()).toFixed(1)
+        const group = instance.nodes().find((n) => !n.isChildless())
+        if (group) {
+          const b = group.renderedBoundingBox()
+          map.dataset.groupBox = [b.x1, b.y1, b.x2, b.y2].map((v) => Math.round(v)).join(' ')
+        } else {
+          delete map.dataset.groupBox
+        }
+      }
+      showSizes()
+      instance.on('zoom pan', showSizes)
       instance.on('tap', 'node, edge', (e) => onSelect(e.target.data('ref')))
+      instance.on('drag', 'node', () => unroute(instance))
       cy.current = instance
-      onReady(instance)
+      onReady({
+        zoom: (level?: number) => instance.zoom(level),
+        fit: () => instance.fit(),
+        rearrange: () => {
+          instance.layout(layout).run()
+          arrange(instance)
+          instance.fit()
+        },
+      })
     })
     return () => {
       cancelled = true
@@ -110,6 +226,15 @@ function TopologyMap({
       onReady(null)
     }
   }, [elements, onSelect, onReady])
+
+  // The map's colours follow a change of the system colour scheme.
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-color-scheme: dark)')
+    if (!query) return
+    const restyle = () => cy.current?.style(mapStyle(readTheme()))
+    query.addEventListener('change', restyle)
+    return () => query.removeEventListener('change', restyle)
+  }, [])
 
   useEffect(() => {
     if (!cy.current) return
@@ -125,24 +250,42 @@ function TopologyMap({
   return <div ref={container} className="topology-map" role="img" aria-label={label} data-testid="topology-map" />
 }
 
+// The legend is text; the swatches beside it are decorative.
 function Legend() {
   const { t } = useTranslation()
+  const nodeIcon = { managed: 'devices', unmanaged: 'neighbor', ambiguous: 'ambiguous', group: 'group' } as const
   return (
     <div className="card topology-legend" data-testid="legend">
       <h3>{t('topology.legend')}</h3>
-      <ul>
-        {(['managed', 'unmanaged', 'ambiguous', 'group', 'isolated'] as const).map((kind) => (
+      <h4>{t('topology.legend_nodes')}</h4>
+      <ul data-testid="legend-nodes">
+        {(['managed', 'unmanaged', 'ambiguous', 'group'] as const).map((kind) => (
           <li key={kind}>
-            <span className={`legend-node legend-${kind}`} aria-hidden="true" /> {t(`topology.legend_node.${kind}`)}
+            <span className={`legend-node legend-${kind}`} aria-hidden="true">
+              <Icon name={nodeIcon[kind]} />
+            </span>{' '}
+            {t(`topology.legend_node.${kind}`)}
           </li>
         ))}
+        {(['container', 'isolated', 'stale'] as const).map((kind) => (
+          <li key={kind}>
+            <span className={`legend-node legend-${kind}`} aria-hidden="true" />{' '}
+            {t(kind === 'stale' ? 'topology.legend_stale' : `topology.legend_node.${kind}`)}
+          </li>
+        ))}
+      </ul>
+      <h4>{t('topology.legend_links')}</h4>
+      <ul data-testid="legend-links">
         {(['confirmed', 'one_sided', 'disagree'] as const).map((kind) => (
           <li key={kind}>
             <span className={`legend-line legend-${kind}`} aria-hidden="true" /> {t(`topology.legend_link.${kind}`)}
           </li>
         ))}
-        <li>
-          <span className="legend-node legend-stale" aria-hidden="true" /> {t('topology.legend_stale')}
+        <li data-testid="legend-group-link">
+          <span className="legend-line legend-group-link" aria-hidden="true" /> {t('topology.legend_group_link')}
+        </li>
+        <li data-testid="legend-inferred-end">
+          <span className="legend-line legend-inferred-end" aria-hidden="true" /> {t('topology.legend_inferred_end')}
         </li>
       </ul>
     </div>
@@ -365,64 +508,68 @@ function Tables({
   return (
     <div className="card" data-testid="topology-tables">
       <h3>{t('topology.nodes_table', { count: shown.nodes.length + shown.groups.length })}</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>{t('topology.col.name')}</th>
-            <th>{t('topology.col.kind')}</th>
-            <th>{t('topology.col.state')}</th>
-            <th>{t('topology.col.detail')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.nodes.map((n) => (
-            <tr key={n.id} data-testid={`row-${n.id}`}>
-              <td>{nodeName(topology, n.id, t)}</td>
-              <td>{n.kind === 'unmanaged' ? t(`topology.kind.${n.role ?? 'unknown'}`) : t(`topology.node_kind.${n.kind}`)}</td>
-              <td>
-                {[n.isolated ? t('topology.isolated') : null, n.stale ? t('provenance.stale_short') : null]
-                  .filter(Boolean)
-                  .join(', ') || '—'}
-              </td>
-              <td>{select(n.id)}</td>
+      <TableScroll label={t('topology.nodes_table', { count: shown.nodes.length + shown.groups.length })}>
+        <table>
+          <thead>
+            <tr>
+              <th>{t('topology.col.name')}</th>
+              <th>{t('topology.col.kind')}</th>
+              <th>{t('topology.col.state')}</th>
+              <th>{t('topology.col.detail')}</th>
             </tr>
-          ))}
-          {shown.groups.map((g) => (
-            <tr key={g.id} data-testid={`row-${g.id}`}>
-              <td>{groupLabel(g, t)}</td>
-              <td>{t('topology.node_kind.group')}</td>
-              <td>{g.stale ? t('provenance.stale_short') : '—'}</td>
-              <td>{select(g.id)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.nodes.map((n) => (
+              <tr key={n.id} data-testid={`row-${n.id}`}>
+                <td>{nodeName(topology, n.id, t)}</td>
+                <td>{n.kind === 'unmanaged' ? t(`topology.kind.${n.role ?? 'unknown'}`) : t(`topology.node_kind.${n.kind}`)}</td>
+                <td>
+                  {[n.isolated ? t('topology.isolated') : null, n.stale ? t('provenance.stale_short') : null]
+                    .filter(Boolean)
+                    .join(', ') || '—'}
+                </td>
+                <td>{select(n.id)}</td>
+              </tr>
+            ))}
+            {shown.groups.map((g) => (
+              <tr key={g.id} data-testid={`row-${g.id}`}>
+                <td>{groupLabel(g, t)}</td>
+                <td>{t('topology.node_kind.group')}</td>
+                <td>{g.stale ? t('provenance.stale_short') : '—'}</td>
+                <td>{select(g.id)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
       <h3>{t('topology.links_table', { count: shown.links.length })}</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>{t('topology.col.ends')}</th>
-            <th>{t('topology.col.class')}</th>
-            <th>{t('topology.col.state')}</th>
-            <th>{t('topology.col.detail')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.links.map((l) => (
-            <tr key={l.id} data-testid={`row-${l.id}`}>
-              <td>
-                {endText(topology, l.ends[0], t)} — {endText(topology, l.ends[1], t)}
-              </td>
-              <td>
-                {t(`topology.link_class.${l.class}`)}
-                {l.mutual_ports_disagree ? ` (${t('topology.legend_link.disagree')})` : ''}
-              </td>
-              <td>{l.stale ? t('provenance.stale_short') : '—'}</td>
-              <td>{select(l.id)}</td>
+      <TableScroll label={t('topology.links_table', { count: shown.links.length })}>
+        <table>
+          <thead>
+            <tr>
+              <th>{t('topology.col.ends')}</th>
+              <th>{t('topology.col.class')}</th>
+              <th>{t('topology.col.state')}</th>
+              <th>{t('topology.col.detail')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.links.map((l) => (
+              <tr key={l.id} data-testid={`row-${l.id}`}>
+                <td>
+                  {endText(topology, l.ends[0], t)} — {endText(topology, l.ends[1], t)}
+                </td>
+                <td>
+                  {t(`topology.link_class.${l.class}`)}
+                  {l.mutual_ports_disagree ? ` (${t('topology.legend_link.disagree')})` : ''}
+                </td>
+                <td>{l.stale ? t('provenance.stale_short') : '—'}</td>
+                <td>{select(l.id)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
     </div>
   )
 }
@@ -433,12 +580,14 @@ export function TopologyPage() {
   const [hideStale, setHideStale] = useState(false)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
-  const [cy, setCy] = useState<Cy | null>(null)
+  const [cy, setCy] = useState<MapControls | null>(null)
 
   useEffect(() => {
+    // The vendors are optional: if the device list fails, the map has none.
+    const vendors = loadVendors().catch(() => new Map<number, VendorMark>())
     api
       .get<Topology>('/api/topology')
-      .then((topology) => setLoad({ state: 'ready', topology }))
+      .then(async (topology) => setLoad({ state: 'ready', topology, vendors: await vendors }))
       .catch((e) => {
         if (e instanceof ApiError && e.problems.some((p) => p.reason === 'topology_limit')) {
           setLoad({ state: 'limit', count: e.numbers.count ?? null, max: e.numbers.max_elements ?? null })
@@ -466,7 +615,7 @@ export function TopologyPage() {
       </p>
     )
 
-  const { topology } = load
+  const { topology, vendors } = load
   const node = topology.nodes.find((n) => n.id === selected)
   const link = topology.links.find((l) => l.id === selected)
   const group = topology.groups.find((g) => g.id === selected)
@@ -493,10 +642,14 @@ export function TopologyPage() {
         <button type="button" disabled={!cy} onClick={() => cy?.fit()}>
           {t('topology.fit')}
         </button>
+        <button type="button" disabled={!cy} onClick={() => cy?.rearrange()}>
+          {t('topology.rearrange')}
+        </button>
       </div>
       <div className="topology-layout">
         <TopologyMap
           topology={topology}
+          vendors={vendors}
           hideStale={hideStale}
           expanded={expanded}
           selected={selected}

@@ -11,7 +11,8 @@
     "hosts": "End hosts",
     "monitoring": "Monitoring",
     "topology": "Topology",
-    "traffic": "Traffic"
+    "traffic": "Traffic",
+    "menu": "Menu"
   },
   "language": {
     "label": "Language",
@@ -23,6 +24,19 @@
     "checking": "Checking the service…",
     "available": "Service available",
     "unavailable": "Service unavailable"
+  },
+  "summary": {
+    "label": "Summary",
+    "devices": "Devices",
+    "hosts": "End hosts",
+    "latest_run": "Latest discovery",
+    "no_run": "No run yet"
+  },
+  "state": {
+    "ok": "OK",
+    "warning": "Warning",
+    "error": "Error",
+    "nodata": "No data"
   },
   "common": {
     "loading": "Loading…"
@@ -547,6 +561,7 @@
     "zoom_in": "Zoom in",
     "zoom_out": "Zoom out",
     "fit": "Fit to screen",
+    "rearrange": "Rearrange map",
     "map_label": "Topology map: {{nodes}} nodes, {{links}} links and {{groups}} groups. The tables below list the same elements.",
     "legend": "Legend",
     "legend_node": {
@@ -554,14 +569,19 @@
       "unmanaged": "neighbour not in the inventory",
       "ambiguous": "ambiguous identity",
       "group": "collapsed group",
-      "isolated": "managed device with no known adjacencies (dashed border)"
+      "isolated": "managed device with no known adjacencies (dashed border)",
+      "container": "expanded group: its members inside a container (dashed outline)"
     },
     "legend_link": {
-      "confirmed": "confirmed: both ends report each other (thick solid line)",
-      "one_sided": "seen from one side (dashed line)",
+      "confirmed": "confirmed from both ends (thick solid line)",
+      "one_sided": "seen from one end only (dashed line)",
       "disagree": "mutual report with different ports (dotted line)"
     },
     "legend_stale": "faded: stale",
+    "legend_nodes": "Nodes",
+    "legend_links": "Links",
+    "legend_group_link": "link to a collapsed group (thin solid line to the group node)",
+    "legend_inferred_end": "hollow circle at a link end: the identity of that end is inferred (not a line style)",
     "isolated": "no known adjacencies",
     "isolated_explanation": "No device has reported an adjacency with it over LLDP or CDP. This does not mean it is disconnected: it may not send LLDP (a firewall, for example), its neighbours may not be in the inventory, or its neighbour tables may not have answered. Links inferred from MAC or ARP tables are not shown.",
     "ambiguous_label": "{{name}} (ambiguous)",
@@ -619,7 +639,7 @@
     },
     "link_class": {
       "confirmed": "Confirmed link",
-      "one_sided": "Seen from one side"
+      "one_sided": "Seen from one end only"
     },
     "identity_status": {
       "linked": "device of the inventory",
@@ -678,8 +698,9 @@
     "show_chart": "Show",
     "chart_title": "{{device}} · {{name}}",
     "chart_note": "Solid lines: estimated from flow samples. Dashed lines: observed counter samples.",
-    "chart_label": "Rates of {{name}} over time; the table below lists the same points",
+    "chart_label": "Rates of {{name}} over time; “Show the points of the chart”, below, lists the same points",
     "chart_table": "Points of the chart",
+    "chart_table_show": "Show the points of the chart ({{value}})",
     "interval": "Interval",
     "series": {
       "est_in": "Estimated in",

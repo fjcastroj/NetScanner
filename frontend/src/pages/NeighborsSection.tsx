@@ -28,6 +28,7 @@ import {
   type Value,
 } from '../api'
 import { displayValue, formatTime, Provenance } from '../Provenance'
+import { TableScroll } from '../TableScroll'
 
 const TABLES = ['LLDP-MIB::lldpRemTable', 'LLDP-MIB::lldpRemManAddrTable', 'CISCO-CDP-MIB::cdpCacheTable']
 
@@ -318,25 +319,27 @@ export function NeighborsSection({ deviceId }: { deviceId: string }) {
           <TableStates tables={view.tables} />
         </>
       ) : (
-        <table className="neighbors">
-          <thead>
-            <tr>
-              <th>{t('neighbors.col.protocol')}</th>
-              <th>{t('neighbors.col.local_port')}</th>
-              <th>{t('neighbors.col.system')}</th>
-              <th>{t('neighbors.col.chassis')}</th>
-              <th>{t('neighbors.col.remote_port')}</th>
-              <th>{t('neighbors.col.capabilities')}</th>
-              <th>{t('neighbors.col.addresses')}</th>
-              <th>{t('neighbors.col.match')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.items.map((item) => (
-              <Row key={item.id} item={item} />
-            ))}
-          </tbody>
-        </table>
+        <TableScroll label={t('neighbors.title', { count: view.items.length })}>
+          <table className="neighbors">
+            <thead>
+              <tr>
+                <th>{t('neighbors.col.protocol')}</th>
+                <th>{t('neighbors.col.local_port')}</th>
+                <th>{t('neighbors.col.system')}</th>
+                <th>{t('neighbors.col.chassis')}</th>
+                <th>{t('neighbors.col.remote_port')}</th>
+                <th>{t('neighbors.col.capabilities')}</th>
+                <th>{t('neighbors.col.addresses')}</th>
+                <th>{t('neighbors.col.match')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.items.map((item) => (
+                <Row key={item.id} item={item} />
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </div>
   )

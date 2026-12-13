@@ -12,6 +12,7 @@ import { Link, useSearchParams } from 'react-router'
 
 import { api, type DeviceSummary, type Page } from '../api'
 import { displayValue, formatTime, Provenance } from '../Provenance'
+import { TableScroll } from '../TableScroll'
 
 export const PAGE_SIZE = 100
 const VALUES = ['name', 'vendor', 'model', 'software_version'] as const
@@ -42,42 +43,44 @@ export function DevicesPage() {
       {page.items.length === 0 ? (
         <p>{t('devices.none')}</p>
       ) : (
-        <table className="devices">
-          <thead>
-            <tr>
-              {VALUES.map((v) => (
-                <th key={v}>{t(`devices.${v}`)}</th>
-              ))}
-              <th>{t('devices.management_address')}</th>
-              <th>{t('devices.interfaces')}</th>
-              <th>{t('devices.first_seen')}</th>
-              <th>{t('devices.last_seen')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.items.map((d) => (
-              <tr key={d.id}>
+        <TableScroll label={t('nav.devices')}>
+          <table className="devices">
+            <thead>
+              <tr>
                 {VALUES.map((v) => (
-                  <td key={v}>
-                    {v === 'name' ? (
-                      <Link to={`/devices/${d.id}`}>{displayValue(d.name) === '—' ? `#${d.id}` : displayValue(d.name)}</Link>
-                    ) : (
-                      displayValue(d[v])
-                    )}
-                    <Provenance value={d[v]} />
-                  </td>
+                  <th key={v}>{t(`devices.${v}`)}</th>
                 ))}
-                <td>{d.management_address ?? '—'}</td>
-                <td>{d.interface_count}</td>
-                <td>{formatTime(d.first_seen_at, language)}</td>
-                <td>
-                  {formatTime(d.last_seen_at, language)}
-                  {d.stale && <span className="badge badge-stale">{t('provenance.stale_short')}</span>}
-                </td>
+                <th>{t('devices.management_address')}</th>
+                <th>{t('devices.interfaces')}</th>
+                <th>{t('devices.first_seen')}</th>
+                <th>{t('devices.last_seen')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {page.items.map((d) => (
+                <tr key={d.id}>
+                  {VALUES.map((v) => (
+                    <td key={v}>
+                      {v === 'name' ? (
+                        <Link to={`/devices/${d.id}`}>{displayValue(d.name) === '—' ? `#${d.id}` : displayValue(d.name)}</Link>
+                      ) : (
+                        displayValue(d[v])
+                      )}
+                      <Provenance value={d[v]} />
+                    </td>
+                  ))}
+                  <td>{d.management_address ?? '—'}</td>
+                  <td>{d.interface_count}</td>
+                  <td>{formatTime(d.first_seen_at, language)}</td>
+                  <td>
+                    {formatTime(d.last_seen_at, language)}
+                    {d.stale && <span className="badge badge-stale">{t('provenance.stale_short')}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
       <p className="pager">
         {t('devices.range', {

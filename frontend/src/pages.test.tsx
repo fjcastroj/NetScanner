@@ -267,6 +267,38 @@ describe('discovery screen', () => {
     const button = screen.getByRole('button', { name: en.discovery.start }) as HTMLButtonElement
     expect(button.disabled).toBe(false)
   })
+
+  // refresh-ui-style D4: a run status is its word, with an icon hidden from
+  // assistive technologies; the colour only reinforces both.
+  for (const [status, state, language] of [
+    ['failed', 'error', 'es'],
+    ['completed', 'ok', 'en'],
+    ['interrupted', 'warning', 'es'],
+    ['running', 'nodata', 'en'],
+  ] as const) {
+    it(`shows a ${status} run as its word with the ${state} mark, in the run card and the history (${language})`, async () => {
+      const run = { ...running, status, finished_at: status === 'running' ? null : '2026-11-08T10:01:00+00:00' }
+      stubApi({
+        'GET /api/runs': { body: { total: 1, limit: 20, offset: 0, items: [run] } },
+        'GET /api/runs/7': { body: run },
+      })
+      await renderAt('/discovery', language)
+      await act(async () => {})
+      const words = (language === 'es' ? es : en).runs[status]
+      const card = screen.getByRole('heading', { name: (language === 'es' ? es : en).discovery.run.replace('{{id}}', '7') }).closest('.card')!
+      const table = screen.getByRole('table')
+      // The history scrolls in a region named by its card title, in the Tab order.
+      const region = screen.getByRole('region', { name: (language === 'es' ? es : en).discovery.history })
+      expect(region.getAttribute('tabindex')).toBe('0')
+      expect(region.contains(table)).toBe(true)
+      for (const place of [card, table]) {
+        const mark = place.querySelector('.status-mark')!
+        expect(mark.classList.contains(`status-mark-${state}`)).toBe(true)
+        expect(mark.textContent).toBe(words)
+        expect(mark.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+      }
+    })
+  }
 })
 
 describe('provenance', () => {

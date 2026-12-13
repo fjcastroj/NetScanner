@@ -199,6 +199,8 @@ describe('traffic page', () => {
     await renderTraffic('en')
     const row = screen.getByTestId('usage-1:524')
     expect(within(row).getAllByText('estimated').length).toBeGreaterThan(0)
+    // The interface name keeps to one line (.if-name, white-space: nowrap).
+    expect(within(row).getByText('ge-0/0/23').className).toBe('if-name')
     expect(within(screen.getByTestId('usage-1:4242')).getByText('not in the inventory')).toBeTruthy()
     fireEvent.click(within(row).getByRole('button', { name: 'Show' }))
     await vi.waitFor(() => expect(plots.made.length).toBeGreaterThan(0))
@@ -217,7 +219,17 @@ describe('traffic page', () => {
     expect(plot.opts.series[0].value?.(null, at)).toBe(clock.format(new Date(at * 1000)))
     expect(plot.opts.series[3].value?.(null, 2_859_827.2)).toBe('2.86 Mbit/s')
     expect(plot.opts.series[3].value?.(null, null)).toBe('—')
-    const table = screen.getByTestId('chart-table')
+    // The points are the accessible alternative to the chart, in a native
+    // disclosure closed by default.
+    const points = screen.getByTestId('chart-points') as HTMLDetailsElement
+    expect(points.tagName).toBe('DETAILS')
+    expect(points.open).toBe(false)
+    const summary = points.querySelector('summary')
+    expect(summary?.textContent).toBe('Show the points of the chart (2)')
+    expect(summary?.parentElement).toBe(points)
+    fireEvent.click(summary as HTMLElement)
+    expect(points.open).toBe(true)
+    const table = within(points).getByTestId('chart-table')
     expect(within(table).getAllByRole('row')).toHaveLength(3)
     expect(within(table).getAllByText('2.86 Mbit/s')).toHaveLength(3)
     expect(within(table).getAllByText('observed')).toHaveLength(1)
@@ -268,5 +280,24 @@ describe('traffic page', () => {
     expect(within(senders).getByText('otros')).toBeTruthy()
     expect(within(screen.getByTestId('usage-1:524')).getByText('5,72 Mbit/s')).toBeTruthy()
     expect(screen.getByTestId('accepted-total').textContent).toBe('20 datagramas aceptados en este intervalo.')
+  })
+
+  it('names the closed points of the chart in Spanish and opens them from the keyboard focus', async () => {
+    stubApi()
+    await renderTraffic('es')
+    fireEvent.click(within(screen.getByTestId('usage-1:524')).getByRole('button', { name: 'Ver' }))
+    await vi.waitFor(() => expect(plots.made.length).toBeGreaterThan(0))
+    const points = screen.getByTestId('chart-points') as HTMLDetailsElement
+    expect(points.open).toBe(false)
+    const summary = points.querySelector('summary') as HTMLElement
+    expect(summary.textContent).toBe('Ver los puntos de la gráfica (2)')
+    // A summary is focusable without a tabindex; the browser opens it with
+    // Enter or Space (checked in the browser by scripts/ui_walkthrough.py).
+    expect(summary.hasAttribute('tabindex')).toBe(false)
+    summary.focus()
+    expect(document.activeElement).toBe(summary)
+    expect(screen.getByTestId('traffic-chart').getAttribute('aria-label')).toContain(
+      '«Ver los puntos de la gráfica», debajo',
+    )
   })
 })

@@ -19,6 +19,9 @@ import { Link } from 'react-router'
 
 import { api, type Monitoring, type MonitoredInterface, type OctetRate } from '../api'
 import { formatTime, relativeAge } from '../Provenance'
+import { StatusMark } from '../StatusMark'
+import { MONITORING_STATE } from '../statusStates'
+import { TableScroll } from '../TableScroll'
 
 export const REFRESH_MS = 30_000
 
@@ -113,12 +116,12 @@ function Row({ item }: { item: MonitoredInterface }) {
         <Link to={`/devices/${item.device_id}`}>{item.device_name || t('device.title', { id: item.device_id })}</Link>
       </td>
       <td>
-        {interfaceName(item)}
+        <span className="if-name">{interfaceName(item)}</span>
         {item.if_descr && item.if_descr !== item.if_name && <div className="muted">{item.if_descr}</div>}
       </td>
       <td>{item.speed_bps ? formatBitRate(item.speed_bps, language) : '—'}</td>
       <td data-testid="status">
-        <span className={`badge badge-status-${item.status}`}>{t(`monitoring.status.${item.status}`)}</span>
+        <StatusMark state={MONITORING_STATE[item.status] ?? 'nodata'}>{t(`monitoring.status.${item.status}`)}</StatusMark>
       </td>
       <td data-testid="latest-sample">
         {item.latest_sample_at === null ? (
@@ -199,25 +202,27 @@ export function MonitoringPage() {
             <p>{t('monitoring.none')}</p>
           ) : (
             <div className="card">
-              <table className="monitoring">
-                <thead>
-                  <tr>
-                    <th>{t('monitoring.device')}</th>
-                    <th>{t('monitoring.interface')}</th>
-                    <th>{t('monitoring.speed')}</th>
-                    <th>{t('monitoring.state')}</th>
-                    <th>{t('monitoring.latest_sample')}</th>
-                    <th>{t('monitoring.in')}</th>
-                    <th>{t('monitoring.out')}</th>
-                    <th>{t('monitoring.flags_title')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.items.map((item) => (
-                    <Row key={item.selection_id} item={item} />
-                  ))}
-                </tbody>
-              </table>
+              <TableScroll label={t('monitoring.title')}>
+                <table className="monitoring">
+                  <thead>
+                    <tr>
+                      <th>{t('monitoring.device')}</th>
+                      <th>{t('monitoring.interface')}</th>
+                      <th>{t('monitoring.speed')}</th>
+                      <th>{t('monitoring.state')}</th>
+                      <th>{t('monitoring.latest_sample')}</th>
+                      <th>{t('monitoring.in')}</th>
+                      <th>{t('monitoring.out')}</th>
+                      <th>{t('monitoring.flags_title')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.items.map((item) => (
+                      <Row key={item.selection_id} item={item} />
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
             </div>
           )}
         </>

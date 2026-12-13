@@ -34,6 +34,7 @@ import {
   type PortRoleInfo,
 } from '../api'
 import { formatTime, relativeAge } from '../Provenance'
+import { TableScroll } from '../TableScroll'
 
 const PAGE_SIZE = 50
 
@@ -115,12 +116,25 @@ function Age({ iso, stale }: { iso: string; stale: boolean }) {
   )
 }
 
+// One entry per address for the list: the same address may come from several
+// sources (switches, tables). The entry kept is the most current one: current
+// and not stale, then current, then not current; the detail shows every source.
+export function uniqueAddresses(addresses: HostAddress[]): HostAddress[] {
+  const rank = (a: HostAddress) => (a.current ? (a.stale ? 1 : 0) : 2)
+  const best = new Map<string, HostAddress>()
+  for (const a of addresses) {
+    const kept = best.get(a.address)
+    if (!kept || rank(a) < rank(kept)) best.set(a.address, a)
+  }
+  return [...best.values()]
+}
+
 function Addresses({ addresses }: { addresses: HostAddress[] }) {
   const { t } = useTranslation()
   if (addresses.length === 0) return <span className="muted">{t('hosts.no_addresses')}</span>
   return (
     <ul className="plain">
-      {addresses.map((a) => (
+      {uniqueAddresses(addresses).map((a) => (
         <li key={a.address} data-testid="address">
           <code>{a.address}</code> <OriginMark origin={a.origin} />
           {!a.current && <span className="badge badge-stale"> {t('hosts.not_current')}</span>}
@@ -217,60 +231,62 @@ export function RoleText({ role, reason }: { role: string; reason: string | null
   )
 }
 
-function SightingRows({ sightings, unconfirmed }: { sightings: HostSighting[]; unconfirmed: boolean }) {
+function SightingRows({ sightings, unconfirmed, label }: { sightings: HostSighting[]; unconfirmed: boolean; label: string }) {
   const { t, i18n } = useTranslation()
   const lang = language(i18n)
   return (
-    <table className="sightings">
-      <thead>
-        <tr>
-          <th>{t('hosts.col.switch')}</th>
-          <th>{t('hosts.col.port')}</th>
-          <th>{t('hosts.col.vlan')}</th>
-          <th>{t('hosts.col.entry')}</th>
-          <th>{t('hosts.col.last_seen')}</th>
-          <th>{t('hosts.col.role')}</th>
-          {unconfirmed && <th>{t('hosts.col.why')}</th>}
-        </tr>
-      </thead>
-      <tbody>
-        {sightings.map((s) => (
-          <tr key={s.entry_id} data-testid={unconfirmed ? 'unconfirmed-sighting' : 'sighting'}>
-            <td>
-              <Link to={`/devices/${s.device_id}`}>{deviceName(s.device_id, s.device, t)}</Link>
-            </td>
-            <td>
-              {portName(s.port, s.bridge_port, t)}
-              {s.bridge_interface && s.bridge_interface !== s.port && (
-                <div className="muted">{t('hosts.via_bridge', { name: s.bridge_interface, n: s.bridge_port })}</div>
-              )}
-              {s.stack_failure && (
-                <p className="warning" data-testid="stack-failure">
-                  {t('hosts.stack_failure.text', {
-                    why: t(`hosts.stack_failure.${s.stack_failure}`, { defaultValue: s.stack_failure }),
-                  })}
-                </p>
-              )}
-            </td>
-            <td>{s.vlan_id ?? t('hosts.vlan_unknown')}</td>
-            <td>
-              <code>fdb_entries #{s.entry_id}</code> <OriginMark origin={s.origin} />
-            </td>
-            <td title={formatTime(s.last_seen_at, lang)}>{relativeAge(seconds(s.last_seen_at), lang)}</td>
-            <td>
-              <RoleText role={s.role.role} reason={s.role.reason} />
-              <Signals role={s.role} />
-            </td>
-            {unconfirmed && (
-              <td data-testid="unconfirmed-reason">
-                {t(`hosts.attempt.${s.attempt_status}`, { defaultValue: s.attempt_status })}
-                {s.attempt_detail && <code className="muted"> ({s.attempt_detail})</code>}
-              </td>
-            )}
+    <TableScroll label={label}>
+      <table className="sightings">
+        <thead>
+          <tr>
+            <th>{t('hosts.col.switch')}</th>
+            <th>{t('hosts.col.port')}</th>
+            <th>{t('hosts.col.vlan')}</th>
+            <th>{t('hosts.col.entry')}</th>
+            <th>{t('hosts.col.last_seen')}</th>
+            <th>{t('hosts.col.role')}</th>
+            {unconfirmed && <th>{t('hosts.col.why')}</th>}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {sightings.map((s) => (
+            <tr key={s.entry_id} data-testid={unconfirmed ? 'unconfirmed-sighting' : 'sighting'}>
+              <td>
+                <Link to={`/devices/${s.device_id}`}>{deviceName(s.device_id, s.device, t)}</Link>
+              </td>
+              <td>
+                {portName(s.port, s.bridge_port, t)}
+                {s.bridge_interface && s.bridge_interface !== s.port && (
+                  <div className="muted">{t('hosts.via_bridge', { name: s.bridge_interface, n: s.bridge_port })}</div>
+                )}
+                {s.stack_failure && (
+                  <p className="warning" data-testid="stack-failure">
+                    {t('hosts.stack_failure.text', {
+                      why: t(`hosts.stack_failure.${s.stack_failure}`, { defaultValue: s.stack_failure }),
+                    })}
+                  </p>
+                )}
+              </td>
+              <td>{s.vlan_id ?? t('hosts.vlan_unknown')}</td>
+              <td>
+                <code>fdb_entries #{s.entry_id}</code> <OriginMark origin={s.origin} />
+              </td>
+              <td title={formatTime(s.last_seen_at, lang)}>{relativeAge(seconds(s.last_seen_at), lang)}</td>
+              <td>
+                <RoleText role={s.role.role} reason={s.role.reason} />
+                <Signals role={s.role} />
+              </td>
+              {unconfirmed && (
+                <td data-testid="unconfirmed-reason">
+                  {t(`hosts.attempt.${s.attempt_status}`, { defaultValue: s.attempt_status })}
+                  {s.attempt_detail && <code className="muted"> ({s.attempt_detail})</code>}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   )
 }
 
@@ -399,7 +415,7 @@ function HostDetailPanel({ detail, onClose }: { detail: HostDetail; onClose: () 
 
       <h4>{t('hosts.sightings', { count: detail.sightings.length })}</h4>
       {detail.sightings.length ? (
-        <SightingRows sightings={detail.sightings} unconfirmed={false} />
+        <SightingRows sightings={detail.sightings} unconfirmed={false} label={t('hosts.sightings', { count: detail.sightings.length })} />
       ) : (
         <p className="muted">{t('hosts.no_sightings')}</p>
       )}
@@ -408,79 +424,87 @@ function HostDetailPanel({ detail, onClose }: { detail: HostDetail; onClose: () 
         <div data-testid="unconfirmed">
           <h4>{t('hosts.unconfirmed_sightings', { count: detail.unconfirmed_sightings.length })}</h4>
           <p className="hint">{t('hosts.unconfirmed_hint')}</p>
-          <SightingRows sightings={detail.unconfirmed_sightings} unconfirmed />
+          <SightingRows
+            sightings={detail.unconfirmed_sightings}
+            unconfirmed
+            label={t('hosts.unconfirmed_sightings', { count: detail.unconfirmed_sightings.length })}
+          />
         </div>
       )}
 
       <h4>{t('hosts.ip_mac', { count: detail.ip_mac.length })}</h4>
       {detail.ip_mac.length ? (
-        <table>
-          <thead>
-            <tr>
-              <th>{t('hosts.col.address')}</th>
-              <th>{t('hosts.col.switch')}</th>
-              <th>{t('hosts.col.source')}</th>
-              <th>{t('hosts.col.last_seen')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {detail.ip_mac.map((a) => (
-              <tr key={`${a.address}-${a.source.record_id}`}>
-                <td>
-                  <code>{a.address}</code> <OriginMark origin={a.origin} />
-                  {!a.current && <span className="badge badge-stale"> {t('hosts.not_current')}</span>}
-                </td>
-                <td>{deviceName(a.source.device_id, a.source.device, t)}</td>
-                <td>
-                  <code>{a.source.mib_object}</code>
-                </td>
-                <td>{formatTime(a.source.last_seen_at, lang)}</td>
+        <TableScroll label={t('hosts.ip_mac', { count: detail.ip_mac.length })}>
+          <table>
+            <thead>
+              <tr>
+                <th>{t('hosts.col.address')}</th>
+                <th>{t('hosts.col.switch')}</th>
+                <th>{t('hosts.col.source')}</th>
+                <th>{t('hosts.col.last_seen')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {detail.ip_mac.map((a) => (
+                <tr key={`${a.address}-${a.source.record_id}`}>
+                  <td>
+                    <code>{a.address}</code> <OriginMark origin={a.origin} />
+                    {!a.current && <span className="badge badge-stale"> {t('hosts.not_current')}</span>}
+                  </td>
+                  <td>{deviceName(a.source.device_id, a.source.device, t)}</td>
+                  <td>
+                    <code>{a.source.mib_object}</code>
+                  </td>
+                  <td>{formatTime(a.source.last_seen_at, lang)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       ) : (
         <p className="muted">{t('hosts.no_addresses')}</p>
       )}
 
       <h4>{t('hosts.history', { count: detail.history.length })}</h4>
       {detail.history.length ? (
-        <table data-testid="history">
-          <thead>
-            <tr>
-              <th>{t('hosts.col.kind')}</th>
-              <th>{t('hosts.col.switch')}</th>
-              <th>{t('hosts.col.where')}</th>
-              <th>{t('hosts.col.first_seen')}</th>
-              <th>{t('hosts.col.last_seen')}</th>
-              <th>{t('hosts.col.state')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {detail.history.map((h) => (
-              <tr key={`${h.table}-${h.record_id}`}>
-                <td>{t(`hosts.table.${h.table}`, { defaultValue: h.table })}</td>
-                <td>{deviceName(h.device_id, h.device_name, t)}</td>
-                <td>
-                  {h.ip_address ? (
-                    <code>{h.ip_address}</code>
-                  ) : (
-                    <>
-                      {h.bridge_port !== null ? portName(h.port_name, h.bridge_port, t) : '—'}
-                      {h.vlan_id !== null && <span className="muted"> · VLAN {h.vlan_id}</span>}
-                    </>
-                  )}
-                </td>
-                <td>{formatTime(h.first_seen_at, lang)}</td>
-                <td>{formatTime(h.last_seen_at, lang)}</td>
-                <td>
-                  {t(h.present ? 'hosts.present' : 'hosts.absent')}
-                  {h.stale && <span className="badge badge-stale"> {t('provenance.stale_short')}</span>}
-                </td>
+        <TableScroll label={t('hosts.history', { count: detail.history.length })}>
+          <table data-testid="history">
+            <thead>
+              <tr>
+                <th>{t('hosts.col.kind')}</th>
+                <th>{t('hosts.col.switch')}</th>
+                <th>{t('hosts.col.where')}</th>
+                <th>{t('hosts.col.first_seen')}</th>
+                <th>{t('hosts.col.last_seen')}</th>
+                <th>{t('hosts.col.state')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {detail.history.map((h) => (
+                <tr key={`${h.table}-${h.record_id}`}>
+                  <td>{t(`hosts.table.${h.table}`, { defaultValue: h.table })}</td>
+                  <td>{deviceName(h.device_id, h.device_name, t)}</td>
+                  <td>
+                    {h.ip_address ? (
+                      <code>{h.ip_address}</code>
+                    ) : (
+                      <>
+                        {h.bridge_port !== null ? portName(h.port_name, h.bridge_port, t) : '—'}
+                        {h.vlan_id !== null && <span className="muted"> · VLAN {h.vlan_id}</span>}
+                      </>
+                    )}
+                  </td>
+                  <td>{formatTime(h.first_seen_at, lang)}</td>
+                  <td>{formatTime(h.last_seen_at, lang)}</td>
+                  <td>
+                    {t(h.present ? 'hosts.present' : 'hosts.absent')}
+                    {h.stale && <span className="badge badge-stale"> {t('provenance.stale_short')}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       ) : (
         <p className="muted">{t('hosts.no_history')}</p>
       )}
@@ -585,36 +609,38 @@ export function HostsPage() {
               : t('hosts.found', { count: page.total })}
           </p>
           {page.items.length > 0 && (
-            <table className="hosts">
-              <thead>
-                <tr>
-                  <th>{t('hosts.col.mac')}</th>
-                  <th>{t('hosts.col.addresses')}</th>
-                  <th>{t('hosts.col.vlans')}</th>
-                  <th>{t('hosts.col.location')}</th>
-                  <th>{t('hosts.col.first_seen')}</th>
-                  <th>{t('hosts.col.last_seen')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {page.items.map((host) => (
-                  <tr key={host.mac} data-testid={`host-${host.mac}`} className={host.stale ? 'stale' : undefined}>
-                    <td>
-                      <button type="button" className="link" onClick={() => open(host.mac)}>
-                        <code>{host.mac}</code>
-                      </button>
-                    </td>
-                    <td>
-                      <Addresses addresses={host.addresses} />
-                    </td>
-                    <td>{host.vlans.length ? host.vlans.map((v) => v.vlan_id).join(', ') : '—'}</td>
-                    <LocationCell host={host} />
-                    <td>{formatTime(host.first_seen_at, lang)}</td>
-                    <td>{formatTime(host.last_seen_at, lang)}</td>
+            <TableScroll label={t('hosts.title')}>
+              <table className="hosts">
+                <thead>
+                  <tr>
+                    <th>{t('hosts.col.mac')}</th>
+                    <th>{t('hosts.col.addresses')}</th>
+                    <th>{t('hosts.col.vlans')}</th>
+                    <th>{t('hosts.col.location')}</th>
+                    <th>{t('hosts.col.first_seen')}</th>
+                    <th>{t('hosts.col.last_seen')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {page.items.map((host) => (
+                    <tr key={host.mac} data-testid={`host-${host.mac}`} className={host.stale ? 'stale' : undefined}>
+                      <td>
+                        <button type="button" className="link" onClick={() => open(host.mac)}>
+                          <code>{host.mac}</code>
+                        </button>
+                      </td>
+                      <td>
+                        <Addresses addresses={host.addresses} />
+                      </td>
+                      <td>{host.vlans.length ? host.vlans.map((v) => v.vlan_id).join(', ') : '—'}</td>
+                      <LocationCell host={host} />
+                      <td>{formatTime(host.first_seen_at, lang)}</td>
+                      <td>{formatTime(host.last_seen_at, lang)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
           )}
           {page.total > page.limit && (
             <p className="pager">

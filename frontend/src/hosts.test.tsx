@@ -29,7 +29,7 @@ import { AppRoutes } from './App'
 import { createI18n } from './i18n'
 import en from './locales/en.json'
 import es from './locales/es.json'
-import { isHostQuery } from './pages/HostsPage'
+import { isHostQuery, uniqueAddresses } from './pages/HostsPage'
 
 type Reply = { status?: number; body: unknown }
 type Route = Reply | ((body: Record<string, unknown> | undefined) => Reply)
@@ -240,8 +240,14 @@ function page(items: HostItem[]) {
   return { total: items.length, limit: 50, offset: 0, items }
 }
 
+// The searches of the end-hosts page. The summary bar's host count
+// (refresh-ui-style D7) uses the same POST with exactly `{"limit": 1}` and no
+// query; it is left out here, and shell.test.tsx checks it.
 function searches(): Record<string, unknown>[] {
-  return calls.filter((c) => c.url === '/api/hosts/search').map((c) => JSON.parse(c.body ?? '{}'))
+  return calls
+    .filter((c) => c.url === '/api/hosts/search')
+    .map((c) => JSON.parse(c.body ?? '{}'))
+    .filter((body) => JSON.stringify(body) !== '{"limit":1}')
 }
 
 async function search(text: string, label: string, button: string) {
@@ -310,6 +316,27 @@ describe('end-hosts page', () => {
     for (const bad of ['', 'lab-sw-01', '192.0.2', '192.0.2.256', '00:00:5e:00:53', '2001:db8::1%eth0', 'x'.repeat(65), '192.0.2.0/24']) {
       expect(isHostQuery(bad)).toBe(false)
     }
+  })
+
+  it('lists each address once when several sources report it; the detail keeps every source', async () => {
+    const fromSwitch = { address: IP_A, current: true, stale: true, origin: 'observed' as const, source: source('ip_mac_entries', SW1, 'lab-sw-01') }
+    const fromRouter = { address: IP_A, current: true, stale: false, origin: 'observed' as const, source: source('ip_mac_entries', 1, 'lab-dev-01') }
+    const old = { address: '192.0.2.62', current: false, stale: true, origin: 'observed' as const, source: source('ip_mac_entries', 1, 'lab-dev-01') }
+    expect(uniqueAddresses([fromSwitch, old, fromRouter])).toEqual([fromRouter, old])
+    const item = { ...DIRECT, addresses: [fromSwitch, old, fromRouter] }
+    stubApi({ 'POST /api/hosts/search': { body: page([item]) }, 'POST /api/hosts/detail': { body: detail(item) } })
+    await renderAt('/hosts', 'es')
+    await search(IP_A, es.hosts.search_label, es.hosts.search)
+    const listed = within(screen.getByTestId(`host-${MAC_A}`)).getAllByTestId('address')
+    expect(listed.map((a) => a.querySelector('code')?.textContent)).toEqual([IP_A, '192.0.2.62'])
+    // The kept entry is the current one that is not stale.
+    expect(listed[0].textContent).not.toContain(es.provenance.stale_short)
+    fireEvent.click(screen.getByRole('button', { name: MAC_A }))
+    await settle()
+    const rows = within(screen.getByTestId('host-detail'))
+      .getAllByRole('row')
+      .filter((row) => row.querySelector('code')?.textContent === IP_A)
+    expect(rows).toHaveLength(2)
   })
 
   for (const [language, texts] of LANGUAGES) {
