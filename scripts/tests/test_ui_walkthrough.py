@@ -105,6 +105,96 @@ def test_a_number_that_is_not_an_address_is_ignored() -> None:
     assert uw.address_problems("1.234.567.890 bytes, 300.1.1.1, 1.2.3.4.5") == []
 
 
+def test_an_ipv4_address_at_the_end_of_a_sentence_is_reported() -> None:
+    private = j("198.", "18.0.7")
+    assert uw.address_problems(f"Seen at {private}. Then 10.99.0.2.") == [private]
+
+
+def test_mib_object_names_are_not_addresses() -> None:
+    # The evidence of a host detail names MIB tables: the last letter of a MIB
+    # module name and the two colons after it are not an address.
+    text = (
+        "IF-MIB::ifStackTable, Q-BRIDGE-MIB::dot1qTpFdbTable, SNMPv2-MIB::sysDescr.0, "
+        "IP-MIB::ipNetToPhysicalTable and IF-MIB::"
+    )
+    assert uw.address_problems(text) == []
+
+
+def test_mac_addresses_times_and_bare_colons_are_not_addresses() -> None:
+    text = "02:00:00:aa:07:02, 0200.00aa.0702, 12:30:45, 1:2:3, ::, ab:cd:ef"
+    assert uw.address_problems(text) == []
+    # A word of hexadecimal letters ending in two colons is an address.
+    assert uw.address_problems(j("see a", ":: here")) == [j("a", "::")]
+
+
+def test_documentation_ipv6_in_context_passes() -> None:
+    text = "IP:2001:db8::5, [2001:db8::7]:161, 2001:db8::/64, 2001:db8::9%eth0."
+    assert uw.address_problems(text) == []
+
+
+def test_a_hexadecimal_label_joined_by_a_colon_is_read_as_part_of_the_address() -> None:
+    # It cannot be told from a group, so the screenshot is refused, not saved.
+    assert uw.address_problems(j("AB", ":2001:db8::1")) == [j("ab", ":2001:db8::1")]
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "{}",
+        "{}%eth0",
+        "{}/64",
+        "[{}]:161",
+        "IP:{}",
+        "({})",
+        "{}.",
+        "{},",
+        "x {} y",
+    ],
+)
+def test_an_ipv6_address_outside_the_ranges_is_reported_in_any_context(shape: str) -> None:
+    unique_local = j("fd", "00:7:", ":1")
+    full = j("fd00:", "0:0:0:", "0:0:7:1")
+    assert uw.address_problems(shape.format(unique_local)) == [unique_local]
+    assert uw.address_problems(shape.format(full)) == [j("fd00:", ":7:1")]
+
+
+def test_two_addresses_joined_by_a_colon_are_reported() -> None:
+    unique_local = j("fd", "00:7:", ":1")
+    assert uw.address_problems(f"2001:db8::1:{unique_local}") != []
+    assert uw.address_problems(f"{unique_local}:2001:db8::1") != []
+
+
+# --- Reduced motion and scrolling -------------------------------------------------
+
+
+def test_transition_problems() -> None:
+    items = [
+        ("button.link", "0s"),
+        ("input", "0s, 0s"),
+        ("span.slider", "0.15s"),
+        ("a", "200ms"),
+        ("div", "0ms"),
+    ]
+    assert uw.transition_problems(items) == ["span.slider (0.15s)", "a (200ms)"]
+    assert uw.transition_problems([]) == []
+
+
+def metrics(width: float, client: float, left: float, focused: bool = True) -> dict[str, object]:
+    return {"scrollWidth": width, "clientWidth": client, "scrollLeft": left, "focused": focused}
+
+
+def test_scroll_verdict() -> None:
+    assert uw.scroll_verdict(metrics(400, 400, 0))[0] is None
+    assert uw.scroll_verdict(metrics(401, 400, 0))[0] is None  # a pixel cannot be scrolled
+    assert uw.scroll_verdict(metrics(600, 400, 120))[0] is True
+    verdict, detail = uw.scroll_verdict(metrics(600, 400, 0))
+    assert verdict is False
+    assert detail == "overflow 200px, scrollLeft 0"
+    verdict, detail = uw.scroll_verdict(metrics(600, 400, 0, focused=False))
+    assert verdict is False
+    assert "the focus was not on the region" in detail
+
+
 # --- The password ---------------------------------------------------------------
 
 

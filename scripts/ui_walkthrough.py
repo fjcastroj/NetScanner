@@ -79,8 +79,14 @@ ALLOWED_NETWORKS = tuple(
 
 # A device shown without a name: "Equipo 3", "Device 3" or "#3".
 FALLBACK_NAME = re.compile(r"^(?:Equipo|Device) \d+$|^#\d+$")
-IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
-IPV6 = re.compile(r"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Fa-f:])")
+# An IPv4 address: four dotted numbers, not inside a longer dotted number. A
+# final full stop ends it ("... 192.0.2.1."), a fifth number does not.
+IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)")
+# IPv6 candidates are read from tokens: runs of letters, digits and : . %
+TOKEN = re.compile(r"[0-9A-Za-z:.%]+")
+HEX_GROUP = re.compile(r"[0-9A-Fa-f]{0,4}")
+DOTTED_QUAD = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
+HEX_DIGIT = re.compile(r"[0-9A-Fa-f]")
 
 DESKTOP = {"width": 1440, "height": 900}
 NARROW = {"width": 390, "height": 844}
@@ -121,10 +127,66 @@ def name_problems(texts: Iterable[str], generic: Iterable[str] = ()) -> list[str
     return sorted(set(problems))
 
 
+def _parses(groups: list[str]) -> bool:
+    try:
+        ipaddress.IPv6Address(":".join(groups))
+    except ValueError:
+        return False
+    return True
+
+
+def _addresses_in_run(run: list[str]) -> list[str]:
+    """The run itself, or its longest parts that are IPv6 addresses.
+
+    Two addresses joined by a colon, or more than eight groups, stop the whole
+    run from parsing; the addresses inside it are still found. A run with no
+    address in it (a MAC address, a time) gives the whole run, which the
+    caller rejects. A label of hexadecimal letters joined by a colon cannot be
+    told from a group: it is read as part of the address, which then fails.
+    """
+    if _parses(run):
+        return [":".join(run)]
+    found: list[tuple[int, int]] = []
+    for size in range(len(run) - 1, 2, -1):
+        for start in range(len(run) - size + 1):
+            end = start + size
+            inside = any(a <= start and end <= b for a, b in found)
+            if not inside and _parses(run[start:end]):
+                found.append((start, end))
+    return [":".join(run[a:b]) for a, b in found] or [":".join(run)]
+
+
+def ipv6_candidates(text: str) -> list[str]:
+    """Runs of colon-separated hexadecimal groups that may be IPv6 addresses.
+
+    A run needs at least two colons and one hexadecimal digit. A group joined
+    to letters that are not hexadecimal ends the run, and a hyphen or an
+    underscore ends the token, so the name of a MIB object (IF-MIB, two
+    colons, ifStackTable) is not read as an address made of its last letter,
+    while a label such as "IP" before an address is passed over. A zone
+    (``%eth0``) and a final full stop are dropped; brackets, a port after
+    them and a prefix length are outside the token.
+    """
+    found = []
+    for raw in TOKEN.findall(text):
+        token = raw.split("%", 1)[0].rstrip(".")
+        if token.count(":") < 2:
+            continue
+        run: list[str] = []
+        for group in [*token.split(":"), None]:
+            if group is not None and (HEX_GROUP.fullmatch(group) or DOTTED_QUAD.fullmatch(group)):
+                run.append(group)
+                continue
+            if len(run) >= 3 and HEX_DIGIT.search(":".join(run)):
+                found.extend(_addresses_in_run(run))
+            run = []
+    return found
+
+
 def address_problems(text: str) -> list[str]:
     """IP addresses in ``text`` outside the lab and documentation ranges."""
     problems = set()
-    for match in [*IPV4.findall(text), *IPV6.findall(text)]:
+    for match in [*IPV4.findall(text), *ipv6_candidates(text)]:
         try:
             address = ipaddress.ip_address(match)
         except ValueError:
@@ -177,6 +239,32 @@ def tab_problems(stops: list[dict[str, Any]]) -> list[str]:
             problems.append(f"focus stuck on {a}")
             break
     return problems
+
+
+def transition_problems(items: Iterable[tuple[str, str]]) -> list[str]:
+    """Elements whose computed ``transition-duration`` is not zero."""
+    problems = []
+    for what, durations in items:
+        values = [d.strip() for d in durations.split(",") if d.strip()]
+        if any(float(d.removesuffix("ms").removesuffix("s")) != 0 for d in values):
+            problems.append(f"{what} ({durations})")
+    return problems
+
+
+def scroll_verdict(metrics: dict[str, Any]) -> tuple[bool | None, str]:
+    """Whether a wide table's region scrolled with the arrow keys.
+
+    None when the table is not wider than its region by more than a pixel (a
+    sub-pixel difference cannot be scrolled), False when the focus was not on
+    the region or it did not move.
+    """
+    overflow = metrics["scrollWidth"] - metrics["clientWidth"]
+    detail = f"overflow {overflow}px, scrollLeft {metrics['scrollLeft']}"
+    if overflow <= 1:
+        return None, detail
+    if not metrics["focused"]:
+        return False, detail + ", the focus was not on the region"
+    return metrics["scrollLeft"] > 0, detail
 
 
 # --- Report --------------------------------------------------------------------
@@ -253,7 +341,9 @@ JS_FOCUS = """() => {
   const el = document.activeElement
   if (!el || el === document.body) return null
   const s = getComputedStyle(el)
-  const name = el.getAttribute('aria-label') || (el.innerText || el.value || '').trim().slice(0, 40)
+  const label = el.labels && el.labels.length ? el.labels[0].innerText : ''
+  const name = (el.getAttribute('aria-label') || label || el.innerText || el.value || '')
+    .trim().slice(0, 40)
   const what = `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''} "${name}"`
   if (!el.dataset.walkKey) el.dataset.walkKey = String(Math.random()).slice(2)
   return {key: el.dataset.walkKey, what, tag: el.tagName.toLowerCase(),
@@ -266,6 +356,14 @@ JS_TOP = """() => {
   document.body.focus()
   document.body.removeAttribute('tabindex')
 }"""
+
+JS_TRANSITIONS = """() => [...document.querySelectorAll('*')].map(e => [
+  e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className
+    ? '.' + e.className.trim().split(/\\s+/)[0] : ''),
+  getComputedStyle(e).transitionDuration])"""
+
+JS_SCROLL = """r => ({scrollWidth: r.scrollWidth, clientWidth: r.clientWidth,
+  scrollLeft: r.scrollLeft, focused: document.activeElement === r})"""
 
 JS_NAMES = """() => {
   const texts = []
@@ -382,6 +480,29 @@ class Walk:
         self.report.check(task, f"Tab walk with visible focus: {where}", not problems, detail)
         return stops
 
+    def device_detail(self, page: Any, name: str) -> str | None:
+        self.go(page, "/devices")
+        link = page.locator("a[href^='/devices/']", has_text=name).first
+        return link.get_attribute("href") if link.count() else None
+
+    def arrow_scroll(self, page: Any, region: Any) -> tuple[bool | None, str]:
+        """Focus a table's region, press the right arrow and wait for it to move.
+
+        Keyboard scrolling may be animated, so the position is read for up to
+        2 s before the check fails.
+        """
+        region.scroll_into_view_if_needed()
+        region.focus()
+        for _ in range(5):
+            page.keyboard.press("ArrowRight")
+        metrics: dict[str, Any] = {}
+        for _ in range(20):
+            metrics = region.evaluate(JS_SCROLL)
+            if metrics["scrollLeft"] > 0 or metrics["scrollWidth"] - metrics["clientWidth"] <= 1:
+                break
+            page.wait_for_timeout(100)
+        return scroll_verdict(metrics)
+
     # Screenshots
 
     def shoot(
@@ -448,15 +569,21 @@ def task_login(walk: Walk) -> None:
     context = walk.context("es", reduced_motion="reduce")
     page = context.new_page()
     walk.login(page, "es")
-    walk.go(page, "/topology")
-    durations = page.evaluate(
-        "() => [...document.querySelectorAll('.switch input')].map(e => getComputedStyle(e)"
-        ".transitionDuration)"
-    )
-    still = all(all(float(d.removesuffix("s")) == 0 for d in v.split(",")) for v in durations)
-    report.check(
-        "1.7", "no transition with reduced motion", bool(durations) and still, ", ".join(durations)
-    )
+    # The switches are on the device detail (interface monitoring); every
+    # element of that page is checked, not only them.
+    detail = walk.device_detail(page, "lab-sw-01")
+    if detail:
+        walk.go(page, detail)
+        switches = page.locator(".switch input").count()
+        problems = transition_problems(page.evaluate(JS_TRANSITIONS))
+        report.check(
+            "1.7",
+            "no transition with reduced motion (device detail, every element)",
+            switches > 0 and not problems,
+            f"{switches} switches; " + ("; ".join(problems[:5]) or "no transition"),
+        )
+    else:
+        report.check("1.7", "no transition with reduced motion", False, "lab-sw-01 not listed")
     walk.go(page, "/discovery")
     walk.check_walk("1.7", "shell (discovery)", page)
     walk.logout(page, "es")
@@ -631,9 +758,7 @@ def task_pages(walk: Walk) -> None:
     for name in ("settings", "discovery", "devices", "hosts", "monitoring", "traffic"):
         walk.go(page, f"/{name}")
         walk.check_walk("4.4", name, page)
-    walk.go(page, "/devices")
-    link = page.locator("a[href^='/devices/']", has_text="lab-sw-01").first
-    detail = link.get_attribute("href") if link.count() else None
+    detail = walk.device_detail(page, "lab-sw-01")
     if detail:
         walk.go(page, detail)
         walk.check_walk("4.4", "device detail (lab-sw-01)", page)
@@ -653,15 +778,13 @@ def task_pages(walk: Walk) -> None:
     for name in ("devices", "monitoring", "traffic"):
         walk.go(page, f"/{name}")
         for region in page.locator(".table-scroll").all():
-            wide = region.evaluate("r => r.scrollWidth > r.clientWidth")
-            if not wide:
+            verdict, detail = walk.arrow_scroll(page, region)
+            if verdict is None:
                 continue
-            region.focus()
-            for _ in range(5):
-                page.keyboard.press("ArrowRight")
-            moved = region.evaluate("r => r.scrollLeft > 0")
             label = region.get_attribute("aria-label")
-            report.check("4.4", f"wide table scrolls with the arrow keys ({name}: {label})", moved)
+            report.check(
+                "4.4", f"wide table scrolls with the arrow keys ({name}: {label})", verdict, detail
+            )
     walk.logout(page, "es")
     context.close()
 
