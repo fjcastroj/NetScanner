@@ -148,6 +148,15 @@ describe('reflow', () => {
     expect(repeated.filter((r) => !/minmax\(min\([^,]+, 100%\), 1fr\)/.test(r))).toEqual([])
   })
 
+  it('wraps the header controls on a narrow screen instead of widening the page', () => {
+    expect(css).toMatch(/\.header \{[^}]*flex-wrap: wrap;/)
+    expect(css).toMatch(/\.header-tools \{[^}]*flex-wrap: wrap;[^}]*min-inline-size: 0;/)
+    expect(css).toMatch(/\.user-menu \{[^}]*flex-wrap: wrap;[^}]*min-inline-size: 0;/)
+    expect(css).toMatch(/\.user-name \{[^}]*overflow-wrap: anywhere;/)
+    // No header control keeps to one line.
+    expect(css).not.toMatch(/\.(header-tools|user-menu|language|status) \{[^}]*white-space: nowrap/)
+  })
+
   it('lets a mark in a table cell wrap between words instead of widening the table', () => {
     expect(css).toMatch(/\.badge \{[^}]*white-space: nowrap;/)
     expect(css).toMatch(/\ntd \.badge \{[^}]*white-space: normal;/)
