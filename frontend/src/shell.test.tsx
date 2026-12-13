@@ -42,7 +42,7 @@ const LAB: Record<string, Reply> = {
 
 let calls: Call[] = []
 
-function stubApi(overrides: Record<string, Reply> = {}) {
+function stubApi(overrides: Record<string, Reply | (() => Reply)> = {}) {
   calls = []
   const routes = { ...LAB, ...overrides }
   vi.stubGlobal(
@@ -50,7 +50,8 @@ function stubApi(overrides: Record<string, Reply> = {}) {
     vi.fn((url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
       calls.push({ method, url, body: (init?.body as string | undefined) ?? null })
-      const route = routes[`${method} ${url.split('?')[0]}`]
+      const found = routes[`${method} ${url.split('?')[0]}`]
+      const route = typeof found === 'function' ? found() : found
       if (route === undefined) return Promise.resolve(new Response('{}', { status: 404 }))
       return Promise.resolve(new Response(JSON.stringify(route.body), { status: route.status ?? 200 }))
     }),
@@ -61,6 +62,9 @@ const requests = (method: string, path: string) => calls.filter((c) => c.method 
 const deviceRequests = () => requests('GET', '/api/devices')
 const runRequests = () => requests('GET', '/api/runs')
 const hostRequests = () => requests('POST', '/api/hosts/search')
+// The bar asks for the latest run with limit=1; the discovery page with limit=20.
+const barRunRequests = () => runRequests().filter((c) => c.url === '/api/runs?limit=1')
+const barCounts = () => [deviceRequests().length, barRunRequests().length, hostRequests().length]
 
 let visibility: DocumentVisibilityState = 'visible'
 
@@ -255,6 +259,119 @@ describe('summary bar', () => {
     })
     await settle()
     expect([deviceRequests().length, runRequests().length, hostRequests().length]).toEqual([3, 3, 2])
+  })
+
+  // A run that finishes while the discovery page follows it: the page already
+  // polls the run; the bar refreshes its three values once, and nothing more.
+  function labDiscovery(initial: 'running' | 'completed') {
+    const state = { status: initial as string, devices: initial === 'completed' ? 4 : 0, hosts: initial === 'completed' ? 12 : 0 }
+    const run = () => ({ ...RUN, status: state.status, finished_at: state.status === 'running' ? null : RUN.finished_at, progress: null, summary: null })
+    stubApi({
+      'GET /api/runs': () => ({ body: { total: 1, limit: 20, offset: 0, items: [run()] } }),
+      'GET /api/runs/3': () => ({ body: run() }),
+      'POST /api/runs': () => {
+        state.status = 'pending'
+        return { status: 201, body: run() }
+      },
+      'GET /api/devices': () => ({ body: { total: state.devices, limit: 1, offset: 0, items: [] } }),
+      'POST /api/hosts/search': () => ({ body: { total: state.hosts, limit: 1, offset: 0, items: [] } }),
+    })
+    return state
+  }
+
+  const finish = (state: { status: string; devices: number; hosts: number }) => {
+    state.status = 'completed'
+    state.devices = 4
+    state.hosts = 12
+  }
+
+  for (const language of ['en', 'es'] as const) {
+    it(`refreshes the three values once when the followed run finishes on the discovery page (${language})`, async () => {
+      vi.useFakeTimers()
+      const words = language === 'es' ? es : en
+      const state = labDiscovery('running')
+      await renderAt('/discovery', language)
+      const bar = screen.getByRole('region', { name: words.summary.label })
+      expect(barCounts()).toEqual([1, 1, 1])
+      expect(within(bar).getByTestId('summary-devices').textContent).toContain('0')
+      expect(within(bar).getByTestId('summary-run').textContent).toContain(words.runs.running)
+
+      // Still running at the next poll: nothing for the bar.
+      await act(async () => {
+        vi.advanceTimersByTime(2_000)
+      })
+      await settle()
+      expect(barCounts()).toEqual([1, 1, 1])
+
+      finish(state)
+      await act(async () => {
+        vi.advanceTimersByTime(2_000)
+      })
+      await settle()
+      expect(barCounts()).toEqual([2, 2, 2])
+      expect(within(bar).getByTestId('summary-devices').textContent).toContain('4')
+      expect(within(bar).getByTestId('summary-hosts').textContent).toContain('12')
+      expect(within(bar).getByTestId('summary-run').textContent).toContain(words.runs.completed)
+
+      // Once only: the page stops polling and the bar waits for its own 60 s tick.
+      await act(async () => {
+        vi.advanceTimersByTime(30_000)
+      })
+      await settle()
+      expect(barCounts()).toEqual([2, 2, 2])
+    })
+  }
+
+  it('also refreshes once for a run started from the page that finishes before the next poll', async () => {
+    vi.useFakeTimers()
+    const state = labDiscovery('completed')
+    await renderAt('/discovery')
+    expect(barCounts()).toEqual([1, 1, 1])
+    state.devices = 0
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: en.discovery.start }))
+    })
+    await settle()
+    finish(state)
+    state.devices = 5
+    await act(async () => {
+      vi.advanceTimersByTime(2_000)
+    })
+    await settle()
+    expect(barCounts()).toEqual([2, 2, 2])
+    expect(within(screen.getByRole('region', { name: en.summary.label })).getByTestId('summary-devices').textContent).toContain('5')
+    await act(async () => {
+      vi.advanceTimersByTime(30_000)
+    })
+    await settle()
+    expect(barCounts()).toEqual([2, 2, 2])
+  })
+
+  it('does not refresh when the discovery page opens on a run that had already finished', async () => {
+    vi.useFakeTimers()
+    labDiscovery('completed')
+    await renderAt('/discovery')
+    await act(async () => {
+      vi.advanceTimersByTime(30_000)
+    })
+    await settle()
+    expect(barCounts()).toEqual([1, 1, 1])
+  })
+
+  it('waits for the page to be shown when the run finishes while it is hidden', async () => {
+    vi.useFakeTimers()
+    const state = labDiscovery('running')
+    await renderAt('/discovery')
+    await act(async () => setVisibility('hidden'))
+    finish(state)
+    await act(async () => {
+      vi.advanceTimersByTime(2_000)
+    })
+    await settle()
+    expect(barCounts()).toEqual([1, 1, 1])
+    await act(async () => setVisibility('visible'))
+    await settle()
+    expect(barCounts()).toEqual([2, 2, 2])
   })
 
   it('shows "no data" for a count that fails, and still shows the others', async () => {

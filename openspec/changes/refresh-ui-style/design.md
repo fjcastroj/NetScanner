@@ -167,7 +167,7 @@ A `SummaryBar` component rendered by `Layout` when a session is open. Its markup
 | Value | Request | Refresh |
 |---|---|---|
 | Devices | `GET /api/devices?limit=1` → `total` | load, page change, every 60 s |
-| End hosts | `POST /api/hosts/search` with `{"limit": 1}` → `total` | load, page change, shown again |
+| End hosts | `POST /api/hosts/search` with `{"limit": 1}` → `total` | load, page change, shown again, run finished |
 | Latest run | `GET /api/runs?limit=1` → first item, its status and time | load, page change, every 60 s |
 
 How it refreshes:
@@ -175,6 +175,7 @@ How it refreshes:
 - Page change is `useLocation().pathname`.
 - A 60 s interval does nothing while `document.visibilityState === 'hidden'`.
 - On `visibilitychange` back to visible, it fetches the three values once, so a page change made while hidden is caught up.
+- When the discovery page, which already polls the run it follows every 2 s, sees that run finish, it dispatches a window event (`runEvents.ts`), and the bar fetches the three values once. The event makes no request of its own; while the page is hidden the bar ignores it, and the refresh on showing the page covers it.
 - Each value fails on its own and shows "no data" with its icon, never zero.
 - A 401 follows the existing session-expiry path.
 - The host count goes through the existing POST search with no query, so nothing about end hosts reaches a URL.

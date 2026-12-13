@@ -14,8 +14,9 @@
 // Devices and the run refresh on load, on page change and every 60 s; end
 // hosts only on load and page change, never periodically, because the server
 // recomputes every host on each call. Nothing is requested while the page is
-// hidden; when it is shown again, the three values refresh once. Each value fails on its
-// own and shows "no data", never zero. The region has no aria-live, so a
+// hidden; when it is shown again, the three values refresh once, and so they do
+// when the discovery page sees the run it follows finish (runEvents.ts). Each
+// value fails on its own and shows "no data", never zero. The region has no aria-live, so a
 // refresh is not announced.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -23,6 +24,7 @@ import { useLocation } from 'react-router'
 
 import { api, type Page, type Run } from './api'
 import { formatTime } from './Provenance'
+import { RUN_FINISHED_EVENT } from './runEvents'
 import { StatusMark } from './StatusMark'
 import { RUN_STATE } from './statusStates'
 
@@ -101,20 +103,24 @@ export function SummaryBar() {
     refreshHosts()
   }, [pathname, refreshFrequent, refreshHosts])
 
-  // Every 60 s while visible, and once when the page is shown again.
+  // Every 60 s while visible; the three values once when the page is shown
+  // again, and once when a followed discovery run finishes (while hidden, the
+  // refresh on showing the page covers it).
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (!hidden()) refreshFrequent()
     }, SUMMARY_REFRESH_MS)
-    const onVisibility = () => {
+    const refreshAll = () => {
       if (hidden()) return
       refreshFrequent()
       refreshHosts()
     }
-    document.addEventListener('visibilitychange', onVisibility)
+    document.addEventListener('visibilitychange', refreshAll)
+    window.addEventListener(RUN_FINISHED_EVENT, refreshAll)
     return () => {
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
+      document.removeEventListener('visibilitychange', refreshAll)
+      window.removeEventListener(RUN_FINISHED_EVENT, refreshAll)
     }
   }, [refreshFrequent, refreshHosts])
 
