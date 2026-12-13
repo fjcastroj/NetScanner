@@ -697,8 +697,9 @@
     "show_chart": "Ver",
     "chart_title": "{{device}} · {{name}}",
     "chart_note": "Líneas continuas: estimado a partir de muestras de flujo. Líneas discontinuas: muestras de contadores observadas.",
-    "chart_label": "Tasas de {{name}} en el tiempo; la tabla de abajo lista los mismos puntos",
+    "chart_label": "Tasas de {{name}} en el tiempo; «Ver los puntos de la gráfica», debajo, lista los mismos puntos",
     "chart_table": "Puntos de la gráfica",
+    "chart_table_show": "Ver los puntos de la gráfica ({{value}})",
     "interval": "Intervalo",
     "series": {
       "est_in": "Entrada estimada",

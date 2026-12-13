@@ -602,6 +602,13 @@ tbody tr:hover {
   margin: 0;
 }
 
+/* The points of a traffic chart, closed until asked for. */
+.chart-points summary {
+  cursor: pointer;
+  margin-block: var(--space-2);
+  font-weight: 600;
+}
+
 .fragments {
   margin: 0;
   padding-left: var(--space-4);

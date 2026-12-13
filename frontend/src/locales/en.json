@@ -697,8 +697,9 @@
     "show_chart": "Show",
     "chart_title": "{{device}} · {{name}}",
     "chart_note": "Solid lines: estimated from flow samples. Dashed lines: observed counter samples.",
-    "chart_label": "Rates of {{name}} over time; the table below lists the same points",
+    "chart_label": "Rates of {{name}} over time; “Show the points of the chart”, below, lists the same points",
     "chart_table": "Points of the chart",
+    "chart_table_show": "Show the points of the chart ({{value}})",
     "interval": "Interval",
     "series": {
       "est_in": "Estimated in",

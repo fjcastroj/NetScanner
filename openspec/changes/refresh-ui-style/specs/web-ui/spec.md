@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Visual foundation
-Every page of the web interface SHALL take its colours, type scale, spacing, radii, shadows and focus ring from one set of CSS custom properties, with values for light and dark mode chosen by the user's `prefers-color-scheme`. The root element SHALL declare `color-scheme: light dark`, and the page SHALL carry `<meta name="color-scheme" content="light dark">`. Text and marks SHALL have a contrast of at least 4.5:1, and control borders, focus indicators and the current-page indicator at least 3:1, against every surface they appear on, in both modes (WCAG 2.2 AA). The states ok, warning, error and no data SHALL each be shown with a colour, an icon and a word, never by colour alone. Every focusable element SHALL show a visible focus indicator with `:focus-visible`, which SHALL stay visible under `forced-colors: active`. With `prefers-reduced-motion: reduce`, the interface SHALL show no transitions or animations. The observed, inferred, estimated, stale, source and provisional marks SHALL keep their text and meaning. A table that can be wider than its card SHALL scroll inside a region that is in the keyboard's Tab order, has an accessible name taken from the table's title in the current language, and shows the common focus indicator.
+Every page of the web interface SHALL take its colours, type scale, spacing, radii, shadows and focus ring from one set of CSS custom properties, with values for light and dark mode chosen by the user's `prefers-color-scheme`. The root element SHALL declare `color-scheme: light dark`, and the page SHALL carry `<meta name="color-scheme" content="light dark">`. Text and marks SHALL have a contrast of at least 4.5:1, and control borders, focus indicators and the current-page indicator at least 3:1, against every surface they appear on, in both modes (WCAG 2.2 AA). The states ok, warning, error and no data SHALL each be shown with a colour, an icon and a word, never by colour alone. Every focusable element SHALL show a visible focus indicator with `:focus-visible`, which SHALL stay visible under `forced-colors: active`. With `prefers-reduced-motion: reduce`, the interface SHALL show no transitions or animations. The observed, inferred, estimated, stale, source and provisional marks SHALL keep their text and meaning. A table that can be wider than its card SHALL scroll inside a region that is in the keyboard's Tab order, has an accessible name taken from the table's title in the current language, and shows the common focus indicator. The table that is a chart's accessible alternative, one row per interval, SHALL sit in a native disclosure (`details` and `summary`), closed by default, whose summary names it and gives its number of rows in the current language.
 
 #### Scenario: Dark mode
 - **WHEN** the browser prefers a dark colour scheme
@@ -22,6 +22,10 @@ Every page of the web interface SHALL take its colours, type scale, spacing, rad
 #### Scenario: Wide table
 - **WHEN** a table is wider than its card and a keyboard user moves through the page with the Tab key
 - **THEN** the table's scroll region receives the focus with the common focus indicator, its name is the table's title, and the arrow keys scroll it
+
+#### Scenario: Points of a chart
+- **WHEN** the user charts an interface on the traffic page
+- **THEN** under the chart a closed disclosure reads "Ver los puntos de la gráfica (N)" in Spanish or "Show the points of the chart (N)" in English, N being the number of intervals, and Enter or Space on its summary opens the table with the same points
 
 #### Scenario: Reduced motion
 - **WHEN** the browser reports `prefers-reduced-motion: reduce`

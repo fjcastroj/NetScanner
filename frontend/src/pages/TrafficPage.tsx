@@ -12,9 +12,9 @@
 // demand; counter-sample rates are marked observed. Each device says how it was
 // attributed. Provisional NetFlow intervals are shaded in the chart and labelled
 // in its table. The chart is drawn by uPlot, loaded by this page only (its own
-// chunk), and the table under it lists the same points. With no reception in
-// the range the page says that no flow data was received, never that there was
-// no traffic.
+// chunk), and the table under it, in a disclosure closed until asked for, lists
+// the same points. With no reception in the range the page says that no flow
+// data was received, never that there was no traffic.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
@@ -335,42 +335,49 @@ function RateChart({ item, source }: { item: TrafficInterface; source: FlowSourc
 function ChartTable({ item, source }: { item: TrafficInterface; source: FlowSource }) {
   const { t } = useTranslation()
   const language = useLanguage()
+  // The accessible alternative to the chart: one row per interval, so it is
+  // closed until asked for (refresh-ui-style), and opened like any disclosure.
   return (
-    <TableScroll label={t('traffic.chart_table')}>
-      <table className="table" data-testid="chart-table">
-        <caption>{t('traffic.chart_table')}</caption>
-        <thead>
-          <tr>
-            <th>{t('traffic.interval')}</th>
-            <th>{t(`traffic.series.${seriesLabel('est_in', source)}`)}</th>
-            <th>{t(`traffic.series.${seriesLabel('est_out', source)}`)}</th>
-            <th>{t('traffic.series.counter_in')}</th>
-            <th>{t('traffic.series.counter_out')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {item.intervals.map((i) => (
-            <tr key={i.start} data-testid={i.provisional ? 'point-provisional' : undefined}>
-              <td>
-                {formatTime(i.start, language)}
-                {i.provisional && (
-                  <>
-                    {' '}
-                    <span className="badge badge-provisional" title={t('traffic.provisional_note')}>
-                      {t('traffic.provisional')}
-                    </span>
-                  </>
-                )}
-              </td>
-              <EstimateCell estimate={i.in} seconds testId="point-est-in" />
-              <EstimateCell estimate={i.out} seconds testId="point-est-out" />
-              <CounterCell rate={i.counter?.in} testId="point-counter-in" />
-              <CounterCell rate={i.counter?.out} testId="point-counter-out" />
+    <details className="chart-points" data-testid="chart-points">
+      <summary>
+        {t('traffic.chart_table_show', { value: new Intl.NumberFormat(language).format(item.intervals.length) })}
+      </summary>
+      <TableScroll label={t('traffic.chart_table')}>
+        <table className="table" data-testid="chart-table">
+          <caption>{t('traffic.chart_table')}</caption>
+          <thead>
+            <tr>
+              <th>{t('traffic.interval')}</th>
+              <th>{t(`traffic.series.${seriesLabel('est_in', source)}`)}</th>
+              <th>{t(`traffic.series.${seriesLabel('est_out', source)}`)}</th>
+              <th>{t('traffic.series.counter_in')}</th>
+              <th>{t('traffic.series.counter_out')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableScroll>
+          </thead>
+          <tbody>
+            {item.intervals.map((i) => (
+              <tr key={i.start} data-testid={i.provisional ? 'point-provisional' : undefined}>
+                <td>
+                  {formatTime(i.start, language)}
+                  {i.provisional && (
+                    <>
+                      {' '}
+                      <span className="badge badge-provisional" title={t('traffic.provisional_note')}>
+                        {t('traffic.provisional')}
+                      </span>
+                    </>
+                  )}
+                </td>
+                <EstimateCell estimate={i.in} seconds testId="point-est-in" />
+                <EstimateCell estimate={i.out} seconds testId="point-est-out" />
+                <CounterCell rate={i.counter?.in} testId="point-counter-in" />
+                <CounterCell rate={i.counter?.out} testId="point-counter-out" />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </details>
   )
 }
 
