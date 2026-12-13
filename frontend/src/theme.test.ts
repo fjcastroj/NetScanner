@@ -147,6 +147,25 @@ describe('reflow', () => {
     expect(repeated.length).toBeGreaterThan(0)
     expect(repeated.filter((r) => !/minmax\(min\([^,]+, 100%\), 1fr\)/.test(r))).toEqual([])
   })
+
+  it('lets a mark in a table cell wrap between words instead of widening the table', () => {
+    expect(css).toMatch(/\.badge \{[^}]*white-space: nowrap;/)
+    expect(css).toMatch(/\ntd \.badge \{[^}]*white-space: normal;/)
+    // Words stay whole: no breaking inside a word.
+    expect(css).not.toMatch(/\.badge \{[^}]*(overflow-wrap|word-break)/)
+  })
+
+  it('narrows the share bar and the padding on narrow screens, after the rules it overrides', () => {
+    const bar = css.indexOf('\n.bar {')
+    const card = css.indexOf('\n.card {')
+    const narrow = css.search(/@media \(max-width: 48rem\) \{\s*\.bar \{\s*width: 3\.5rem;/)
+    expect(bar).toBeGreaterThan(0)
+    expect(narrow).toBeGreaterThan(bar)
+    expect(narrow).toBeGreaterThan(card)
+    const block = css.slice(narrow, css.indexOf('\n}', narrow))
+    expect(block).toMatch(/td,\s*th \{\s*padding-inline: var\(--space-2\);/)
+    expect(block).toMatch(/\.card \{\s*padding-inline: var\(--space-3\);/)
+  })
 })
 
 describe('declared browser support', () => {

@@ -956,6 +956,13 @@ table.neighbors tr.stale td {
   border-style: dotted;
 }
 
+/* In a table cell a mark wraps onto the next line instead of widening the
+   table past its card: the long NetFlow flags ("repartido entre intervalos")
+   were cut at the edge of the scroll region. A word is never split. */
+td .badge {
+  white-space: normal;
+}
+
 .traffic-range {
   display: flex;
   flex-wrap: wrap;
@@ -995,6 +1002,24 @@ table.neighbors tr.stale td {
   display: block;
   height: 100%;
   background: var(--inferred);
+}
+
+/* Narrow screens: a shorter share bar and tighter cell and card padding, so
+   the three columns of a top table and its wrapped marks fit the card at
+   390 px and at 320 px without scrolling. After .bar, so it wins. */
+@media (max-width: 48rem) {
+  .bar {
+    width: 3.5rem;
+  }
+
+  td,
+  th {
+    padding-inline: var(--space-2);
+  }
+
+  .card {
+    padding-inline: var(--space-3);
+  }
 }
 
 td.indent {
