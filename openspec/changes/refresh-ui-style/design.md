@@ -185,7 +185,7 @@ Alternatives:
 - **A new `/api/summary` endpoint.** It would save two requests, but it is not needed: all three values exist. Discarded under "no new endpoints".
 - **Refreshing hosts every 60 s.** The server recomputes every host on each call. Discarded at the author's request.
 
-### D8. Map: cards, taxi links, stable breadthfirst layout, containers — Decision
+### D8. Map: cards, routed right-angle links, stable breadthfirst layout, containers — Decision
 
 **Layout.** Cytoscape's built-in `breadthfirst` layout, which needs no extension, replaces `cose`:
 
@@ -286,8 +286,10 @@ If time runs out, the change stops after the last finished group. The unfinished
 
 - [`breadthfirst` with compound nodes can overlap containers when members of different groups share a depth] → Members of one group are passed together and only link to one device, so they fill one run of the same depth. The lab topology (one group) is checked in a browser during review. If overlap appears with several groups, add spacing per depth (`spacingFactor`) before considering anything else. **Hypothesis**, verified on the lab stack.
   - **Outcome (map group):** not observed. Measured with the real Cytoscape in headless mode (`layout.test.ts`) on the lab topology with its group collapsed, expanded, and with two groups expanded: no two cards overlap, every container stays clear of other cards and containers, and its members stay together. The visual check on the lab stack stays in task 5.5.
+  - **Outcome (task 5.5):** checked on the lab stack with the walk-through on commit `dc6b43b`; the author reviewed the map screenshots, collapsed and expanded.
 - [Taxi links crossing cards on wide levels] → `taxi-turn` at mid-level and fixed card width. Checked on the lab stack. **Hypothesis**.
   - **Outcome (map group):** confirmed for links within one row, not between rows. Links between rows turn in the gap between the rows. But with every managed device on the first row, three lab links (lab-sw-01 to lab-sw-02, lab-dev-01 and lab-sw-03) join two cards of the same row, and lab-sw-01 to lab-sw-03 would cross lab-sw-02's card. Mitigation: these links are drawn as arcs over the row (`same-row`, `sameRowArc`). `layout.test.ts` checks that the arcs clear the cards in between. Whether an arc bends above or below the row is checked on the lab stack in task 5.5.
+  - **Outcome (task 5.5):** the arcs bend above the row and clear the cards. Links between rows are now routed paths of their own (see "Rows and routes"), and taxi lines remain only after a node is dragged.
 - [Contrast of a mark on an unforeseen surface, for example a badge inside a highlighted table row] → the D3 test covers every surface token, and no new surface colour may be added without a token.
 - [Theme colours inside the canvas are not checked by the D3 test] → they come from the same tokens. Line styles and shapes, not colour, carry the meaning.
 - [Visual regressions in pages not covered by markup tests] → role-based tests stay green, and each group's report includes a keyboard and focus walk-through on the lab stack.
