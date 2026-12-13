@@ -69,6 +69,7 @@ type CyNode = {
   id: () => string
   isChildless: () => boolean
   position: () => CyPosition
+  renderedBoundingBox: () => { x1: number; y1: number; x2: number; y2: number }
   data: (key: string) => string | undefined
 }
 type CyEdge = {
@@ -188,12 +189,23 @@ function TopologyMap({
       } as never) as unknown as Cy
       arrange(instance)
       instance.fit()
-      // The size of a card label on screen, for the walk-through's legibility check.
-      const showLabelSize = () => {
-        if (container.current) container.current.dataset.labelPx = (LABEL_FONT * instance.zoom()).toFixed(1)
+      // For the walk-through: the size of a card label on screen (its
+      // legibility check) and where the first expanded group is drawn, with
+      // its label (its screenshot). Sizes and positions only, no names.
+      const showSizes = () => {
+        const map = container.current
+        if (!map) return
+        map.dataset.labelPx = (LABEL_FONT * instance.zoom()).toFixed(1)
+        const group = instance.nodes().find((n) => !n.isChildless())
+        if (group) {
+          const b = group.renderedBoundingBox()
+          map.dataset.groupBox = [b.x1, b.y1, b.x2, b.y2].map((v) => Math.round(v)).join(' ')
+        } else {
+          delete map.dataset.groupBox
+        }
       }
-      showLabelSize()
-      instance.on('zoom', showLabelSize)
+      showSizes()
+      instance.on('zoom pan', showSizes)
       instance.on('tap', 'node, edge', (e) => onSelect(e.target.data('ref')))
       instance.on('drag', 'node', () => unroute(instance))
       cy.current = instance

@@ -27,6 +27,8 @@ type Handler = (e: { target: { data: (k: string) => string } }) => void
 
 const cy = vi.hoisted(() => {
   const state = {
+    // The nodes the mocked map returns from nodes(): only what showSizes reads.
+    nodes: [] as unknown[],
     instances: [] as {
       elements: unknown[]
       layout: Record<string, unknown>
@@ -66,7 +68,7 @@ vi.mock('cytoscape', () => ({
       layout: (layout: Record<string, unknown>) => ({ run: () => instance.layoutRuns.push(layout) }),
       style: (style: unknown) => (instance.style = style),
       edges: () => [],
-      nodes: () => [],
+      nodes: () => cy.nodes,
       batch: (fn: () => void) => fn(),
     }
   }),
@@ -125,6 +127,7 @@ function elements(): Element[] {
 beforeEach(() => {
   localStorage.clear()
   cy.instances.length = 0
+  cy.nodes = []
 })
 afterEach(() => {
   cleanup()
@@ -488,6 +491,21 @@ describe('map style of refresh-ui-style', () => {
 })
 
 describe('topology page of refresh-ui-style', () => {
+  it('records the drawn label size and where the first expanded group is, for the walk-through', async () => {
+    cy.nodes = [{ id: () => 'container:group:4:telephone', isChildless: () => false, renderedBoundingBox: () => ({ x1: 10.4, y1: 20.6, x2: 300, y2: 240.2 }) }]
+    stubApi({ body: LAB })
+    await renderTopology('es')
+    const map = screen.getByTestId('topology-map')
+    expect(map.dataset.labelPx).toBe('13.0')
+    expect(map.dataset.groupBox).toBe('10 21 300 240')
+  })
+
+  it('records no group box while every group is collapsed', async () => {
+    stubApi({ body: LAB })
+    await renderTopology('es')
+    expect(screen.getByTestId('topology-map').dataset.groupBox).toBeUndefined()
+  })
+
   for (const [language, texts] of [
     ['es', es],
     ['en', en],
