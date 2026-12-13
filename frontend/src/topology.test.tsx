@@ -568,7 +568,8 @@ describe('topology page of refresh-ui-style', () => {
       for (const text of [texts.topology.legend_link.confirmed, texts.topology.legend_link.one_sided, texts.topology.legend_link.disagree]) {
         expect(links.textContent).toContain(text)
       }
-      expect(within(links).getAllByRole('listitem')).toHaveLength(4)
+      expect(within(links).getAllByRole('listitem')).toHaveLength(5)
+      expect(screen.getByTestId('legend-group-link').textContent).toContain(texts.topology.legend_group_link)
       expect(screen.getByTestId('legend-inferred-end').textContent).toContain(texts.topology.legend_inferred_end)
       expect(screen.getByTestId('legend-nodes').textContent).toContain(texts.topology.legend_node.container)
       // The swatches are decorative: the legend is read as text.

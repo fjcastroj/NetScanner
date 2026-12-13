@@ -269,6 +269,9 @@ function Legend() {
             <span className={`legend-line legend-${kind}`} aria-hidden="true" /> {t(`topology.legend_link.${kind}`)}
           </li>
         ))}
+        <li data-testid="legend-group-link">
+          <span className="legend-line legend-group-link" aria-hidden="true" /> {t('topology.legend_group_link')}
+        </li>
         <li data-testid="legend-inferred-end">
           <span className="legend-line legend-inferred-end" aria-hidden="true" /> {t('topology.legend_inferred_end')}
         </li>

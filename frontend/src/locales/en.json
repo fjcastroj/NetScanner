@@ -580,6 +580,7 @@
     "legend_stale": "faded: stale",
     "legend_nodes": "Nodes",
     "legend_links": "Links",
+    "legend_group_link": "link to a collapsed group (thin solid line to the group node)",
     "legend_inferred_end": "hollow circle at a link end: the identity of that end is inferred (not a line style)",
     "isolated": "no known adjacencies",
     "isolated_explanation": "No device has reported an adjacency with it over LLDP or CDP. This does not mean it is disconnected: it may not send LLDP (a firewall, for example), its neighbours may not be in the inventory, or its neighbour tables may not have answered. Links inferred from MAC or ARP tables are not shown.",

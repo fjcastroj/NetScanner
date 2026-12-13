@@ -928,6 +928,11 @@ table.neighbors tr.stale td {
   border-top: 2px dotted var(--warn);
 }
 
+/* A link to a collapsed group: thin and solid, in the colour of the group node. */
+.legend-group-link {
+  border-top: 1.5px solid var(--netflow);
+}
+
 /* The inferred-identity end mark: a hollow circle at the end of a plain line. */
 .legend-inferred-end::after {
   content: '';

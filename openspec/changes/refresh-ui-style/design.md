@@ -234,6 +234,7 @@ An end whose identity is inferred (`identity[i].origin === 'inferred'`) gets a h
 
 - node types;
 - the three link classes, each with its line style in words;
+- the link to a collapsed group, thin and solid in the group colour, in words;
 - the inferred-identity end mark;
 - stale.
 

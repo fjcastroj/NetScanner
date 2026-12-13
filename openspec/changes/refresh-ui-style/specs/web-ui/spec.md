@@ -109,7 +109,7 @@ The web interface SHALL provide a topology page, reachable from the navigation, 
 - labels that stay legible when the map is fitted to its container, with expanded groups laid out on several rows when one row would make them too small;
 - a layout that, for the same topology and the same filter and group state, places every node in the same position on every load, with managed nodes as roots, and a button that applies that layout again;
 - expanded groups drawn inside a container node, and collapsed groups drawn as one node;
-- a legend of node types (managed, unmanaged, ambiguous, group) and of the three link classes (confirmed from both ends, seen from one side, mutual report with different ports), each told apart by line style, plus the inferred identity of the remote end as a mark that has no line style of its own;
+- a legend of node types (managed, unmanaged, ambiguous, group) and of the three link classes (confirmed from both ends, seen from one side, mutual report with different ports), each told apart by line style, the link to a collapsed group, plus the inferred identity of the remote end as a mark that has no line style of its own;
 - a detail panel for the selected node or link, with its provenance and methods, and a link to the device detail for a managed node;
 - a filter that hides stale elements;
 - groups collapsed by default, which can be expanded and collapsed again;
@@ -123,7 +123,7 @@ The vendors SHALL be read from the existing device list, page by page until its 
 
 #### Scenario: Legend of the link classes
 - **WHEN** the topology page is shown in Spanish or in English
-- **THEN** the legend names confirmed from both ends, seen from one side and mutual report with different ports, each with its line style in words, and names the inferred identity of the remote end as a mark without a line style
+- **THEN** the legend names confirmed from both ends, seen from one side and mutual report with different ports, each with its line style in words, names the link to a collapsed group with its line style in words, and names the inferred identity of the remote end as a mark without a line style
 
 #### Scenario: Vendor on a managed node
 - **WHEN** the topology of the lab is shown and the device list holds `srx-01` with an inferred vendor
