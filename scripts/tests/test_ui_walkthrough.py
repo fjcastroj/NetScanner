@@ -338,6 +338,31 @@ def test_union_clip_takes_every_box_and_ignores_hidden_ones() -> None:
     assert uw.union_clip([box(2, 3, 10, 10)], pad=8) == box(0, 0, 20, 21)
 
 
+def test_label_verdict_needs_a_recorded_size_of_at_least_nine_px() -> None:
+    assert uw.label_verdict("13.0") == (True, "13.0px (at least 9px)")
+    assert uw.label_verdict("9.0")[0] is True
+    assert uw.label_verdict("6.9") == (False, "6.9px (at least 9px)")
+    assert uw.label_verdict(None)[0] is False
+    assert uw.label_verdict("")[0] is False
+    assert uw.label_verdict("big")[0] is False
+
+
+def test_group_clip_places_the_group_box_on_the_page() -> None:
+    page_map = box(248, 336, 800, 560)
+    assert uw.group_clip(page_map, "294 193 479 558", pad=8) == box(534, 521, 201, 381)
+    assert uw.group_clip(page_map, None) is None
+    assert uw.group_clip(page_map, "") is None
+    assert uw.group_clip(page_map, "1 2 3") is None
+    assert uw.group_clip(None, "294 193 479 558") is None
+
+
+def test_narrow_pages_are_checked_at_390_and_320_px() -> None:
+    assert uw.NARROW["width"] == 390
+    assert uw.NARROWEST["width"] == 320
+    steps = dict(uw.steps())
+    assert steps["pages 320 px"].keywords == {"viewport": uw.NARROWEST}
+
+
 def test_map_screenshots_leave_the_tables_out() -> None:
     assert not any("table" in selector for selector in uw.MAP)
     assert "[data-testid='legend']" in uw.MAP
@@ -409,6 +434,7 @@ def test_steps_run_every_mode_separately() -> None:
         "topology en light",
         "pages keyboard",
         "pages narrow",
+        "pages 320 px",
         "screenshots es light",
         "screenshots es dark",
         "screenshots en light",

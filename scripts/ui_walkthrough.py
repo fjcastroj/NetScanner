@@ -97,6 +97,9 @@ HEX_DIGIT = re.compile(r"[0-9A-Fa-f]")
 
 DESKTOP = {"width": 1440, "height": 900}
 NARROW = {"width": 390, "height": 844}
+NARROWEST = {"width": 320, "height": 640}
+# Smallest card label, in CSS px, on the fitted map (the page records it).
+LABEL_FLOOR = 9.0
 # The map screenshots: controls, map with its panel, and legend; no tables.
 MAP = [".topology-controls", ".topology-layout", "[data-testid='legend']"]
 # The traffic screenshots, one per section, at 1440 px.
@@ -313,6 +316,37 @@ def union_clip(rects: Iterable[dict[str, float]], pad: float = 8) -> dict[str, f
     return {"x": x, "y": y, "width": right - x, "height": bottom - y}
 
 
+def label_verdict(value: str | None, floor: float = LABEL_FLOOR) -> tuple[bool, str]:
+    """Whether the map's card labels are drawn at `floor` px or more."""
+    try:
+        size = float(value) if value is not None else None
+    except ValueError:
+        size = None
+    if size is None:
+        return False, f"label size not recorded ({value!r})"
+    return size >= floor, f"{size:.1f}px (at least {floor:.0f}px)"
+
+
+def group_clip(
+    map_rect: dict[str, float] | None, box: str | None, pad: float = 8
+) -> dict[str, float] | None:
+    """A clip around the expanded group the map records (`data-group-box`).
+
+    `box` is "x1 y1 x2 y2" in px from the map's corner; `map_rect` is the
+    map in page coordinates. None when there is no group or no map.
+    """
+    if map_rect is None or not box:
+        return None
+    try:
+        x1, y1, x2, y2 = (float(v) for v in box.split())
+    except ValueError:
+        return None
+    return union_clip(
+        [{"x": map_rect["x"] + x1, "y": map_rect["y"] + y1, "width": x2 - x1, "height": y2 - y1}],
+        pad,
+    )
+
+
 def cell_problems(tables: Iterable[dict[str, Any]]) -> list[str]:
     """Tables wider than their region, or with a mark cut or outside its cell."""
     problems = []
@@ -436,6 +470,12 @@ JS_CELLS = """root => [...root.querySelectorAll('.table-scroll')].map(r => {
   }).map(b => b.textContent.trim())
   return {label: r.getAttribute('aria-label'), over: r.scrollWidth - r.clientWidth, cut}
 })"""
+
+# Whether an element lies inside the width of the screen.
+JS_INSIDE = (
+    "e => { const r = e.getBoundingClientRect(); "
+    "return r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5 }"
+)
 
 JS_PAGE_OVERFLOW = (
     "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
@@ -784,7 +824,10 @@ def topology_mode(walk: Walk, language: str, scheme: str) -> None:
     walk.go(page, "/topology")
     page.get_by_test_id("topology-tables").wait_for()
     walk.map_ready(page)
+    the_map = page.get_by_test_id("topology-map")
     if language == "es" and scheme == "light":
+        ok, detail = label_verdict(the_map.get_attribute("data-label-px"))
+        report.check("3.5", "card labels legible on the fitted map (collapsed)", ok, detail)
         # The map with its legend, before any keyboard walk moves the page.
         walk.shoot(page, "11", "topology-collapsed", "light", "es", clip=walk.clip_of(page, MAP))
         walk.shoot(page, "13", "legend", "light", "es", element=page.get_by_test_id("legend"))
@@ -824,9 +867,10 @@ def topology_mode(walk: Walk, language: str, scheme: str) -> None:
         ]
         report.check(
             "3.5",
-            "legend says the three link classes and the end mark in words",
+            "legend says the three link classes, the group link and the end mark in words",
             all(w in legend for w in words)
-            and walk.t(language, "topology.legend_inferred_end") in legend,
+            and walk.t(language, "topology.legend_inferred_end") in legend
+            and walk.t(language, "topology.legend_group_link") in legend,
         )
         controls.get_by_role("button", name=walk.t(language, "topology.expand_all")).focus()
         page.keyboard.press("Enter")
@@ -846,8 +890,21 @@ def topology_mode(walk: Walk, language: str, scheme: str) -> None:
                 panel.count() == 1 and panel.inner_text().strip() != "",
             )
     walk.map_ready(page)
+    ok, detail = label_verdict(the_map.get_attribute("data-label-px"))
+    report.check(
+        "3.5", f"card labels legible on the fitted map (expanded, {language} {scheme})", ok, detail
+    )
     index = "14" if scheme == "dark" else "12"
     walk.shoot(page, index, "topology-expanded", scheme, language, clip=walk.clip_of(page, MAP))
+    if language == "es" and scheme == "light":
+        rects = page.evaluate(JS_RECTS, ["[data-testid='topology-map']"])
+        clip = group_clip(rects[0] if rects else None, the_map.get_attribute("data-group-box"))
+        if clip is None:
+            report.shot(
+                shot_name("12b", "topology-group", "light", "es"), False, "no expanded group"
+            )
+        else:
+            walk.shoot(page, "12b", "topology-group", "light", "es", clip=clip)
     walk.logout(page, language)
     context.close()
 
@@ -892,18 +949,25 @@ def pages_keyboard(walk: Walk) -> None:
     context.close()
 
 
-def pages_narrow(walk: Walk) -> None:
-    """4.4: no sideways scroll, wide tables and marks, at 390 px."""
+def pages_narrow(walk: Walk, viewport: dict[str, int] = NARROW) -> None:
+    """4.4: no sideways scroll, header, wide tables and marks, on a narrow screen."""
     report = walk.report
-    context = walk.context("es", viewport=NARROW)
+    width = f"{viewport['width']} px"
+    context = walk.context("es", viewport=viewport)
     page = context.new_page()
     walk.login(page, "es")
     for name in ("devices", "monitoring", "traffic"):
         walk.go(page, f"/{name}")
         over = page.evaluate(JS_PAGE_OVERFLOW)
-        report.check("4.4", f"no sideways page scroll at 390 px ({name})", over <= 1, f"{over}px")
+        report.check("4.4", f"no sideways page scroll at {width} ({name})", over <= 1, f"{over}px")
+        logout = page.get_by_role("button", name=walk.t("es", "session.logout"))
+        report.check(
+            "4.4",
+            f"header controls inside the screen at {width} ({name})",
+            logout.count() == 1 and bool(logout.evaluate(JS_INSIDE)),
+        )
         if name == "traffic":
-            check_cells(walk, page, "390 px")
+            check_cells(walk, page, width)
         for region in page.locator(".table-scroll").all():
             verdict, measured = walk.arrow_scroll(page, region)
             if verdict is None:
@@ -1014,7 +1078,11 @@ def steps() -> list[tuple[str, Callable[[Walk], None]]]:
                 partial(topology_mode, language=language, scheme=scheme),
             )
         )
-    out += [("pages keyboard", pages_keyboard), ("pages narrow", pages_narrow)]
+    out += [
+        ("pages keyboard", pages_keyboard),
+        ("pages narrow", pages_narrow),
+        ("pages 320 px", partial(pages_narrow, viewport=NARROWEST)),
+    ]
     for language, scheme in MODES:
         out.append(
             (
