@@ -16,6 +16,11 @@ Nothing is installed on the monitored devices.
 > analysis with sFlow and NetFlow v5, and the location of end hosts, tested
 > against the simulated lab (see `openspec/`).
 
+## Video tutorial
+
+[NetScanner tutorial](https://youtu.be/jh4BvAb8fk8) (about 8 minutes, in
+Spanish, subtitles only). It uses data from the simulated lab.
+
 ## Components
 
 | Service     | What it does                                                    |
